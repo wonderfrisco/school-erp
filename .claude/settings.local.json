@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(New-Item -ItemType Directory -Path \"c:\\\\xampp\\\\htdocs\\\\school-erp\\\\resources\\\\views\\\\parent\\\\voting\" -Force)"
+    ]
+  }
+}

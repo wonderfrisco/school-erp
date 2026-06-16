@@ -1,0 +1,47 @@
+<?php
+namespace App\Http\Controllers\Auth;
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
+
+class LoginController extends Controller {
+    public function showForm() {
+        return view('auth.login');
+    }
+
+    public function login(Request $request) {
+        $request->validate([
+            'login'    => 'required|string',
+            'password' => 'required|string',
+        ]);
+
+        $field    = filter_var($request->login, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
+        $credentials = [$field => $request->login, 'password' => $request->password];
+
+        $user = \App\Models\User::where($field, $request->login)->first();
+        if ($user && $user->isLocked()) {
+            throw ValidationException::withMessages(['login' => 'Account locked due to too many failed attempts. Contact admin.']);
+        }
+
+        if (!Auth::attempt($credentials, $request->boolean('remember'))) {
+            throw ValidationException::withMessages(['login' => 'The provided credentials are incorrect.']);
+        }
+
+        $user = auth()->user();
+        if (!$user->is_active) {
+            Auth::logout();
+            throw ValidationException::withMessages(['login' => 'Your account is inactive. Contact admin.']);
+        }
+
+        $request->session()->regenerate();
+
+        // Redirect parent users to parent portal, not admin panel
+        if ($user->role === 'parent') {
+            Auth::logout();
+            throw ValidationException::withMessages(['login' => 'Please use the Parent Portal to log in.']);
+        }
+
+        return redirect()->intended(route('admin.dashboard'));
+    }
+}

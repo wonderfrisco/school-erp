@@ -1,0 +1,601 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AcademicYear;
+use App\Models\Color;
+use App\Models\House;
+use App\Models\School;
+use App\Models\SchoolClass;
+use App\Models\Staff;
+use App\Models\Student;
+use App\Models\Subject;
+use App\Models\Term;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class SchoolErpTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected School $school;
+    protected User $admin;
+    protected User $headmaster;
+    protected User $teacher;
+    protected AcademicYear $year;
+    protected Term $term;
+    protected SchoolClass $class;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->artisan('db:seed', ['--class' => 'RolesPermissionsSeeder']);
+
+        $this->school = School::factory()->create([
+            'name'      => 'Test SHS',
+            'slug'      => 'test-shs',
+            'is_active' => true,
+        ]);
+
+        $this->admin = User::factory()->create([
+            'school_id' => $this->school->id,
+            'is_active' => true,
+        ]);
+        $this->admin->assignRole('school_admin');
+
+        $this->headmaster = User::factory()->create([
+            'school_id' => $this->school->id,
+            'is_active' => true,
+        ]);
+        $this->headmaster->assignRole('headmaster');
+
+        $this->teacher = User::factory()->create([
+            'school_id' => $this->school->id,
+            'is_active' => true,
+        ]);
+        $this->teacher->assignRole('class_teacher');
+
+        $this->year = AcademicYear::factory()->create([
+            'school_id'  => $this->school->id,
+            'is_active'  => true,
+            'name'       => '2024/2025',
+            'start_date' => '2024-09-01',
+            'end_date'   => '2025-08-31',
+        ]);
+
+        $this->term = Term::factory()->create([
+            'school_id'        => $this->school->id,
+            'academic_year_id' => $this->year->id,
+            'name'             => 'Term 1',
+            'is_active'        => true,
+        ]);
+
+        $this->class = SchoolClass::factory()->create([
+            'school_id'    => $this->school->id,
+            'name'         => 'SHS 1',
+            'is_active'    => true,
+            'level'        => 'shs',
+            'level_number' => 1,
+        ]);
+
+        // Set up tenant context for requests
+        $this->withoutMiddleware(\App\Http\Middleware\SetActiveTenant::class);
+    }
+
+    // ─── Authentication ────────────────────────────────────────────────────
+
+    /** @test */
+    public function login_page_is_accessible(): void
+    {
+        $this->get(route('login'))->assertOk();
+    }
+
+    /** @test */
+    public function admin_can_login_with_correct_credentials(): void
+    {
+        $this->post(route('login.post'), [
+            'login'    => $this->admin->email,
+            'password' => 'password',
+        ])->assertRedirect(route('admin.dashboard'));
+    }
+
+    /** @test */
+    public function login_fails_with_wrong_password(): void
+    {
+        $this->post(route('login.post'), [
+            'login'    => $this->admin->email,
+            'password' => 'wrong_password',
+        ])->assertSessionHasErrors();
+    }
+
+    /** @test */
+    public function inactive_user_cannot_login(): void
+    {
+        $this->admin->update(['is_active' => false]);
+
+        $this->post(route('login.post'), [
+            'login'    => $this->admin->email,
+            'password' => 'password',
+        ])->assertSessionHasErrors();
+    }
+
+    // ─── Dashboard ─────────────────────────────────────────────────────────
+
+    /** @test */
+    public function dashboard_loads_for_authenticated_admin(): void
+    {
+        $this->actingAs($this->admin)
+             ->get(route('admin.dashboard'))
+             ->assertOk()
+             ->assertViewIs('admin.dashboard.index');
+    }
+
+    /** @test */
+    public function unauthenticated_user_redirected_to_login(): void
+    {
+        $this->get(route('admin.dashboard'))
+             ->assertRedirect(route('login'));
+    }
+
+    // ─── Admission ─────────────────────────────────────────────────────────
+
+    /** @test */
+    public function admission_index_shows_student_list(): void
+    {
+        Student::factory()->count(5)->create([
+            'school_id'       => $this->school->id,
+            'class_id'        => $this->class->id,
+            'academic_year_id'=> $this->year->id,
+        ]);
+
+        $this->actingAs($this->admin)
+             ->get(route('admin.admission.index'))
+             ->assertOk()
+             ->assertViewIs('admin.admission.index')
+             ->assertViewHas('students');
+    }
+
+    /** @test */
+    public function student_can_be_admitted(): void
+    {
+        $studentUser = User::factory()->create(['school_id' => $this->school->id, 'is_active' => false]);
+        $student = Student::factory()->create([
+            'school_id'        => $this->school->id,
+            'user_id'          => $studentUser->id,
+            'class_id'         => $this->class->id,
+            'academic_year_id' => $this->year->id,
+            'admission_status' => 'documents_uploaded',
+            'is_active'        => false,
+        ]);
+
+        $this->actingAs($this->admin)
+             ->patch(route('admin.admission.update-status', $student), ['status' => 'admitted'])
+             ->assertRedirect()
+             ->assertSessionHas('success');
+
+        $this->assertEquals('admitted', $student->fresh()->admission_status);
+    }
+
+    // ─── Houses ────────────────────────────────────────────────────────────
+
+    /** @test */
+    public function admin_can_create_a_house(): void
+    {
+        $color = Color::factory()->create(['school_id' => $this->school->id]);
+
+        $this->actingAs($this->admin)
+             ->post(route('admin.houses.store'), [
+                 'name'     => 'Asante House',
+                 'gender'   => 'male',
+                 'capacity' => 80,
+                 'color_id' => $color->id,
+             ])
+             ->assertRedirect(route('admin.houses.index'))
+             ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('houses', [
+            'name'      => 'Asante House',
+            'school_id' => $this->school->id,
+        ]);
+    }
+
+    /** @test */
+    public function house_closes_automatically_when_full(): void
+    {
+        $house = House::factory()->create([
+            'school_id'     => $this->school->id,
+            'capacity'      => 2,
+            'current_count' => 1,
+            'is_closed'     => false,
+        ]);
+
+        $house->increment('current_count');
+        $house->updateClosedStatus();
+
+        $this->assertTrue($house->fresh()->is_closed);
+    }
+
+    // ─── Grades ────────────────────────────────────────────────────────────
+
+    /** @test */
+    public function teacher_can_enter_grades(): void
+    {
+        $student = Student::factory()->create([
+            'school_id' => $this->school->id,
+            'class_id'  => $this->class->id,
+            'is_active' => true,
+        ]);
+        $subject = Subject::factory()->create([
+            'school_id' => $this->school->id,
+            'type'      => 'core',
+        ]);
+
+        $this->actingAs($this->teacher)
+             ->post(route('admin.grades.store'), [
+                 'class_id'         => $this->class->id,
+                 'subject_id'       => $subject->id,
+                 'term_id'          => $this->term->id,
+                 'academic_year_id' => $this->year->id,
+                 'grades'           => [
+                     $student->id => ['class_score' => 25, 'exam_score' => 55],
+                 ],
+             ])
+             ->assertRedirect()
+             ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('grades', [
+            'student_id'  => $student->id,
+            'total_score' => 80,
+            'grade'       => 'A1',
+        ]);
+    }
+
+    /** @test */
+    public function locked_grades_cannot_be_overwritten(): void
+    {
+        $student = Student::factory()->create(['school_id' => $this->school->id, 'class_id' => $this->class->id]);
+        $subject = Subject::factory()->create(['school_id' => $this->school->id]);
+
+        \App\Models\Grade::factory()->create([
+            'school_id'        => $this->school->id,
+            'student_id'       => $student->id,
+            'class_id'         => $this->class->id,
+            'subject_id'       => $subject->id,
+            'term_id'          => $this->term->id,
+            'academic_year_id' => $this->year->id,
+            'class_score'      => 28,
+            'exam_score'       => 65,
+            'total_score'      => 93,
+            'grade'            => 'A1',
+            'is_locked'        => true,
+        ]);
+
+        $this->actingAs($this->headmaster)
+             ->post(route('admin.grades.store'), [
+                 'class_id'         => $this->class->id,
+                 'subject_id'       => $subject->id,
+                 'term_id'          => $this->term->id,
+                 'academic_year_id' => $this->year->id,
+                 'grades'           => [$student->id => ['class_score' => 5, 'exam_score' => 10]],
+             ])
+             ->assertRedirect();
+
+        // Grade should still be A1
+        $this->assertEquals('A1', \App\Models\Grade::where('student_id', $student->id)->value('grade'));
+    }
+
+    // ─── Finance ───────────────────────────────────────────────────────────
+
+    /** @test */
+    public function finance_receipt_numbers_are_sequential_per_school(): void
+    {
+        $cat = \App\Models\FinanceCategory::factory()->create([
+            'school_id' => $this->school->id,
+            'type'      => 'income',
+        ]);
+        $student = Student::factory()->create([
+            'school_id' => $this->school->id,
+            'class_id'  => $this->class->id,
+        ]);
+
+        $this->actingAs($this->admin);
+        app()->instance('current_school_id', $this->school->id);
+        app()->instance('current_school', $this->school);
+
+        $service = app(\App\Services\FinanceService::class);
+
+        $p1 = $service->recordPayment([
+            'school_id'           => $this->school->id,
+            'finance_category_id' => $cat->id,
+            'term_id'             => $this->term->id,
+            'academic_year_id'    => $this->year->id,
+            'payer_name'          => 'Test Parent',
+            'student_id'          => $student->id,
+            'amount'              => 500,
+            'payment_method'      => 'cash',
+            'payment_date'        => today()->toDateString(),
+        ]);
+
+        $p2 = $service->recordPayment([
+            'school_id'           => $this->school->id,
+            'finance_category_id' => $cat->id,
+            'term_id'             => $this->term->id,
+            'academic_year_id'    => $this->year->id,
+            'payer_name'          => 'Another Parent',
+            'student_id'          => $student->id,
+            'amount'              => 250,
+            'payment_method'      => 'mtn_momo',
+            'payment_date'        => today()->toDateString(),
+        ]);
+
+        $year = now()->year;
+        $this->assertEquals("RCP-{$year}-00001", $p1->receipt_number);
+        $this->assertEquals("RCP-{$year}-00002", $p2->receipt_number);
+    }
+
+    // ─── Inventory ─────────────────────────────────────────────────────────
+
+    /** @test */
+    public function inventory_fifo_issues_from_oldest_batch_first(): void
+    {
+        $this->actingAs($this->admin);
+        app()->instance('current_school_id', $this->school->id);
+
+        $cat  = \App\Models\InventoryCategory::factory()->create(['school_id' => $this->school->id]);
+        $item = \App\Models\InventoryItem::factory()->create([
+            'school_id'             => $this->school->id,
+            'inventory_category_id' => $cat->id,
+            'reorder_level'         => 5,
+        ]);
+
+        $b1 = \App\Models\InventoryBatch::factory()->create([
+            'school_id'           => $this->school->id,
+            'inventory_item_id'   => $item->id,
+            'quantity_received'   => 10,
+            'quantity_remaining'  => 10,
+            'received_date'       => now()->subDays(10)->toDateString(),
+        ]);
+        $b2 = \App\Models\InventoryBatch::factory()->create([
+            'school_id'           => $this->school->id,
+            'inventory_item_id'   => $item->id,
+            'quantity_received'   => 20,
+            'quantity_remaining'  => 20,
+            'received_date'       => now()->subDays(5)->toDateString(),
+        ]);
+
+        $service = app(\App\Services\InventoryService::class);
+        $service->issueStock([
+            'inventory_item_id' => $item->id,
+            'quantity_issued'   => 12,
+            'recipient_name'    => 'Test Dept',
+            'recipient_type'    => 'department',
+            'issued_date'       => today()->toDateString(),
+        ]);
+
+        // FIFO: should exhaust b1 (10) and take 2 from b2
+        $this->assertEquals(0, $b1->fresh()->quantity_remaining);
+        $this->assertEquals(18, $b2->fresh()->quantity_remaining);
+    }
+
+    /** @test */
+    public function inventory_throws_when_insufficient_stock(): void
+    {
+        $this->actingAs($this->admin);
+        app()->instance('current_school_id', $this->school->id);
+
+        $cat  = \App\Models\InventoryCategory::factory()->create(['school_id' => $this->school->id]);
+        $item = \App\Models\InventoryItem::factory()->create(['school_id' => $this->school->id, 'inventory_category_id' => $cat->id]);
+
+        \App\Models\InventoryBatch::factory()->create([
+            'school_id' => $this->school->id,
+            'inventory_item_id' => $item->id,
+            'quantity_received' => 5,
+            'quantity_remaining' => 5,
+            'received_date' => today()->toDateString(),
+        ]);
+
+        $this->expectException(\RuntimeException::class);
+        app(\App\Services\InventoryService::class)->issueStock([
+            'inventory_item_id' => $item->id,
+            'quantity_issued'   => 100,
+            'recipient_name'    => 'Test',
+            'recipient_type'    => 'department',
+            'issued_date'       => today()->toDateString(),
+        ]);
+    }
+
+    // ─── Attendance ────────────────────────────────────────────────────────
+
+    /** @test */
+    public function teacher_can_mark_attendance(): void
+    {
+        $students = Student::factory()->count(3)->create([
+            'school_id' => $this->school->id,
+            'class_id'  => $this->class->id,
+            'is_active' => true,
+        ]);
+
+        $payload = [
+            'class_id'         => $this->class->id,
+            'date'             => today()->toDateString(),
+            'term_id'          => $this->term->id,
+            'academic_year_id' => $this->year->id,
+            'attendance'       => $students->mapWithKeys(fn($s) => [
+                $s->id => ['status' => 'present', 'notes' => null],
+            ])->toArray(),
+        ];
+
+        $this->actingAs($this->teacher)
+             ->post(route('admin.attendance.mark'), $payload)
+             ->assertRedirect()
+             ->assertSessionHas('success');
+
+        $this->assertEquals(3, \App\Models\Attendance::where('date', today()->toDateString())
+            ->where('status', 'present')->count());
+    }
+
+    // ─── Multi-Tenancy ─────────────────────────────────────────────────────
+
+    /** @test */
+    public function school_scoping_prevents_cross_school_data_access(): void
+    {
+        $otherSchool = School::factory()->create(['name' => 'Other School', 'slug' => 'other']);
+        $otherAdmin  = User::factory()->create(['school_id' => $otherSchool->id, 'is_active' => true]);
+        $otherAdmin->assignRole('school_admin');
+
+        $student = Student::factory()->create([
+            'school_id' => $this->school->id,
+            'class_id'  => $this->class->id,
+        ]);
+
+        // Other school admin cannot see this student's profile
+        $this->actingAs($otherAdmin)
+             ->get(route('admin.admission.show', $student))
+             ->assertNotFound();
+    }
+
+    /** @test */
+    public function super_admin_can_see_all_schools_data(): void
+    {
+        $superAdmin = User::factory()->create(['school_id' => null, 'is_active' => true]);
+        $superAdmin->assignRole('super_admin');
+
+        // Super admin dashboard should load without school context
+        $this->actingAs($superAdmin)
+             ->get(route('admin.dashboard'))
+             ->assertOk();
+    }
+
+    // ─── GES Grade Scale ───────────────────────────────────────────────────
+
+    /** @test */
+    public function ges_grade_scale_is_correctly_computed(): void
+    {
+        $service = app(\App\Services\GradingService::class);
+        $student = Student::factory()->create([
+            'school_id' => $this->school->id,
+            'class_id'  => $this->class->id,
+        ]);
+        $subject = Subject::factory()->create(['school_id' => $this->school->id]);
+
+        $cases = [
+            [28, 67, 'A1'], // 95
+            [25, 50, 'B2'], // 75
+            [20, 45, 'B3'], // 65
+            [18, 44, 'C4'], // 62
+            [15, 42, 'C5'], // 57
+            [12, 40, 'C6'], // 52
+            [10, 38, 'D7'], // 48
+            [8,  35, 'E8'], // 43
+            [5,  20, 'F9'], // 25
+        ];
+
+        foreach ($cases as [$cs, $es, $expected]) {
+            $grade = $service->saveGrade([
+                'student_id'       => $student->id,
+                'subject_id'       => $subject->id,
+                'class_id'         => $this->class->id,
+                'term_id'          => $this->term->id,
+                'academic_year_id' => $this->year->id,
+                'class_score'      => $cs,
+                'exam_score'       => $es,
+            ]);
+            $this->assertEquals($expected, $grade->grade, "Score {$cs}+{$es}=".($cs+$es)." should be {$expected}");
+        }
+    }
+
+    // ─── SMS Service ───────────────────────────────────────────────────────
+
+    /** @test */
+    public function sms_service_logs_every_send_attempt(): void
+    {
+        $this->actingAs($this->admin);
+        app()->instance('current_school_id', $this->school->id);
+        app()->instance('current_school', $this->school);
+
+        // Mock HTTP to avoid real API calls
+        \Illuminate\Support\Facades\Http::fake([
+            '*' => \Illuminate\Support\Facades\Http::response(['status' => 'success'], 200),
+        ]);
+
+        $service = app(\App\Services\SmsService::class);
+        $service->send('0244000001', 'Test message', $this->school);
+
+        $this->assertDatabaseHas('sms_logs', [
+            'recipient' => '0244000001',
+            'message'   => 'Test message',
+        ]);
+    }
+
+    // ─── API ───────────────────────────────────────────────────────────────
+
+    /** @test */
+    public function api_login_returns_token(): void
+    {
+        $response = $this->postJson(route('api.v1.auth.login'), [
+            'login'    => $this->admin->email,
+            'password' => 'password',
+        ]);
+
+        $response->assertOk()->assertJsonStructure(['token', 'token_type', 'user']);
+    }
+
+    /** @test */
+    public function api_requires_authentication(): void
+    {
+        $this->getJson(route('api.v1.students.index'))
+             ->assertUnauthorized();
+    }
+
+    /** @test */
+    public function api_students_endpoint_returns_paginated_list(): void
+    {
+        Student::factory()->count(5)->create([
+            'school_id' => $this->school->id,
+            'class_id'  => $this->class->id,
+        ]);
+
+        $token = $this->admin->createToken('test')->plainTextToken;
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+             ->getJson(route('api.v1.students.index'))
+             ->assertOk()
+             ->assertJsonStructure(['data', 'total', 'per_page']);
+    }
+
+    // ─── Letter Reference Numbers ───────────────────────────────────────────
+
+    /** @test */
+    public function letter_reference_numbers_are_sequential(): void
+    {
+        $this->actingAs($this->admin);
+
+        $year = now()->year;
+
+        $this->post(route('admin.letters.store'), [
+            'subject'             => 'First Letter',
+            'letter_type'         => 'incoming',
+            'sender_name'         => 'Test Sender',
+            'sender_type'         => 'parent',
+            'received_date'       => today()->toDateString(),
+            'priority'            => 'normal',
+            'notification_method' => 'none',
+        ])->assertRedirect();
+
+        $this->post(route('admin.letters.store'), [
+            'subject'             => 'Second Letter',
+            'letter_type'         => 'incoming',
+            'sender_name'         => 'Another Sender',
+            'sender_type'         => 'parent',
+            'received_date'       => today()->toDateString(),
+            'priority'            => 'normal',
+            'notification_method' => 'none',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('letters', ['reference_number' => "LTR-{$year}-00001"]);
+        $this->assertDatabaseHas('letters', ['reference_number' => "LTR-{$year}-00002"]);
+    }
+}

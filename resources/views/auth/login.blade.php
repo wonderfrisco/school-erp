@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign In — {{ config('app.name', 'School ERP') }}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --green:      #059669;
+            --green-dark: #047857;
+            --green-xd:   #065f46;
+            --green-lt:   #d1fae5;
+            --slate-950:  #020617;
+            --slate-900:  #0f172a;
+            --slate-800:  #1e293b;
+            --slate-700:  #334155;
+            --slate-500:  #64748b;
+            --slate-400:  #94a3b8;
+            --slate-200:  #e2e8f0;
+            --slate-100:  #f1f5f9;
+            --slate-50:   #f8fafc;
+            --white:      #ffffff;
+            --red:        #ef4444;
+            --red-bg:     #fef2f2;
+            --red-border: #fecaca;
+        }
+
+        html, body {
+            height: 100%;
+            font-family: 'Inter', system-ui, sans-serif;
+            background: var(--slate-50);
+            color: var(--slate-900);
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* ── Two-column shell ── */
+        .shell {
+            display: grid;
+            grid-template-columns: 1fr 460px;
+            min-height: 100vh;
+        }
+
+        /* ══ LEFT PANEL ══ */
+        .panel-left {
+            position: relative;
+            background: linear-gradient(160deg, var(--slate-900) 0%, #0d2137 55%, #0a1f2e 100%);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 48px 56px;
+            overflow: hidden;
+        }
+
+        /* Emerald glow blob */
+        .panel-left::before {
+            content: '';
+            position: absolute;
+            width: 480px;
+            height: 480px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(5,150,105,.22) 0%, transparent 70%);
+            top: -80px;
+            left: -80px;
+            pointer-events: none;
+        }
+
+        /* Bottom glow */
+        .panel-left::after {
+            content: '';
+            position: absolute;
+            width: 360px;
+            height: 360px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(5,150,105,.14) 0%, transparent 70%);
+            bottom: -60px;
+            right: -60px;
+            pointer-events: none;
+        }
+
+        /* Dot grid */
+        .dot-grid {
+            position: absolute;
+            inset: 0;
+            background-image: radial-gradient(circle, rgba(255,255,255,.045) 1px, transparent 1px);
+            background-size: 28px 28px;
+            pointer-events: none;
+        }
+
+        /* Decorative ring */
+        .ring {
+            position: absolute;
+            border-radius: 50%;
+            border: 1px solid rgba(5,150,105,.2);
+            pointer-events: none;
+        }
+        .ring-1 { width: 320px; height: 320px; top: 50%; left: 58%; transform: translate(-50%,-50%); }
+        .ring-2 { width: 520px; height: 520px; top: 50%; left: 58%; transform: translate(-50%,-50%); border-color: rgba(5,150,105,.09); }
+
+        .panel-left-content { position: relative; z-index: 1; }
+
+        /* Brand badge */
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 64px;
+        }
+
+        .brand-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, var(--green), var(--green-dark));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            box-shadow: 0 0 20px rgba(5,150,105,.4);
+        }
+
+        .brand-icon svg { width: 20px; height: 20px; color: #fff; }
+
+        .brand-name {
+            font-size: 15px;
+            font-weight: 600;
+            color: rgba(255,255,255,.9);
+            letter-spacing: -.01em;
+        }
+
+        .brand-sub {
+            font-size: 11px;
+            color: rgba(255,255,255,.35);
+            font-weight: 400;
+            margin-top: 1px;
+        }
+
+        /* Headline */
+        .headline { margin-bottom: 32px; }
+
+        .eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: .1em;
+            text-transform: uppercase;
+            color: var(--green);
+            margin-bottom: 18px;
+        }
+
+        .eyebrow-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--green);
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50%       { opacity: .5; transform: scale(.8); }
+        }
+
+        .headline h1 {
+            font-size: clamp(32px, 3.5vw, 48px);
+            font-weight: 700;
+            line-height: 1.1;
+            color: #fff;
+            letter-spacing: -.03em;
+        }
+
+        .headline h1 em {
+            font-style: normal;
+            color: var(--green);
+        }
+
+        .headline p {
+            margin-top: 16px;
+            font-size: 14.5px;
+            color: rgba(255,255,255,.38);
+            line-height: 1.7;
+            max-width: 340px;
+            font-weight: 400;
+        }
+
+        /* Feature list */
+        .features { display: flex; flex-direction: column; gap: 14px; margin-top: 40px; }
+
+        .feature-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .feature-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            background: rgba(5,150,105,.15);
+            border: 1px solid rgba(5,150,105,.25);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .feature-icon svg { width: 15px; height: 15px; color: var(--green); }
+
+        .feature-text {
+            font-size: 13px;
+            color: rgba(255,255,255,.5);
+            font-weight: 400;
+        }
+
+        .feature-text strong {
+            color: rgba(255,255,255,.8);
+            font-weight: 500;
+            display: block;
+            font-size: 13px;
+        }
+
+        /* Bottom separator */
+        .panel-bottom {
+            position: relative;
+            z-index: 1;
+            padding-top: 32px;
+            border-top: 1px solid rgba(255,255,255,.07);
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .security-badge {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 11.5px;
+            color: rgba(255,255,255,.28);
+        }
+
+        .security-badge svg { width: 13px; height: 13px; color: var(--green); opacity: .7; }
+
+        /* ══ RIGHT PANEL ══ */
+        .panel-right {
+            background: var(--white);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 48px 44px;
+            border-left: 1px solid rgba(0,0,0,.06);
+            position: relative;
+        }
+
+        .form-wrap {
+            width: 100%;
+            max-width: 360px;
+            animation: slideUp .4s cubic-bezier(.22,1,.36,1) both;
+        }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(12px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Form header */
+        .form-header { margin-bottom: 32px; }
+
+        .form-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background: var(--green-lt);
+            color: var(--green-xd);
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: .07em;
+            text-transform: uppercase;
+            padding: 3px 10px;
+            border-radius: 20px;
+            margin-bottom: 14px;
+        }
+
+        .form-title {
+            font-size: 26px;
+            font-weight: 700;
+            color: var(--slate-900);
+            letter-spacing: -.025em;
+            line-height: 1.15;
+        }
+
+        .form-subtitle {
+            margin-top: 6px;
+            font-size: 13.5px;
+            color: var(--slate-400);
+            font-weight: 400;
+        }
+
+        /* Error banner */
+        .error-banner {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            background: var(--red-bg);
+            border: 1px solid var(--red-border);
+            border-radius: 10px;
+            padding: 11px 14px;
+            margin-bottom: 20px;
+        }
+
+        .error-banner svg {
+            width: 15px;
+            height: 15px;
+            color: var(--red);
+            flex-shrink: 0;
+            margin-top: 1px;
+        }
+
+        .error-banner span {
+            font-size: 13px;
+            color: #991b1b;
+            line-height: 1.5;
+        }
+
+        /* Fields */
+        .field { margin-bottom: 16px; }
+
+        .field-label {
+            font-size: 12.5px;
+            font-weight: 500;
+            color: var(--slate-700);
+            margin-bottom: 6px;
+            display: block;
+        }
+
+        .input-wrap { position: relative; }
+
+        .input-icon {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            pointer-events: none;
+        }
+
+        .input-icon svg { width: 15px; height: 15px; color: var(--slate-400); }
+
+        input[type="text"],
+        input[type="email"],
+        input[type="password"] {
+            width: 100%;
+            height: 44px;
+            padding: 0 42px 0 38px;
+            border: 1px solid var(--slate-200);
+            border-radius: 9px;
+            font-size: 13.5px;
+            font-family: 'Inter', sans-serif;
+            color: var(--slate-900);
+            background: var(--slate-50);
+            transition: border-color .15s, box-shadow .15s, background .15s;
+            outline: none;
+        }
+
+        input:focus {
+            border-color: var(--green);
+            background: var(--white);
+            box-shadow: 0 0 0 3px rgba(5,150,105,.12);
+        }
+
+        input.is-error {
+            border-color: var(--red);
+            background: var(--red-bg);
+        }
+
+        /* Password toggle */
+        .pwd-toggle {
+            position: absolute;
+            right: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: none;
+            border: none;
+            cursor: pointer;
+            color: var(--slate-400);
+            padding: 5px;
+            display: flex;
+            align-items: center;
+            transition: color .15s;
+        }
+
+        .pwd-toggle:hover { color: var(--slate-600); }
+        .pwd-toggle svg { width: 15px; height: 15px; }
+
+        /* Options row */
+        .options-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 22px;
+            margin-top: 4px;
+        }
+
+        .remember-wrap {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            cursor: pointer;
+        }
+
+        .remember-wrap input[type="checkbox"] {
+            width: 14px;
+            height: 14px;
+            padding: 0;
+            border-radius: 4px;
+            accent-color: var(--green);
+            cursor: pointer;
+        }
+
+        .remember-wrap span {
+            font-size: 13px;
+            color: var(--slate-500);
+            user-select: none;
+        }
+
+        /* Submit button */
+        .btn-submit {
+            width: 100%;
+            height: 44px;
+            background: var(--green);
+            color: var(--white);
+            border: none;
+            border-radius: 9px;
+            font-family: 'Inter', sans-serif;
+            font-size: 13.5px;
+            font-weight: 600;
+            letter-spacing: .01em;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            transition: background .15s, transform .12s, box-shadow .15s;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn-submit:hover {
+            background: var(--green-dark);
+            transform: translateY(-1px);
+            box-shadow: 0 6px 20px rgba(5,150,105,.35);
+        }
+
+        .btn-submit:active { transform: translateY(0); }
+        .btn-submit svg { width: 15px; height: 15px; }
+
+        /* Loading */
+        .btn-submit.loading { pointer-events: none; opacity: .75; }
+        .btn-submit.loading .btn-text { display: none; }
+        .btn-submit.loading .spinner { display: block; }
+        .spinner { display: none; animation: spin .7s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* Divider */
+        .divider {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin: 22px 0;
+        }
+
+        .divider-line { flex: 1; height: 1px; background: var(--slate-200); }
+
+        .divider-text {
+            font-size: 11px;
+            color: var(--slate-400);
+            font-weight: 500;
+            letter-spacing: .06em;
+        }
+
+        /* Portal links */
+        .portal-links { display: flex; flex-direction: column; gap: 8px; }
+
+        .portal-link {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 11px 14px;
+            border: 1px solid var(--slate-200);
+            border-radius: 9px;
+            text-decoration: none;
+            transition: border-color .15s, background .15s, transform .1s;
+            cursor: pointer;
+            background: var(--white);
+        }
+
+        .portal-link:hover {
+            border-color: var(--green);
+            background: rgba(5,150,105,.03);
+            transform: translateX(2px);
+        }
+
+        .portal-link-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .portal-link-icon {
+            width: 30px;
+            height: 30px;
+            border-radius: 7px;
+            background: var(--slate-100);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .portal-link-icon svg { width: 14px; height: 14px; color: var(--slate-500); }
+
+        .portal-link-label {
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--slate-700);
+        }
+
+        .portal-link-sub {
+            font-size: 11px;
+            color: var(--slate-400);
+            margin-top: 1px;
+        }
+
+        .portal-link-arrow {
+            color: var(--slate-300);
+            transition: color .15s, transform .15s;
+        }
+
+        .portal-link:hover .portal-link-arrow {
+            color: var(--green);
+            transform: translateX(2px);
+        }
+
+        .portal-link-arrow svg { width: 14px; height: 14px; }
+
+        /* Footer */
+        .form-footer {
+            margin-top: 28px;
+            padding-top: 20px;
+            border-top: 1px solid var(--slate-100);
+            text-align: center;
+        }
+
+        .form-footer p {
+            font-size: 11px;
+            color: var(--slate-400);
+            line-height: 1.6;
+        }
+
+        /* ── Responsive ── */
+        @media (max-width: 860px) {
+            .shell { grid-template-columns: 1fr; }
+            .panel-left { display: none; }
+            .panel-right { padding: 36px 24px; align-items: center; }
+        }
+    </style>
+</head>
+<body>
+<div class="shell">
+
+    {{-- ══ LEFT PANEL ══ --}}
+    <div class="panel-left">
+        <div class="dot-grid"></div>
+        <div class="ring ring-1"></div>
+        <div class="ring ring-2"></div>
+
+        <div class="panel-left-content">
+            {{-- Brand --}}
+            <div class="brand">
+                <div class="brand-icon">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0112 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z" />
+                    </svg>
+                </div>
+                <div>
+                    <div class="brand-name">{{ config('app.name', 'School ERP') }}</div>
+                    <div class="brand-sub">Administration System</div>
+                </div>
+            </div>
+
+            {{-- Headline --}}
+            <div class="headline">
+                <div class="eyebrow">
+                    <span class="eyebrow-dot"></span>
+                    Administration Portal
+                </div>
+                <h1>Manage your school<br>with <em>confidence</em></h1>
+                <p>A complete platform for student admissions, academic records, finance, staff, and more — all in one secure place.</p>
+            </div>
+
+            {{-- Feature list --}}
+            <div class="features">
+                <div class="feature-item">
+                    <div class="feature-icon">
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    </div>
+                    <div class="feature-text">
+                        <strong>Student Lifecycle Management</strong>
+                        Admissions, grades, attendance & health records
+                    </div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-icon">
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                        </svg>
+                    </div>
+                    <div class="feature-text">
+                        <strong>Real-time Dashboards</strong>
+                        Finance, analytics, reports & insights
+                    </div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-icon">
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                        </svg>
+                    </div>
+                    <div class="feature-text">
+                        <strong>Role-based Access Control</strong>
+                        Granular permissions per staff member
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {{-- Bottom security note --}}
+        <div class="panel-bottom">
+            <div class="security-badge">
+                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                </svg>
+                Encrypted &amp; Secure
+            </div>
+            <div class="security-badge">
+                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                </svg>
+                Authorised Personnel Only
+            </div>
+        </div>
+    </div>
+
+    {{-- ══ RIGHT PANEL ══ --}}
+    <div class="panel-right">
+        <div class="form-wrap">
+
+            <div class="form-header">
+                <div class="form-tag">
+                    <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor">
+                        <circle cx="12" cy="12" r="10"/>
+                    </svg>
+                    Admin Access
+                </div>
+                <h2 class="form-title">Welcome back</h2>
+                <p class="form-subtitle">Sign in to your administration dashboard</p>
+            </div>
+
+            @if ($errors->any())
+                <div class="error-banner">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span>{{ $errors->first() }}</span>
+                </div>
+            @endif
+
+            <form method="POST" action="{{ route('login.post') }}" id="loginForm">
+                @csrf
+
+                {{-- Email / Username --}}
+                <div class="field">
+                    <label class="field-label" for="loginInput">Email or Username</label>
+                    <div class="input-wrap">
+                        <span class="input-icon">
+                            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                            </svg>
+                        </span>
+                        <input type="text" id="loginInput" name="login" value="{{ old('login') }}"
+                            class="{{ $errors->has('login') ? 'is-error' : '' }}"
+                            placeholder="admin@school.edu.gh"
+                            autofocus autocomplete="username" required>
+                    </div>
+                </div>
+
+                {{-- Password --}}
+                <div class="field">
+                    <label class="field-label" for="pwdInput">Password</label>
+                    <div class="input-wrap">
+                        <span class="input-icon">
+                            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                            </svg>
+                        </span>
+                        <input type="password" id="pwdInput" name="password"
+                            class="{{ $errors->has('password') ? 'is-error' : '' }}"
+                            placeholder="••••••••••"
+                            autocomplete="current-password" required>
+                        <button type="button" class="pwd-toggle" onclick="togglePwd()" tabindex="-1" aria-label="Toggle password visibility">
+                            <svg id="eyeIcon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                {{-- Options --}}
+                <div class="options-row">
+                    <label class="remember-wrap">
+                        <input type="checkbox" name="remember" {{ old('remember') ? 'checked' : '' }}>
+                        <span>Keep me signed in</span>
+                    </label>
+                    <a href="{{ route('password.forgot') }}" style="font-size:13px;color:#64748b;text-decoration:none;transition:color .2s;" onmouseover="this.style.color='#059669'" onmouseout="this.style.color='#64748b'">Forgot password?</a>
+                </div>
+
+                {{-- Submit --}}
+                <button type="submit" class="btn-submit" id="submitBtn">
+                    <span class="btn-text" style="display:flex;align-items:center;gap:7px;">
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
+                        </svg>
+                        Sign in to Dashboard
+                    </span>
+                    <svg class="spinner" width="18" height="18" viewBox="0 0 24 24" fill="none">
+                        <circle cx="12" cy="12" r="10" stroke="rgba(255,255,255,.3)" stroke-width="3"/>
+                        <path d="M12 2a10 10 0 0110 10" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+                    </svg>
+                </button>
+            </form>
+
+            {{-- Divider --}}
+            <div class="divider">
+                <div class="divider-line"></div>
+                <span class="divider-text">Other portals</span>
+                <div class="divider-line"></div>
+            </div>
+
+            {{-- Portal links --}}
+            <div class="portal-links">
+                <a href="{{ route('student.login') }}" class="portal-link">
+                    <div class="portal-link-left">
+                        <div class="portal-link-icon">
+                            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                            </svg>
+                        </div>
+                        <div>
+                            <div class="portal-link-label">Student Portal</div>
+                            <div class="portal-link-sub">Grades, documents &amp; admissions</div>
+                        </div>
+                    </div>
+                    <div class="portal-link-arrow">
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                        </svg>
+                    </div>
+                </a>
+
+                <a href="{{ route('parent.login') }}" class="portal-link">
+                    <div class="portal-link-left">
+                        <div class="portal-link-icon">
+                            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                        </div>
+                        <div>
+                            <div class="portal-link-label">Parent Portal</div>
+                            <div class="portal-link-sub">Track your child's progress</div>
+                        </div>
+                    </div>
+                    <div class="portal-link-arrow">
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                        </svg>
+                    </div>
+                </a>
+            </div>
+
+            <div class="form-footer">
+                <p>Protected system &mdash; authorised personnel only.<br>Unauthorised access is strictly prohibited.</p>
+                <p style="margin-top:10px">Powered by <strong style="font-weight:600"><span style="color:#1B75BC">Wonda</span><span style="color:#F5821F">Tek</span></strong></p>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    function togglePwd() {
+        const input = document.getElementById('pwdInput');
+        const icon  = document.getElementById('eyeIcon');
+        if (input.type === 'password') {
+            input.type = 'text';
+            icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/>';
+        } else {
+            input.type = 'password';
+            icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>';
+        }
+    }
+
+    document.getElementById('loginForm').addEventListener('submit', function () {
+        document.getElementById('submitBtn').classList.add('loading');
+    });
+</script>
+</body>
+</html>

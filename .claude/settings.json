@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(xargs type)",
+      "Bash(Get-ChildItem -Path \"c:\\\\xampp\\\\htdocs\\\\school-erp\\\\resources\\\\views\\\\admin\\\\students\" -Recurse)",
+      "Bash(dir \"c:\\\\xampp\\\\htdocs\\\\school-erp\\\\resources\\\\views\\\\admin\\\\students\")",
+      "PowerShell(php artisan migrate --path=database/migrations/2026_05_14_000001_create_import_logs_table.php 2>&1)"
+    ]
+  }
+}
