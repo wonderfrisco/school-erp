@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Student extends Model
 {
-    use HasFactory, HasSchoolTenant, SoftDeletes;
+    use HasFactory, HasSchoolTenant, SoftDeletes, \App\Traits\Auditable;
 
     protected static function boot(): void
     {
@@ -174,7 +174,7 @@ class Student extends Model
 
     public function sickBayVisits(): HasMany
     {
-        return $this->hasMany(SickBayVisit::class);
+        return $this->hasMany(HealthVisit::class);
     }
 
     public function transportAllocation(): HasOne

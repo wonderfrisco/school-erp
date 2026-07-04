@@ -119,6 +119,7 @@ body {
 </style>
 </head>
 <body>
+@include('partials.pdf-watermark')
 <div class="page">
 
 @php

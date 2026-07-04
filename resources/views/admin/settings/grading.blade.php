@@ -1,4 +1,5 @@
 @extends('layouts.app')
+@include('admin.settings._styles')
 @section('page_title','Grading Settings')
 
 @section('breadcrumb')
@@ -8,7 +9,8 @@
 @endsection
 
 @section('content')
-<div x-data="gradingSettings()" class="space-y-5">
+@include('admin.settings._nav')
+<div x-data="gradingSettings()" class="settings-wrap space-y-5">
 
     {{-- ── Unsaved changes banner ── --}}
     <div x-show="isDirty" x-cloak x-transition

@@ -33,6 +33,18 @@ $audienceCfg = [
                 SMS Log
             </a>
             @endcan
+            @can('send_announcements')
+            <a href="{{ route('admin.communication.email-templates') }}" class="btn-secondary text-sm inline-flex items-center gap-2">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+                Email Templates
+            </a>
+            @endcan
+            @can('send_sms')
+            <a href="{{ route('admin.communication.sms-templates') }}" class="btn-secondary text-sm inline-flex items-center gap-2">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
+                SMS Templates
+            </a>
+            @endcan
         </div>
     </div>
 
@@ -273,6 +285,17 @@ $audienceCfg = [
                             </span>
                         </div>
                     </div>
+                    @if(isset($templates) && $templates->isNotEmpty())
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+                        <select @change="if($event.target.value) message = $event.target.value; $event.target.value = ''" class="form-input" style="width:auto;font-size:11px;flex:1">
+                            <option value="">Load from template...</option>
+                            @foreach($templates as $tpl)
+                            <option value="{{ $tpl->body }}">{{ $tpl->name }} ({{ \App\Models\SmsTemplate::CATEGORIES[$tpl->category] ?? $tpl->category }})</option>
+                            @endforeach
+                        </select>
+                        <a href="{{ route('admin.communication.sms-templates') }}" style="font-size:10px;font-weight:600;color:var(--primary);text-decoration:none;white-space:nowrap">Manage</a>
+                    </div>
+                    @endif
                     <textarea name="message" required rows="5" maxlength="320"
                               class="form-input w-full resize-none"
                               x-model="message"

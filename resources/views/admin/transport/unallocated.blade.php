@@ -13,7 +13,7 @@
             <tbody>
                 @forelse($students as $student)
                 <tr>
-                    <td><p class="font-medium">{{ $student->full_name }}</p><p class="text-xs text-gray-400">{{ $student->index_number }}</p></td>
+                    <td><p class="font-medium">{{ $student->full_name }}</p><p class="text-xs text-gray-400 dark:text-slate-500">{{ $student->index_number }}</p></td>
                     <td>{{ $student->class?->name }}</td>
                     <td>
                         <form method="POST" action="{{ route('admin.transport.allocate') }}" class="flex gap-2">
@@ -29,7 +29,7 @@
                     </td>
                 </tr>
                 @empty
-                <tr><td colspan="3" class="text-center py-8 text-gray-400">All day students are allocated.</td></tr>
+                <tr><td colspan="3" class="text-center py-8 text-gray-400 dark:text-slate-500">All day students are allocated.</td></tr>
                 @endforelse
             </tbody>
         </table>

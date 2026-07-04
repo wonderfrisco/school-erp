@@ -5,38 +5,38 @@
     <div class="space-y-5 max-w-2xl">
 
         <div>
-            <h1 class="text-xl font-bold text-gray-900">Downloads</h1>
-            <p class="text-sm text-gray-500 mt-1">Documents available for you to download.</p>
+            <h1 class="text-xl font-bold text-gray-900 dark:text-white">Downloads</h1>
+            <p class="text-sm text-gray-500 dark:text-slate-400 mt-1">Documents available for you to download.</p>
         </div>
 
         @if (session('success'))
-            <div class="flex items-center gap-3 bg-green-50 border border-green-200 rounded-xl px-4 py-3">
+            <div class="flex items-center gap-3 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-500/30 rounded-xl px-4 py-3">
                 <svg class="w-5 h-5 text-green-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                         d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
-                <p class="text-sm font-medium text-green-800">{{ session('success') }}</p>
+                <p class="text-sm font-medium text-green-800 dark:text-green-300">{{ session('success') }}</p>
             </div>
         @endif
 
         @if ($errors->any())
-            <div class="flex items-center gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+            <div class="flex items-center gap-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-500/30 rounded-xl px-4 py-3">
                 <svg class="w-5 h-5 text-red-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                         d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 16.5c-.77.833.192 2.5 1.732 2.5z" />
                 </svg>
-                <p class="text-sm text-red-700">{{ $errors->first() }}</p>
+                <p class="text-sm text-red-700 dark:text-red-300">{{ $errors->first() }}</p>
             </div>
         @endif
 
         <div class="space-y-3">
 
             {{-- ── School Prospectus ── --}}
-            <div class="bg-white border border-gray-200 rounded-xl overflow-hidden">
+            <div class="bg-white dark:bg-slate-800/60 border border-gray-200 dark:border-slate-700/60 rounded-xl overflow-hidden">
                 <div class="flex items-center gap-4 p-4">
                     <div
                         class="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0
-                    {{ $prospectus ? 'bg-indigo-100 dark:bg-indigo-500/15' : 'bg-gray-100' }}">
+                    {{ $prospectus ? 'bg-indigo-100 dark:bg-indigo-500/15' : 'bg-gray-100 dark:bg-slate-700/50' }}">
                         <svg class="w-6 h-6 {{ $prospectus ? 'text-indigo-600' : 'text-gray-400' }}" fill="none"
                             viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -44,8 +44,8 @@
                         </svg>
                     </div>
                     <div class="flex-1 min-w-0">
-                        <p class="text-sm font-semibold text-gray-900">School Prospectus</p>
-                        <p class="text-xs text-gray-500 mt-0.5">
+                        <p class="text-sm font-semibold text-gray-900 dark:text-white">School Prospectus</p>
+                        <p class="text-xs text-gray-500 dark:text-slate-400 mt-0.5">
                             @php
                                 $type = strtolower($student->status ?? 'day') === 'boarding' ? 'Boarding' : 'Day';
                                 $gender = $student->gender_id === \App\Models\Gender::FEMALE ? 'Female' : 'Male';
@@ -68,7 +68,7 @@
                             View PDF
                         </a>
                     @else
-                        <span class="text-xs text-gray-400 bg-gray-100 px-4 py-2 rounded-lg flex-shrink-0">Not
+                        <span class="text-xs text-gray-400 dark:text-slate-500 bg-gray-100 dark:bg-slate-700/50 px-4 py-2 rounded-lg flex-shrink-0">Not
                             available</span>
                     @endif
                 </div>
@@ -77,7 +77,7 @@
 
 
             {{-- ── Personal Record PDF ── --}}
-            <div class="bg-white border border-gray-200 rounded-xl overflow-hidden">
+            <div class="bg-white dark:bg-slate-800/60 border border-gray-200 dark:border-slate-700/60 rounded-xl overflow-hidden">
                 <div class="flex items-center gap-4 p-4">
                     <div class="w-12 h-12 rounded-xl bg-violet-100 flex items-center justify-center flex-shrink-0">
                         <svg class="w-6 h-6 text-violet-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -86,8 +86,8 @@
                         </svg>
                     </div>
                     <div class="flex-1 min-w-0">
-                        <p class="text-sm font-semibold text-gray-900">Personal Record Form</p>
-                        <p class="text-xs text-gray-500 mt-0.5">Your complete personal and academic details.</p>
+                        <p class="text-sm font-semibold text-gray-900 dark:text-white">Personal Record Form</p>
+                        <p class="text-xs text-gray-500 dark:text-slate-400 mt-0.5">Your complete personal and academic details.</p>
                     </div>
                     <a href="{{ route('student.personal-record') }}" target="_blank"
                         class="flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors flex-shrink-0">
@@ -101,7 +101,7 @@
             </div>
 
             {{-- ── Admission Letter ── --}}
-            <div class="bg-white border border-gray-200 rounded-xl overflow-hidden">
+            <div class="bg-white dark:bg-slate-800/60 border border-gray-200 dark:border-slate-700/60 rounded-xl overflow-hidden">
                 <div class="flex items-center gap-4 p-4">
                     <div class="w-12 h-12 rounded-xl bg-emerald-100 flex items-center justify-center flex-shrink-0">
                         <svg class="w-6 h-6 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -110,8 +110,8 @@
                         </svg>
                     </div>
                     <div class="flex-1 min-w-0">
-                        <p class="text-sm font-semibold text-gray-900">Admission Letter</p>
-                        <p class="text-xs text-gray-500 mt-0.5">Your official offer of admission letter.</p>
+                        <p class="text-sm font-semibold text-gray-900 dark:text-white">Admission Letter</p>
+                        <p class="text-xs text-gray-500 dark:text-slate-400 mt-0.5">Your official offer of admission letter.</p>
                     </div>
                     <a href="{{ route('student.admission-letter') }}" target="_blank"
                         class="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors flex-shrink-0">

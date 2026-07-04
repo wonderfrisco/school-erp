@@ -8,6 +8,7 @@ class StoreInventoryBatchRequest extends FormRequest {
         return [
             'inventory_item_id' => 'required|exists:inventory_items,id',
             'batch_number'      => 'required|string|max:50',
+            'inventory_vendor_id' => 'nullable|exists:inventory_vendors,id',
             'supplier_name'     => 'nullable|string|max:255',
             'supplier_contact'  => 'nullable|string|max:20',
             'quantity_received' => 'required|integer|min:1',

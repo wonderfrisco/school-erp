@@ -7,8 +7,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class ClassSubject extends Model
 {
     protected $table    = 'class_subjects';
-    protected $fillable = ['class_id','subject_id','subject_type','elective_group','sort_order'];
+    protected $fillable = ['class_id','subject_id','teacher_id','subject_type','elective_group','sort_order'];
 
     public function schoolClass(): BelongsTo { return $this->belongsTo(SchoolClass::class, 'class_id'); }
     public function subject(): BelongsTo     { return $this->belongsTo(Subject::class); }
+    public function teacher(): BelongsTo     { return $this->belongsTo(User::class, 'teacher_id'); }
 }

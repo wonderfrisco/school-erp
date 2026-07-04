@@ -13,6 +13,17 @@ class AcademicYear extends Model {
     protected $casts = ['start_date'=>'date','end_date'=>'date','is_active'=>'boolean'];
 
     public function school(): BelongsTo { return $this->belongsTo(School::class); }
+
+    public function getFormattedNameAttribute(): string
+    {
+        $format = school_setting('academic_year_format', 'slash');
+        $name = $this->name ?? '';
+        return match ($format) {
+            'dash'   => str_replace('/', '-', $name),
+            'single' => (string) (preg_match('/\d{4}$/', $name, $m) ? $m[0] : $name),
+            default  => $name,
+        };
+    }
     public function terms(): HasMany { return $this->hasMany(Term::class); }
     public function activeTerm() { return $this->hasOne(Term::class)->where('is_active',true); }
     public function students(): HasMany { return $this->hasMany(Student::class); }

@@ -2,10 +2,11 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Events\AttendanceRecorded;
 use App\Exports\AttendanceExport;
 use App\Http\Controllers\Controller;
 use App\Models\{AcademicYear, Attendance, AttendanceAlert, AttendanceExcuse, SchoolClass, SchoolHoliday, Staff, Student, Term};
-use App\Services\{AttendanceAnalyticsService, AttendanceService};
+use App\Services\{AttendanceAnalyticsService, AttendanceService, AuditService};
 use Carbon\Carbon;
 use Illuminate\Http\{RedirectResponse, Request};
 use Illuminate\Support\Facades\DB;
@@ -17,6 +18,7 @@ class AttendanceController extends Controller
     public function __construct(
         private readonly AttendanceService          $attendanceService,
         private readonly AttendanceAnalyticsService $analyticsService,
+        private readonly AuditService               $audit,
     ) {}
 
     // ── Index ────────────────────────────────────────────────────────────────
@@ -159,6 +161,21 @@ class AttendanceController extends Controller
             period:        $period,
             subjectId:     $request->subject_id ? (int) $request->subject_id : null,
         );
+
+        event(new AttendanceRecorded(
+            class:       $class,
+            term:        $term,
+            date:        $date->toDateString(),
+            markedById:  auth()->id(),
+            entries:     array_map(fn($e) => $e['status'], $request->attendance),
+        ));
+
+        $this->audit->log('attendance.register_saved', $class, null, [
+            'date'    => $date->toDateString(),
+            'term_id' => $term->id,
+            'count'   => count($request->attendance),
+            'period'  => $period,
+        ]);
 
         return redirect()
             ->route('admin.attendance.index')

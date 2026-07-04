@@ -161,6 +161,10 @@ class UserManagementController extends Controller
 
         $this->audit->log('user.created', $user);
 
+        \App\Services\NotificationService::sendToSchoolAdmins('user_created', 'New User Created',
+            "User '{$user->name}' ({$user->email}) was created by " . auth()->user()->name . '.',
+            ['priority' => 'info', 'module' => 'system', 'icon' => 'info']);
+
         return redirect()->route('admin.users.index')->with('success', "User {$user->name} created successfully.");
     }
 
@@ -202,7 +206,7 @@ class UserManagementController extends Controller
     public function updatePassword(Request $request)
     {
         $request->validate([
-            'password' => 'required|string|min:8|confirmed',
+            'password' => 'required|string|min:' . (school_setting('password_min_length', 8)) . '|confirmed',
         ]);
 
         auth()->user()->update([
@@ -245,5 +249,26 @@ class UserManagementController extends Controller
         $user->delete();
         $this->audit->log('user.deleted', $user);
         return redirect()->route('admin.users.index')->with('success', 'User deleted.');
+    }
+
+    public function exportCsv()
+    {
+        $this->authorize('view_users');
+
+        $users = User::with('roles')
+            ->when(!auth()->user()->hasRole('super_admin'), fn($q) => $q->where('school_id', auth()->user()->school_id))
+            ->orderBy('name')->get();
+
+        $rows = $users->map(fn($u) => [
+            $u->name, $u->email, $u->username, $u->phone ?? '',
+            $u->roles->pluck('name')->implode(', '),
+            $u->is_active ? 'Active' : 'Inactive',
+            $u->created_at?->format('d/m/Y'),
+            $u->last_login_at?->format('d/m/Y H:i') ?? '',
+        ]);
+
+        return \App\Services\CsvExportService::download($rows,
+            ['Name', 'Email', 'Username', 'Phone', 'Roles', 'Status', 'Created', 'Last Login'],
+            'users-' . date('Y-m-d') . '.csv');
     }
 }

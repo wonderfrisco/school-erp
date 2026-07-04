@@ -5,7 +5,7 @@
 <style>
 /* KPI card left-border accent colours */
 .kpi-blue   { border-left: 3px solid #3b82f6; }
-.kpi-green  { border-left: 3px solid #10b981; }
+.kpi-green  { border-left: 3px solid var(--primary, #10b981); }
 .kpi-cyan   { border-left: 3px solid #06b6d4; }
 .kpi-amber  { border-left: 3px solid #f59e0b; }
 
@@ -37,14 +37,19 @@
     $maleCount   = $genderBreakdown['male']   ?? 0;
     $femaleCount = $genderBreakdown['female'] ?? 0;
 
-    $pipelineLabels = ['Imported','Form Pending','Form Submitted','Docs Uploaded','Admitted'];
-    $pipelineData   = [
-        $pipeline['imported']           ?? 0,
-        $pipeline['form_pending']       ?? 0,
-        $pipeline['form_completed']     ?? 0,
-        $pipeline['documents_uploaded'] ?? 0,
-        $pipeline['admitted']           ?? 0,
+    $pipelineAll = [
+        ['label' => 'Imported',        'value' => $pipeline['imported'] ?? 0,           'color' => '#94a3b8'],
+        ['label' => 'Form Pending',    'value' => $pipeline['form_pending'] ?? 0,       'color' => '#f59e0b'],
+        ['label' => 'Form Submitted',  'value' => $pipeline['form_completed'] ?? 0,     'color' => '#3b82f6'],
+        ['label' => 'Docs Uploaded',   'value' => $pipeline['documents_uploaded'] ?? 0, 'color' => '#8b5cf6'],
+        ['label' => 'Admitted',        'value' => $pipeline['admitted'] ?? 0,            'color' => school_primary_color()],
     ];
+    // Only chart/legend stages that actually have students in them — a 5-colour
+    // legend where 3 stages are 0 reads as more granular than the data really is.
+    $pipelineVisible = array_values(array_filter($pipelineAll, fn($p) => $p['value'] > 0));
+    $pipelineLabels = array_column($pipelineVisible, 'label');
+    $pipelineData   = array_column($pipelineVisible, 'value');
+    $pipelineColors = array_column($pipelineVisible, 'color');
     $monthlyLabels  = $monthlyIncome->pluck('label')->toArray();
     $monthlyTotals  = $monthlyIncome->pluck('total')->toArray();
     $classLabels    = $enrollmentByClass->map(fn($r) => $r->class?->name ?? 'Unknown')->toArray();
@@ -53,26 +58,9 @@
     $programCounts  = $enrollmentByProgram->pluck('count')->toArray();
 @endphp
 
-<div class="space-y-5">
+<div class="space-y-4">
 
     {{-- â”€â”€ Header â”€â”€ --}}
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-            <h1 class="text-xl font-bold text-gray-900 dark:text-white">{{ $greeting }}, {{ $firstName }}</h1>
-            <p class="text-sm text-gray-400 mt-0.5">
-                <span class="font-medium text-gray-600 dark:text-gray-300">{{ $school?->name }}</span>
-                @if($activeTerm) · {{ $activeTerm->name }}@endif
-                @if($activeYear) · {{ $activeYear->year }}@endif
-                · {{ now()->format('d F Y') }}
-            </p>
-        </div>
-        <a href="{{ route('admin.admission.import') }}" class="btn-primary text-xs gap-1.5 self-start sm:self-auto">
-            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
-            </svg>
-            Import Students
-        </a>
-    </div>
 
     {{-- â”€â”€ KPI Cards â”€â”€ --}}
     <div class="grid grid-cols-2 xl:grid-cols-4 gap-4">
@@ -80,28 +68,35 @@
         @php
         $kpis = [
             ['label'=>'Total Students',    'value'=>number_format($totalStudents),             'accent'=>'kpi-blue',  'iconColor'=>'#3b82f6',
-             'icon'=>'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z'],
-            ['label'=>'Pending Admissions','value'=>number_format($pendingAdmissions),         'accent'=>'kpi-green', 'iconColor'=>'#10b981',
-             'icon'=>'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2'],
+             'icon'=>'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z',
+             'trend'=> $studentsNew30 > 0 ? '+'.number_format($studentsNew30).' this month' : null, 'trendTone'=>'up'],
+            ['label'=>'Pending Admissions','value'=>number_format($pendingAdmissions),         'accent'=>'kpi-green', 'iconColor'=> school_primary_color(),
+             'icon'=>'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2',
+             'trend'=> $pendingAdmissionsNew7 > 0 ? '+'.number_format($pendingAdmissionsNew7).' this week' : null, 'trendTone'=>'neutral'],
             ['label'=>'Active Staff',       'value'=>number_format($totalStaff),               'accent'=>'kpi-cyan',  'iconColor'=>'#06b6d4',
-             'icon'=>'M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z'],
+             'icon'=>'M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z',
+             'trend'=> $staffNew30 > 0 ? '+'.number_format($staffNew30).' this month' : null, 'trendTone'=>'up'],
             ['label'=>'Term Revenue',       'value'=>school_currency().'  '.number_format($termIncome, 0),     'accent'=>'kpi-amber', 'iconColor'=>'#f59e0b',
-             'icon'=>'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z'],
+             'icon'=>'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
+             'trend'=> $termIncomeChangePct !== null ? ($termIncomeChangePct >= 0 ? '+' : '').$termIncomeChangePct.'% vs last term' : null,
+             'trendTone'=> $termIncomeChangePct !== null ? ($termIncomeChangePct >= 0 ? 'up' : 'down') : 'neutral'],
         ];
+        $trendToneClass = ['up'=>'text-emerald-600 dark:text-emerald-400','down'=>'text-red-500','neutral'=>'text-gray-400'];
         @endphp
 
         @foreach($kpis as $kpi)
-        <div class="card {{ $kpi['accent'] }}" style="padding:1.25rem 1.25rem;">
-            <div class="flex items-center justify-between">
-                <div class="min-w-0">
-                    <p class="text-sm text-gray-500 dark:text-gray-400 truncate">{{ $kpi['label'] }}</p>
-                    <p class="text-2xl font-bold text-gray-900 dark:text-white mt-1 truncate">{{ $kpi['value'] }}</p>
-                </div>
-                <div class="kpi-icon ml-3">
-                    <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="{{ $kpi['iconColor'] }}" stroke-width="1.7">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="{{ $kpi['icon'] }}"/>
-                    </svg>
-                </div>
+        <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-white/[0.06] shadow-sm p-4 flex items-start gap-3" style="border-top:3px solid {{ $kpi['iconColor'] }}">
+            <div class="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5" style="background:{{ $kpi['iconColor'] }}1f">
+                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="{{ $kpi['iconColor'] }}" stroke-width="1.8">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="{{ $kpi['icon'] }}"/>
+                </svg>
+            </div>
+            <div class="min-w-0 flex-1">
+                <p class="text-2xl font-black text-gray-900 dark:text-white leading-none truncate">{{ $kpi['value'] }}</p>
+                <p class="text-[10px] text-gray-400 mt-1">{{ $kpi['label'] }}</p>
+                @if($kpi['trend'])
+                <p class="text-[11px] font-semibold mt-1.5 {{ $trendToneClass[$kpi['trendTone']] }}">{{ $kpi['trend'] }}</p>
+                @endif
             </div>
         </div>
         @endforeach
@@ -112,18 +107,20 @@
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
 
         {{-- Enrollment by Program Bar Chart --}}
-        <div class="dash-card lg:col-span-2 p-5">
-            <div class="flex items-center justify-between mb-5">
-                <div>
-                    <p class="text-sm font-bold text-gray-900 dark:text-white">Enrollment by Program</p>
-                    <p class="text-xs text-gray-400 mt-0.5">Admitted students per programme</p>
+        <div class="dash-card lg:col-span-2 overflow-hidden">
+            <div class="p-5">
+                <div class="flex items-center justify-between mb-5">
+                    <div>
+                        <p class="text-sm font-bold text-gray-900 dark:text-white">Enrollment by Program</p>
+                        <p class="text-xs text-gray-400 mt-0.5">Admitted students per programme</p>
+                    </div>
+                    <a href="{{ route('admin.admission.index', ['status' => 'admitted']) }}" class="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">View all →</a>
                 </div>
-                <a href="{{ route('admin.admission.index', ['status' => 'admitted']) }}" class="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">View all →</a>
+                <div class="chart-wrap" style="height:200px;">
+                    <canvas id="programChart"></canvas>
+                </div>
             </div>
-            <div class="chart-wrap" style="height:200px;">
-                <canvas id="programChart"></canvas>
-            </div>
-            <div class="dash-divider mt-4 pt-4 grid grid-cols-3 gap-2 text-center">
+            <div class="bg-gray-50 dark:bg-white/[0.03] border-t border-gray-100 dark:border-white/[0.06] px-5 py-4 grid grid-cols-3 gap-2 text-center">
                 <div>
                     <p class="text-[11px] text-gray-400 font-medium">Total Admitted</p>
                     <p class="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">{{ number_format($admittedStudents) }}</p>
@@ -157,12 +154,11 @@
                     <span class="text-[10px] text-gray-400 uppercase tracking-wide">Total</span>
                 </div>
             </div>
-            @php $pipeColors = ['#94a3b8','#f59e0b','#3b82f6','#8b5cf6','#059669']; @endphp
             <div class="mt-4 space-y-2">
                 @foreach($pipelineLabels as $i => $pl)
                 <div class="flex items-center justify-between text-xs">
                     <div class="flex items-center gap-2">
-                        <span class="w-2 h-2 rounded-full flex-shrink-0" style="background:{{ $pipeColors[$i] }}"></span>
+                        <span class="w-2 h-2 rounded-full flex-shrink-0" style="background:{{ $pipelineColors[$i] }}"></span>
                         <span class="text-gray-500 dark:text-gray-400">{{ $pl }}</span>
                     </div>
                     <span class="font-bold text-gray-900 dark:text-white">{{ number_format($pipelineData[$i]) }}</span>
@@ -410,7 +406,7 @@
                 <p class="text-sm font-bold text-gray-900 dark:text-white mb-3">Today</p>
                 @php
                 $todayItems = [
-                    ['label'=>'Present',        'val'=>$presentToday,            'style'=>'color:#10b981'],
+                    ['label'=>'Present',        'val'=>$presentToday,            'style'=>'color:' . school_primary_color()],
                     ['label'=>'Absent',          'val'=>$absentToday,             'style'=>'color:#ef4444'],
                     ['label'=>'Overdue Books',   'val'=>$overdueBooks,            'style'=>'color:#f59e0b'],
                     ['label'=>'Pending Letters', 'val'=>$pendingLetters->count(), 'style'=>'color:#8b5cf6'],
@@ -642,7 +638,7 @@
         type: 'doughnut',
         data: {
             labels: @json($pipelineLabels),
-            datasets: [{ data: @json($pipelineData), backgroundColor: ['#94a3b8','#f59e0b','#3b82f6','#8b5cf6','#059669'], borderWidth: 2, borderColor: cardBg, hoverOffset: 4 }]
+            datasets: [{ data: @json($pipelineData), backgroundColor: @json($pipelineColors), borderWidth: 2, borderColor: cardBg, hoverOffset: 4 }]
         },
         options: { responsive: true, maintainAspectRatio: false, cutout: '72%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ' '+c.label+': '+c.parsed } } } }
     });

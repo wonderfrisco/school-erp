@@ -9,6 +9,7 @@
 </style>
 </head>
 <body>
+@include('partials.pdf-watermark')
 @php
     $hasLogo = !empty($school->logo) && file_exists($school->logo_path);
     if ($hasLogo) {

@@ -1,5 +1,6 @@
 <?php
 namespace App\Jobs;
+use Illuminate\Support\Facades\Log;
 use App\Models\Attendance;
 use App\Services\SmsService;
 use Illuminate\Bus\Queueable;
@@ -26,5 +27,10 @@ class SendAbsenceSMSJob implements ShouldQueue {
         $msg = "Dear Parent/Guardian, {$student->full_name} (Index: {$student->index_number}) was ABSENT from {$school->name} on {$date}. Please contact the school if this is in error. Tel: {$school->phone}";
 
         $sms->send($guardian->phone_number, $msg, $school);
+    }
+
+    public function failed(\Throwable $e): void
+    {
+        Log::error('SendAbsenceSMSJob permanently failed: student=$this->attendanceId: ' . $e->getMessage());
     }
 }

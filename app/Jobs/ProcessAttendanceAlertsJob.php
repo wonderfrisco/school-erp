@@ -1,6 +1,7 @@
 <?php
 
 namespace App\Jobs;
+use Illuminate\Support\Facades\Log;
 
 use App\Services\AttendanceAlertService;
 use Illuminate\Bus\Queueable;
@@ -24,5 +25,10 @@ class ProcessAttendanceAlertsJob implements ShouldQueue
     public function handle(AttendanceAlertService $alertService): void
     {
         $alertService->processClass($this->classId, $this->termId);
+    }
+
+    public function failed(\Throwable $e): void
+    {
+        Log::error('ProcessAttendanceAlertsJob permanently failed: class=$this->classId term=$this->termId: ' . $e->getMessage());
     }
 }

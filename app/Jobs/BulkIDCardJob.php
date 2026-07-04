@@ -80,4 +80,9 @@ class BulkIDCardJob implements ShouldQueue {
             'started_at' => $existing['started_at'] ?? now()->timestamp,
         ]), 7200);
     }
+
+    public function failed(\Throwable $e): void
+    {
+        Log::error('BulkIDCardJob permanently failed: type=$this->type userId=$this->userId: ' . $e->getMessage());
+    }
 }

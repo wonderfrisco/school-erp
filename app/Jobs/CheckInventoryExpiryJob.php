@@ -1,5 +1,6 @@
 <?php
 namespace App\Jobs;
+use Illuminate\Support\Facades\Log;
 use App\Services\InventoryService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -12,5 +13,10 @@ class CheckInventoryExpiryJob implements ShouldQueue {
 
     public function handle(InventoryService $service): void {
         $service->checkExpiringBatches();
+    }
+
+    public function failed(\Throwable $e): void
+    {
+        Log::error('CheckInventoryExpiryJob permanently failed: ' . $e->getMessage());
     }
 }

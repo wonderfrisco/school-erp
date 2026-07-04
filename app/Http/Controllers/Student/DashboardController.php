@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Student\FeePaymentController;
 use App\Models\Announcement;
 use App\Models\Attendance;
 use App\Models\DocumentType;
@@ -58,8 +59,10 @@ class DashboardController extends Controller
         // Documents summary for dashboard card
         $uploadedDocs  = $student->documents ?? collect();
 
-        // Open elections for voting widget
-        $openElections = \App\Models\Vote::where('is_open', true)->with('positions.candidates')->take(2)->get();
+        // Open elections for voting widget — admitted students only
+        $openElections = $student->admission_status === \App\Enums\AdmissionStatus::Admitted->value
+            ? \App\Models\Vote::where('is_open', true)->with('positions.candidates')->take(2)->get()
+            : collect();
         $documentTypes = \App\Models\DocumentType::where('school_id', $student->school_id)
             ->where('is_active', true)->get();
         try {
@@ -144,6 +147,26 @@ class DashboardController extends Controller
         return view('student.attendance', compact('student','terms','selectedTerm','records','summary'));
     }
 
+    public function timetable()
+    {
+        $student = $this->getStudent();
+        $periods = \App\Models\TimetablePeriod::where('is_active', true)->orderBy('sort_order')->get();
+        $days    = \App\Models\TimetableSlot::activeDays();
+        $slots   = collect();
+        $termId  = \App\Models\Term::where('is_active', true)->value('id');
+
+        if ($student->class_id) {
+            $slots = \App\Models\TimetableSlot::where('class_id', $student->class_id)
+                ->where('school_id', $student->school_id)
+                ->when($termId, fn($q) => $q->where(fn($q2) => $q2->where('term_id', $termId)->orWhereNull('term_id')))
+                ->with(['period', 'subject', 'teacher'])
+                ->get()
+                ->groupBy(fn($s) => $s->period_id . '-' . $s->day);
+        }
+
+        return view('student.timetable', compact('student', 'periods', 'days', 'slots'));
+    }
+
     public function fees(Request $request)
     {
         $student = $this->getStudent();
@@ -152,10 +175,11 @@ class DashboardController extends Controller
             ? Term::with('academicYear')->find($request->term_id)
             : Term::where('is_active', true)->first();
 
-        $schedules    = collect();
-        $payments     = collect();
-        $totalBilled  = 0;
-        $totalPaid    = 0;
+        $schedules      = collect();
+        $payments       = collect();
+        $onlinePayments = collect();
+        $totalBilled    = 0;
+        $totalPaid      = 0;
 
         if ($selectedTerm && $student->class_id) {
             $schedules = FeeSchedule::where('term_id', $selectedTerm->id)
@@ -166,17 +190,33 @@ class DashboardController extends Controller
 
             $payments = FinancePayment::where('student_id', $student->user_id ?? $student->id)
                 ->where('term_id', $selectedTerm->id)
+                ->whereNull('fee_payment_id')
                 ->with('category')
+                ->active()
                 ->orderByDesc('payment_date')
                 ->get();
 
+            $onlinePayments = \App\Models\FeePayment::where('student_id', $student->id)
+                ->where('term_id', $selectedTerm->id)
+                ->where('status', 'success')
+                ->orderByDesc('paid_at')
+                ->get();
+
             $totalBilled = $schedules->sum('amount');
-            $totalPaid   = $payments->sum('amount');
+            $totalPaid   = $payments->sum('amount') + $onlinePayments->sum('amount');
         }
+
+        $school  = $student->school;
+        $gateway = $school?->getSetting('default_payment_gateway', 'paystack') ?? 'paystack';
+
+        $feeBreakdown = ($selectedTerm && $student->class_id)
+            ? FeePaymentController::categoryBreakdown($student, $selectedTerm->id)
+            : ['items' => [], 'totalBilled' => 0, 'totalPaid' => 0, 'balance' => 0];
 
         return view('student.fees', compact(
             'student', 'terms', 'selectedTerm',
-            'schedules', 'payments', 'totalBilled', 'totalPaid'
+            'schedules', 'payments', 'onlinePayments',
+            'totalBilled', 'totalPaid', 'gateway', 'feeBreakdown'
         ));
     }
 

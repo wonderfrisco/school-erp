@@ -7,7 +7,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\{InteractsWithQueue, SerializesModels};
-use Illuminate\Support\Facades\{Cache, DB};
+use Illuminate\Support\Facades\{Cache, DB,Log};
 
 class ProtocolImportJob implements ShouldQueue
 {
@@ -155,5 +155,10 @@ class ProtocolImportJob implements ShouldQueue
             'progress' => 100,
             'done'     => true,
         ], 3600);
+    }
+
+    public function failed(\Throwable $e): void
+    {
+        Log::error('ProtocolImportJob permanently failed: ' . $e->getMessage());
     }
 }

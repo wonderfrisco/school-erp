@@ -239,6 +239,7 @@ body { font-family: 'DejaVu Serif', serif; background: #fff; width: 297mm; }
 </style>
 </head>
 <body>
+@include('partials.pdf-watermark')
 
 {{-- Fixed background elements (rendered behind everything) --}}
 <div class="bg-dots"></div>

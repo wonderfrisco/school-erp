@@ -10,17 +10,12 @@
     $net       = $summary['total_income'] - $summary['total_expense'];
     $termsJson = $termsJson ?? '[]';
 
-    // Quick insight counts computed in-view (cheap scalar queries)
-    $voidedCount  = $selectedTerm
-        ? \App\Models\FinancePayment::voided()->where('term_id', $selectedTerm->id)->count()
-        : 0;
-    $todayIncome  = $selectedTerm
-        ? \App\Models\FinancePayment::active()->where('term_id', $selectedTerm->id)->whereDate('payment_date', today())->sum('amount')
-        : 0;
+    $voidedCount = $voidedCount ?? 0;
+    $todayIncome = $todayIncome ?? 0;
 
-    // Detect which drawer to auto-open after a failed form submission
-    $openPaymentDrawer = $errors->any() && old('payer_name') !== null;
-    $openExpenseDrawer = $errors->any() && old('description') !== null && old('payer_name') === null;
+    // Detect which drawer to auto-open after a failed form submission or URL param
+    $openPaymentDrawer = ($errors->any() && old('payer_name') !== null) || request('open') === 'payment';
+    $openExpenseDrawer = ($errors->any() && old('description') !== null && old('payer_name') === null) || request('open') === 'expense';
 @endphp
 
 <div class="space-y-5 flex-1 flex flex-col"
@@ -116,7 +111,7 @@
                 </template>
             </select>
         </form>
-        @can('manage_finance')
+        @canany(['record_payments', 'manage_finance'])
         <button @click="paymentOpen=true"
                 class="inline-flex items-center gap-1.5 text-xs font-bold px-4 py-2 rounded-lg text-white shadow-sm transition-opacity hover:opacity-90 whitespace-nowrap"
                 style="background:#059669">
@@ -125,6 +120,8 @@
             </svg>
             Record Payment
         </button>
+        @endcanany
+        @can('manage_finance')
         <button @click="expenseOpen=true"
                 class="inline-flex items-center gap-1.5 text-xs font-bold px-4 py-2 rounded-lg text-white shadow-sm transition-opacity hover:opacity-90 whitespace-nowrap"
                 style="background:#ef4444">
@@ -171,6 +168,24 @@
             </svg>
             Reports
         </a>
+
+        {{-- Activity Log --}}
+        @can('view_audit_logs')
+        @php $logActive = request()->routeIs('admin.finance.activity-log'); @endphp
+        <a href="{{ route('admin.finance.activity-log') }}"
+           class="group flex items-center gap-2 px-4 py-3 text-[11px] font-semibold whitespace-nowrap transition-all duration-150 border-b-2
+                  {{ $logActive
+                     ? 'text-emerald-600 dark:text-emerald-400 border-emerald-500'
+                     : 'text-gray-400 dark:text-gray-500 border-transparent hover:text-gray-700 dark:hover:text-gray-300' }}">
+            <svg class="w-3.5 h-3.5 flex-shrink-0 transition-colors duration-150
+                        {{ $logActive ? 'text-emerald-500' : 'text-gray-400 group-hover:text-gray-600 dark:group-hover:text-gray-300' }}"
+                 fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round"
+                      d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+            Activity Log
+        </a>
+        @endcan
 
         {{-- Categories --}}
         @php $catsActive = request()->routeIs('admin.finance.categories'); @endphp
@@ -299,7 +314,7 @@
 {{-- ═══════════════════════════════════════════════════════════
      TABS — Payments + Expenses
 ═══════════════════════════════════════════════════════════ --}}
-<div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden" style="flex:1 0 auto">
+<div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm" style="flex:1 0 auto">
 
     {{-- Tab bar (also hosts the bulk action overlay) --}}
     <div class="relative flex items-center justify-between px-2 border-b border-gray-100 dark:border-white/[0.06]">
@@ -587,10 +602,10 @@
                             </p>
                         </td>
                         <td class="text-right">
-                            <div x-data="{ menu: false, voidModal: false }" class="relative inline-block">
+                            <div x-data="{ menu: false, voidModal: false, uid: 'pay-{{ $p->id }}' }" class="relative inline-block"
+                                 @open-pay-menu.window="if ($event.detail !== uid) menu = false">
 
                                 @if($p->isVoided())
-                                {{-- Voided: just show who voided, no menu --}}
                                 <span class="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-full"
                                       style="background:rgba(239,68,68,0.08);color:#ef4444"
                                       title="{{ $p->void_reason }}">
@@ -602,7 +617,7 @@
                                 @else
 
                                 {{-- Three-dot trigger --}}
-                                <button @click.stop="menu=!menu"
+                                <button @click.stop="menu=!menu; if(menu) $dispatch('open-pay-menu', uid)"
                                         class="w-8 h-8 rounded-lg flex items-center justify-center transition-colors
                                                text-gray-400 hover:text-gray-700 dark:hover:text-gray-200
                                                hover:bg-gray-100 dark:hover:bg-gray-700">
@@ -872,7 +887,7 @@
         @endif
 
         {{-- ── Expenses table ── --}}
-        <div class="overflow-x-auto">
+        <div>
             <table class="school-table">
                 <thead>
                     <tr>
@@ -972,14 +987,14 @@
 
                         {{-- Actions three-dot menu --}}
                         @can('manage_finance')
-                        <td class="text-right w-10"
-                            x-data="{ menu: false, editing: false }">
+                        <td class="text-right w-10 relative"
+                            x-data="{ menu: false, editing: false, uid: 'exp-{{ $e->id }}' }"
+                            @open-exp-menu.window="if ($event.detail !== uid) menu = false">
 
-                            <button @click.stop="menu=!menu"
+                            <button @click.stop="menu=!menu; if(menu) $dispatch('open-exp-menu', uid)"
                                     class="w-8 h-8 rounded-lg flex items-center justify-center transition-colors
                                            text-gray-400 hover:text-gray-700 dark:hover:text-gray-200
-                                           hover:bg-gray-100 dark:hover:bg-gray-700
-                                           opacity-0 group-hover:opacity-100">
+                                           hover:bg-gray-100 dark:hover:bg-gray-700">
                                 <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
                                     <circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/>
                                 </svg>
@@ -993,57 +1008,30 @@
                                  x-transition:leave="transition ease-in duration-75"
                                  x-transition:leave-start="opacity-100 scale-100"
                                  x-transition:leave-end="opacity-0 scale-95"
-                                 class="absolute right-0 mt-1 w-40 z-30 rounded-xl shadow-lg overflow-hidden
+                                 class="absolute right-0 mt-1 w-44 z-[100] rounded-xl shadow-lg py-1
                                         bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
                                  style="top:100%">
 
-                                {{-- Attachment --}}
                                 @if($e->attachment)
-                                <a href="{{ Storage::url($e->attachment) }}" target="_blank"
-                                   @click="menu=false"
-                                   class="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold
-                                          text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                                    <span class="w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0"
-                                          style="background:rgba(99,102,241,0.1)">
-                                        <svg class="w-3.5 h-3.5" style="color:#6366f1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                  d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/>
-                                        </svg>
-                                    </span>
-                                    Attachment
+                                <a href="{{ Storage::url($e->attachment) }}" target="_blank" @click="menu=false"
+                                   class="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/></svg>
+                                    View File
                                 </a>
-                                <div class="h-px bg-gray-100 dark:bg-gray-700 mx-3"></div>
                                 @endif
 
                                 <button @click="menu=false; editing=true"
-                                        class="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold
-                                               text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                                    <span class="w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0"
-                                          style="background:rgba(107,114,128,0.1)">
-                                        <svg class="w-3.5 h-3.5 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                  d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/>
-                                        </svg>
-                                    </span>
+                                        class="w-full flex items-center gap-2 px-4 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
                                     Edit
                                 </button>
 
-                                <div class="h-px bg-gray-100 dark:bg-gray-700 mx-3"></div>
-
                                 <form method="POST" action="{{ route('admin.finance.expense.destroy', $e) }}">
                                     @csrf @method('DELETE')
-                                    <button type="button"
-                                            @click="menu=false"
+                                    <button type="button" @click="menu=false"
                                             onclick="swalSubmit(this,'Delete Expense','Delete this {{ school_currency() }} {{ number_format($e->amount,2) }} expense?','Yes, Delete',true)"
-                                            class="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold
-                                                   text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors">
-                                        <span class="w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0"
-                                              style="background:rgba(239,68,68,0.1)">
-                                            <svg class="w-3.5 h-3.5 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-                                            </svg>
-                                        </span>
+                                            class="w-full flex items-center gap-2 px-4 py-2 text-xs font-semibold text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20">
+                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                                         Delete
                                     </button>
                                 </form>
@@ -1196,7 +1184,7 @@
 {{-- ═══════════════════════════════════════════════════════════
      RECORD PAYMENT — SLIDE-OVER DRAWER
 ═══════════════════════════════════════════════════════════ --}}
-@can('manage_finance')
+@canany(['record_payments', 'manage_finance'])
 @php
     $oldStudentId      = old('student_id');
     $oldStudent        = $oldStudentId ? $students->firstWhere('id', $oldStudentId) : null;
@@ -1593,7 +1581,7 @@
         </div>
     </div>
 </div>
-@endcan
+@endcanany
 
 {{-- ═══════════════════════════════════════════════════════════
      BULK VOID MODAL

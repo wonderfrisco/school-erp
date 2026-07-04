@@ -1,11 +1,12 @@
 <?php
 namespace App\Http\Controllers\Admin;
 
+use App\Events\GradeSubmitted;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\{StoreGradeRequest, UnlockGradesRequest};
 use App\Traits\HasGradeScope;
 use App\Models\{AcademicYear, Grade, SchoolClass, Student, Subject, Term};
-use App\Services\GradingService;
+use App\Services\{AuditService, GradingService};
 use App\Exports\GradesImportTemplate;
 use Illuminate\Http\Request;
 use Maatwebsite\Excel\Facades\Excel;
@@ -14,7 +15,10 @@ class GradeController extends Controller
 {
     use HasGradeScope;
 
-    public function __construct(private GradingService $gradingService) {}
+    public function __construct(
+        private GradingService $gradingService,
+        private AuditService   $audit,
+    ) {}
 
     // ── INDEX (selector) ─────────────────────────────────────────────────
     public function index()
@@ -327,6 +331,25 @@ class GradeController extends Controller
                 'subject_remark'   => $scores['remark'] ?? null,
             ]);
             $saved++;
+        }
+
+        if ($saved > 0) {
+            event(new GradeSubmitted(
+                subjectId:      (int) $data['subject_id'],
+                classId:        (int) $data['class_id'],
+                termId:         (int) $data['term_id'],
+                academicYearId: (int) $data['academic_year_id'],
+                submittedBy:    auth()->id(),
+                count:          $saved,
+            ));
+
+            $this->audit->log('grades.saved', null, null, [
+                'subject_id'       => $data['subject_id'],
+                'class_id'         => $data['class_id'],
+                'term_id'          => $data['term_id'],
+                'academic_year_id' => $data['academic_year_id'],
+                'count'            => $saved,
+            ]);
         }
 
         // AJAX callers (Save & Next in no-reload mode) receive JSON

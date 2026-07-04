@@ -42,3 +42,25 @@ Schedule::command('documents:clean --years=' . config('school-erp.cleanup.docume
     ->withoutOverlapping()
     ->runInBackground();
 
+// Send overdue library book reminders at each school's configured day-offsets — runs daily
+Schedule::command('library:send-overdue-reminders')
+    ->dailyAt('08:00')
+    ->withoutOverlapping()
+    ->runInBackground();
+
+// Expire uncollected reservations and advance the queue — runs daily at midnight
+Schedule::command('library:expire-reservations')
+    ->dailyAt('00:05')
+    ->withoutOverlapping()
+    ->runInBackground();
+
+// Flag inventory batches nearing expiry (lead time configurable per school) — runs daily
+Schedule::job(new \App\Jobs\CheckInventoryExpiryJob)
+    ->dailyAt('07:30')
+    ->withoutOverlapping();
+
+// Flag SLA breaches and escalate overdue letters — runs every 2 hours
+Schedule::job(new \App\Jobs\CheckLetterSlaJob)
+    ->everyTwoHours()
+    ->withoutOverlapping();
+

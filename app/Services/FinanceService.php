@@ -1,5 +1,6 @@
 <?php
 namespace App\Services;
+use App\Events\PaymentRecorded;
 use App\Models\{FinancePayment,FinanceExpense,School};
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Auth;
@@ -26,7 +27,16 @@ class FinanceService {
             Storage::put($path, $pdf->output());
             $payment->update(['receipt_path' => $path]);
 
-            app(AuditService::class)->log('finance.payment_recorded', $payment);
+            app(AuditService::class)->log('finance.payment_recorded', $payment, null, [
+                'amount'     => $payment->amount,
+                'method'     => $payment->payment_method,
+                'receipt'    => $payment->receipt_number,
+                'payer'      => $payment->payer_name,
+                'student_id' => $payment->student_id,
+            ]);
+
+            event(new PaymentRecorded($payment));
+
             return $payment;
         });
     }
@@ -36,26 +46,35 @@ class FinanceService {
             $expense = FinanceExpense::create(array_merge($data, [
                 'recorded_by' => Auth::id(),
             ]));
-            app(AuditService::class)->log('finance.expense_recorded', $expense);
+            app(AuditService::class)->log('finance.expense_recorded', $expense, null, [
+                'amount'      => $expense->amount,
+                'description' => $expense->description,
+                'method'      => $expense->payment_method,
+            ]);
             return $expense;
         });
     }
 
     public function getTermSummary(int $schoolId, int $termId): array {
         return [
-            'total_income'  => FinancePayment::where('school_id',$schoolId)->where('term_id',$termId)->sum('amount'),
+            'total_income'  => FinancePayment::active()->where('school_id',$schoolId)->where('term_id',$termId)->sum('amount'),
             'total_expense' => FinanceExpense::where('school_id',$schoolId)->where('term_id',$termId)->sum('amount'),
         ];
     }
 
     private function generateReceiptNumber(int $schoolId): string {
-        $year = now()->year;
-        $last = FinancePayment::withoutSchoolScope()
-            ->where('school_id', $schoolId)
-            ->where('receipt_number','like',"RCP-{$year}-%")
-            ->orderByDesc('id')->value('receipt_number');
-        $parts = $last ? explode('-', $last) : [];
-        $seq   = $parts ? (int)end($parts) + 1 : 1;
-        return sprintf('RCP-%d-%05d', $year, $seq);
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($schoolId) {
+            $school = \App\Models\School::find($schoolId);
+            $prefix = $school?->getSetting('receipt_prefix', 'RCP') ?? 'RCP';
+            $year = now()->year;
+            $last = FinancePayment::withoutSchoolScope()
+                ->where('school_id', $schoolId)
+                ->where('receipt_number', 'like', "{$prefix}-{$year}-%")
+                ->lockForUpdate()
+                ->orderByDesc('id')->value('receipt_number');
+            $parts = $last ? explode('-', $last) : [];
+            $seq   = $parts ? (int)end($parts) + 1 : 1;
+            return sprintf('%s-%d-%05d', $prefix, $year, $seq);
+        });
     }
 }

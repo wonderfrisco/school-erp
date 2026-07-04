@@ -11,11 +11,16 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        // Set mail from name dynamically from the school record
+        // Set mail config dynamically from school settings
         try {
-            $schoolName = School::value('name');
-            if ($schoolName) {
-                Config::set('mail.from.name', $schoolName);
+            $school = School::first();
+            if ($school) {
+                $fromName = $school->getSetting('mail_from_name', $school->name);
+                $fromAddr = $school->getSetting('mail_from_address', '');
+                $replyTo  = $school->getSetting('mail_reply_to', '');
+                if ($fromName) Config::set('mail.from.name', $fromName);
+                if ($fromAddr) Config::set('mail.from.address', $fromAddr);
+                if ($replyTo)  Config::set('mail.reply_to.address', $replyTo);
             }
         } catch (\Throwable) {
             // DB not ready (migrations, CLI commands) — leave config default

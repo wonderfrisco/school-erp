@@ -392,6 +392,25 @@ class AdmissionController extends Controller
         return response()->json(['message' => "{$count} student(s) status updated.", 'count' => $count]);
     }
 
+    public function bulkResidentialStatus(Request $request)
+    {
+        $this->authorize('admit_students');
+
+        $request->validate([
+            'residential_status' => 'required|in:Day,Boarding',
+            'ids' => 'nullable|array',
+            'ids.*' => 'integer',
+        ]);
+
+        $ids = $request->boolean('select_all_matching')
+            ? $this->students->all($request->only(self::STUDENT_FILTER_KEYS), [])->pluck('id')->toArray()
+            : array_map('intval', (array) $request->input('ids', []));
+
+        $count = Student::whereIn('id', $ids)->update(['status' => $request->input('residential_status')]);
+
+        return response()->json(['message' => "{$count} student(s) changed to {$request->residential_status}.", 'count' => $count]);
+    }
+
     /**
      * Show the import page.
      */

@@ -23,7 +23,7 @@
 </div>
 <script>
 (function() {
-    const LIFETIME = {{ config('session.lifetime', 120) }} * 60;
+    const LIFETIME = {{ (int)(current_school()?->getSetting('session_timeout_minutes') ?? config('session.lifetime', 120)) }} * 60;
     const WARN     = 5 * 60;
     let last = Date.now(), shown = false, iv = null;
     ['click','keypress','scroll'].forEach(e => document.addEventListener(e, () => last = Date.now(), {passive:true}));

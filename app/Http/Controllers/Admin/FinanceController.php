@@ -62,19 +62,15 @@ class FinanceController extends Controller
             ? $this->finance->getTermSummary(auth()->user()->school_id, $selectedTerm->id)
             : ['total_income' => 0, 'total_expense' => 0];
 
-        // Only count non-voided payments in summary
-        if ($selectedTerm) {
-            $summary['total_income'] = FinancePayment::active()
-                ->where('term_id', $selectedTerm->id)
-                ->sum('amount');
-        }
 
         $payments = FinancePayment::with(['category', 'student', 'recordedBy', 'voidedBy'])
             ->when($selectedTerm, fn($q) => $q->where('term_id', $selectedTerm->id))
-            ->when($request->search, fn($q) => $q
-                ->where('payer_name', 'like', "%{$request->search}%")
-                ->orWhere('receipt_number', 'like', "%{$request->search}%")
-                ->orWhereHas('student', fn($sq) => $sq->where('full_name', 'like', "%{$request->search}%")))
+            ->when($request->search, fn($q) => $q->where(function($qq) use ($request) {
+                $s = str_replace(['%', '_'], ['\\%', '\\_'], $request->search);
+                $qq->where('payer_name', 'like', "%{$s}%")
+                   ->orWhere('receipt_number', 'like', "%{$s}%")
+                   ->orWhereHas('student', fn($sq) => $sq->where('full_name', 'like', "%{$s}%"));
+            }))
             ->when($request->category_id, fn($q) => $q->where('finance_category_id', $request->category_id))
             ->when($request->method, fn($q) => $q->where('payment_method', $request->method))
             ->when($request->status === 'voided', fn($q) => $q->voided())
@@ -108,16 +104,20 @@ class FinanceController extends Controller
         // Students for the payment form (active, for this school)
         $students = Student::where('is_active', true)->orderBy('full_name')->get(['id', 'full_name', 'index_number']);
 
+        $voidedCount = $selectedTerm ? FinancePayment::voided()->where('term_id', $selectedTerm->id)->count() : 0;
+        $todayIncome = $selectedTerm ? FinancePayment::active()->where('term_id', $selectedTerm->id)->whereDate('payment_date', today())->sum('amount') : 0;
+
         return view('admin.finance.index', compact(
             'academicYears', 'terms', 'termsJson', 'yearId',
             'categories', 'activeTerm', 'selectedTerm', 'summary',
-            'payments', 'expenses', 'expenseByCategory', 'students'
+            'payments', 'expenses', 'expenseByCategory', 'students',
+            'voidedCount', 'todayIncome'
         ));
     }
 
     public function storePayment(Request $request)
     {
-        $this->authorize('manage_finance');
+        $this->authorize('record_payments');
 
         $data = $request->validate([
             'finance_category_id' => 'required|exists:finance_categories,id',
@@ -134,12 +134,18 @@ class FinanceController extends Controller
         $data['school_id'] = auth()->user()->school_id;
         $payment = $this->finance->recordPayment($data);
 
+        // Notify finance admins
+        $currency = current_school()?->currency() ?? 'GHS';
+        \App\Services\NotificationService::sendToRole('admin', 'payment_received', 'Payment Received',
+            "{$currency} " . number_format($payment->amount, 2) . " from {$payment->payer_name}. Receipt: {$payment->receipt_number}",
+            ['priority' => 'success', 'module' => 'finance', 'icon' => 'currency', 'action_url' => route('admin.finance.index')]);
+
         return back()->with('success', "Payment recorded. Receipt: {$payment->receipt_number}");
     }
 
     public function voidPayment(Request $request, FinancePayment $payment)
     {
-        $this->authorize('manage_finance');
+        $this->authorize('void_payments');
 
         $request->validate([
             'void_reason' => 'required|string|max:500',
@@ -155,7 +161,15 @@ class FinanceController extends Controller
             'void_reason' => $request->void_reason,
         ]);
 
-        $this->audit->log('finance.payment_voided', $payment);
+        $this->audit->log('finance.payment_voided', $payment, null, [
+            'receipt'  => $payment->receipt_number,
+            'amount'   => $payment->amount,
+            'reason'   => $request->void_reason,
+        ], "Voided {$payment->receipt_number}: {$request->void_reason}");
+
+        \App\Services\NotificationService::sendToSchoolAdmins('payment_voided', 'Payment Voided',
+            "Receipt {$payment->receipt_number} ({$payment->amount}) voided by " . auth()->user()->name . ". Reason: {$request->void_reason}",
+            ['priority' => 'danger', 'module' => 'finance', 'icon' => 'alert']);
 
         return back()->with('success', "Receipt {$payment->receipt_number} has been voided.");
     }
@@ -199,8 +213,9 @@ class FinanceController extends Controller
             'expense_date'        => 'required|date|before_or_equal:today',
         ]);
 
+        $old = $expense->only(['description', 'amount', 'payment_method', 'finance_category_id']);
         $expense->update($data);
-        $this->audit->log('finance.expense_updated', $expense);
+        $this->audit->log('finance.expense_updated', $expense, $old, $expense->only(['description', 'amount', 'payment_method', 'finance_category_id']));
 
         return back()->with('success', 'Expense updated.');
     }
@@ -208,8 +223,12 @@ class FinanceController extends Controller
     public function destroyExpense(FinanceExpense $expense)
     {
         $this->authorize('manage_finance');
+        $this->audit->log('finance.expense_deleted', $expense, [
+            'description' => $expense->description,
+            'amount'      => $expense->amount,
+            'method'      => $expense->payment_method,
+        ]);
         $expense->delete();
-        $this->audit->log('finance.expense_deleted', $expense);
 
         return back()->with('success', 'Expense deleted.');
     }
@@ -262,10 +281,12 @@ class FinanceController extends Controller
             'description' => 'nullable|string|max:500',
         ]);
 
-        FinanceCategory::create(array_merge($data, [
+        $cat = FinanceCategory::create(array_merge($data, [
             'school_id' => auth()->user()->school_id,
             'is_active' => true,
         ]));
+
+        $this->audit->log('finance.category_created', $cat, null, $data);
 
         return back()->with('success', "Category '{$data['name']}' created.");
     }
@@ -279,7 +300,9 @@ class FinanceController extends Controller
             'description' => 'nullable|string|max:500',
         ]);
 
+        $old = $category->only(['name', 'description']);
         $category->update($data);
+        $this->audit->log('finance.category_updated', $category, $old, $data);
 
         return back()->with('success', "Category updated.");
     }
@@ -288,6 +311,7 @@ class FinanceController extends Controller
     {
         $this->authorize('manage_finance');
         $category->update(['is_active' => !$category->is_active]);
+        $this->audit->log('finance.category_toggled', $category, null, ['is_active' => $category->is_active]);
 
         return back()->with('success', $category->is_active ? 'Category activated.' : 'Category deactivated.');
     }
@@ -300,6 +324,7 @@ class FinanceController extends Controller
             return back()->withErrors(['error' => 'Cannot delete a category that has transactions. Deactivate it instead.']);
         }
 
+        $this->audit->log('finance.category_deleted', $category, ['name' => $category->name, 'type' => $category->type]);
         $category->delete();
 
         return back()->with('success', 'Category deleted.');
@@ -315,38 +340,55 @@ class FinanceController extends Controller
         $terms         = Term::with('academicYear')->orderByDesc('id')->get();
         $termsJson     = $this->termsJson($terms);
 
+        $allTerms     = $request->term_id === 'all';
         $activeTerm   = $terms->firstWhere('is_active', true);
-        $selectedTerm = $request->term_id ? Term::with('academicYear')->find($request->term_id) : $activeTerm;
-        $yearId       = $selectedTerm?->academic_year_id ?? $academicYears->firstWhere('is_active', true)?->id;
-        $termId       = $selectedTerm?->id;
+        $selectedTerm = (!$allTerms && $request->term_id)
+            ? Term::with('academicYear')->find($request->term_id)
+            : ($allTerms ? null : $activeTerm);
+        $yearId       = $request->year_id
+            ?? $selectedTerm?->academic_year_id
+            ?? $academicYears->firstWhere('is_active', true)?->id;
+        $termId       = $allTerms ? 'all' : ($selectedTerm?->id ?? null);
+        $selectedYear = $academicYears->firstWhere('id', $yearId);
+
+        // Determine which term IDs to query
+        $termIds = [];
+        if ($allTerms && $yearId) {
+            $termIds = $terms->where('academic_year_id', $yearId)->pluck('id')->toArray();
+        } elseif ($selectedTerm) {
+            $termIds = [$selectedTerm->id];
+        }
 
         $incomeByCategory = $expenseByCategory = $dailyIncome = $monthlyCollection = collect();
-        $topDefaulters    = collect();
+        $topPayers    = collect();
         $totalIncome      = $totalExpense = 0;
 
-        if ($termId) {
+        if (!empty($termIds)) {
+            $termScope = fn($q) => $q->whereIn('term_id', $termIds);
+
             $incomeByCategory = FinancePayment::active()
-                ->where('term_id', $termId)
+                ->where($termScope)
                 ->selectRaw('finance_category_id, SUM(amount) as total')
                 ->groupBy('finance_category_id')
                 ->with('category')
                 ->get();
 
-            $expenseByCategory = FinanceExpense::where('term_id', $termId)
+            $expenseByCategory = FinanceExpense::query()
+                ->where($termScope)
                 ->selectRaw('finance_category_id, SUM(amount) as total')
                 ->groupBy('finance_category_id')
                 ->with('category')
                 ->get();
 
             $dailyIncome = FinancePayment::active()
-                ->where('term_id', $termId)
+                ->where($termScope)
                 ->selectRaw('payment_date, SUM(amount) as total')
                 ->groupBy('payment_date')
                 ->orderBy('payment_date')
                 ->get();
 
             $monthlyCollection = FinancePayment::active()
-                ->where('term_id', $termId)
+                ->where($termScope)
                 ->selectRaw("DATE_FORMAT(payment_date, '%Y-%m') as month, SUM(amount) as total")
                 ->groupBy('month')
                 ->orderBy('month')
@@ -355,16 +397,15 @@ class FinanceController extends Controller
             $totalIncome  = $incomeByCategory->sum('total');
             $totalExpense = $expenseByCategory->sum('total');
 
-            // Top defaulters: students with outstanding balances in any class this term
             $paidMap = FinancePayment::active()
-                ->where('term_id', $termId)
+                ->where($termScope)
                 ->whereNotNull('student_id')
                 ->selectRaw('student_id, SUM(amount) as paid')
                 ->groupBy('student_id')
                 ->pluck('paid', 'student_id');
 
             if ($paidMap->isNotEmpty()) {
-                $topDefaulters = Student::whereIn('id', $paidMap->keys())
+                $topPayers = Student::whereIn('id', $paidMap->keys())
                     ->with('class')
                     ->get()
                     ->map(fn($s) => [
@@ -379,9 +420,9 @@ class FinanceController extends Controller
 
         return view('admin.finance.reports', compact(
             'academicYears', 'terms', 'termsJson', 'yearId',
-            'selectedTerm', 'termId',
+            'selectedTerm', 'selectedYear', 'termId',
             'incomeByCategory', 'expenseByCategory', 'dailyIncome',
-            'monthlyCollection', 'totalIncome', 'totalExpense', 'topDefaulters'
+            'monthlyCollection', 'totalIncome', 'totalExpense', 'topPayers'
         ));
     }
 
@@ -489,7 +530,7 @@ class FinanceController extends Controller
 
     public function bulkVoid(Request $request): \Illuminate\Http\RedirectResponse
     {
-        $this->authorize('manage_finance');
+        $this->authorize('void_payments');
 
         $request->validate([
             'ids'         => 'required|array|min:1',
@@ -513,8 +554,17 @@ class FinanceController extends Controller
                 'voided_by'   => auth()->id(),
                 'void_reason' => $request->void_reason,
             ]);
-            $this->audit->log('finance.payment_voided', $payment);
+            $this->audit->log('finance.payment_voided', $payment, null, [
+                'receipt' => $payment->receipt_number,
+                'amount'  => $payment->amount,
+                'reason'  => $request->void_reason,
+            ]);
         }
+
+        $this->audit->log('finance.bulk_void', null, null, [
+            'count' => $payments->count(),
+            'ids'   => $payments->pluck('id')->toArray(),
+        ], "Bulk voided {$payments->count()} payment(s)");
 
         return back()->with('success', "{$payments->count()} payment(s) voided successfully.");
     }
@@ -598,7 +648,8 @@ class FinanceController extends Controller
         ]);
 
         $data['school_id'] = auth()->user()->school_id;
-        FeeSchedule::create($data);
+        $schedule = FeeSchedule::create($data);
+        $this->audit->log('finance.fee_schedule_created', $schedule, null, $data);
 
         return back()->with('success', 'Fee schedule added.');
     }
@@ -612,7 +663,9 @@ class FinanceController extends Controller
             'due_date' => 'nullable|date',
         ]);
 
+        $old = $schedule->only(['amount', 'due_date']);
         $schedule->update($data);
+        $this->audit->log('finance.fee_schedule_updated', $schedule, $old, $data);
 
         return back()->with('success', 'Fee schedule updated.');
     }
@@ -620,6 +673,7 @@ class FinanceController extends Controller
     public function destroyFeeSchedule(FeeSchedule $schedule)
     {
         $this->authorize('manage_finance');
+        $this->audit->log('finance.fee_schedule_deleted', $schedule, ['amount' => $schedule->amount, 'category' => $schedule->feeCategory?->name]);
         $schedule->delete();
 
         return back()->with('success', 'Fee schedule removed.');
@@ -669,6 +723,12 @@ class FinanceController extends Controller
             }
         });
 
+        $this->audit->log('finance.fee_schedule_copied', null, null, [
+            'from' => $fromTerm->name,
+            'to'   => $toTerm->name,
+            'count' => $copied,
+        ], "Copied {$copied} fee schedule(s) from {$fromTerm->name} to {$toTerm->name}");
+
         return back()->with('success', "{$copied} fee schedule(s) copied to {$toTerm->name}.");
     }
 
@@ -694,7 +754,8 @@ class FinanceController extends Controller
 
         $data['school_id']    = auth()->user()->school_id;
         $data['is_compulsory'] = $request->boolean('is_compulsory', true);
-        FeeCategory::create($data);
+        $cat = FeeCategory::create($data);
+        $this->audit->log('finance.fee_category_created', $cat, null, $data);
 
         return back()->with('success', "Fee category '{$data['name']}' created.");
     }
@@ -711,7 +772,9 @@ class FinanceController extends Controller
         ]);
 
         $data['is_compulsory'] = $request->boolean('is_compulsory', true);
+        $old = $feeCategory->only(['name', 'code', 'description', 'is_compulsory']);
         $feeCategory->update($data);
+        $this->audit->log('finance.fee_category_updated', $feeCategory, $old, $data);
 
         return back()->with('success', 'Fee category updated.');
     }
@@ -720,6 +783,7 @@ class FinanceController extends Controller
     {
         $this->authorize('manage_finance');
         $feeCategory->update(['is_active' => !$feeCategory->is_active]);
+        $this->audit->log('finance.fee_category_toggled', $feeCategory, null, ['is_active' => $feeCategory->is_active]);
 
         return back()->with('success', $feeCategory->is_active ? 'Fee category activated.' : 'Fee category deactivated.');
     }
@@ -732,9 +796,329 @@ class FinanceController extends Controller
             return back()->withErrors(['error' => 'Cannot delete a fee category that is used in fee schedules. Deactivate it instead.']);
         }
 
+        $this->audit->log('finance.fee_category_deleted', $feeCategory, ['name' => $feeCategory->name]);
         $feeCategory->delete();
 
         return back()->with('success', 'Fee category deleted.');
+    }
+
+    // ── Activity Log ──────────────────────────────────────────────────────
+
+    public function activityLog(Request $request)
+    {
+        $this->authorize('view_audit_logs');
+
+        $query = \App\Models\AuditLog::where('action', 'like', 'finance.%')
+            ->with('user')
+            ->orderByDesc('created_at');
+
+        if ($request->filled('action')) {
+            $query->where('action', $request->action);
+        }
+
+        if ($request->filled('user_id')) {
+            $query->where('user_id', $request->user_id);
+        }
+
+        if ($request->filled('from')) {
+            $query->whereDate('created_at', '>=', $request->from);
+        }
+
+        if ($request->filled('to')) {
+            $query->whereDate('created_at', '<=', $request->to);
+        }
+
+        if ($request->filled('search')) {
+            $s = $request->search;
+            $query->where(function ($q) use ($s) {
+                $q->where('description', 'like', "%{$s}%")
+                  ->orWhereHas('user', fn($u) => $u->where('name', 'like', "%{$s}%"))
+                  ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(new_values, '$.receipt')) LIKE ?", ["%{$s}%"])
+                  ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(new_values, '$.payer')) LIKE ?", ["%{$s}%"]);
+            });
+        }
+
+        // Action group filter (maps group name to action prefixes)
+        if ($request->filled('group') && $request->group !== 'all') {
+            $groupActions = match ($request->group) {
+                'payments' => ['finance.payment_recorded', 'finance.online_payment'],
+                'expenses' => ['finance.expense_recorded', 'finance.expense_updated', 'finance.expense_deleted'],
+                'voids'    => ['finance.payment_voided', 'finance.bulk_void'],
+                'changes'  => ['finance.category_created', 'finance.category_updated', 'finance.category_toggled', 'finance.category_deleted',
+                               'finance.fee_schedule_created', 'finance.fee_schedule_updated', 'finance.fee_schedule_deleted', 'finance.fee_schedule_copied',
+                               'finance.fee_category_created', 'finance.fee_category_updated', 'finance.fee_category_toggled', 'finance.fee_category_deleted'],
+                default    => [],
+            };
+            if (!empty($groupActions)) {
+                $query->whereIn('action', $groupActions);
+            }
+        }
+
+        $logs = $query->paginate(30)->withQueryString();
+
+        // Summary stats via aggregate queries (no Eloquent hydration)
+        $statsBase = $this->activityLogQuery($request);
+        if ($request->filled('search')) {
+            $s = str_replace(['%', '_'], ['\\%', '\\_'], $request->search);
+            $statsBase->where(function ($q) use ($s) {
+                $q->where('description', 'like', "%{$s}%")
+                  ->orWhereHas('user', fn($u) => $u->where('name', 'like', "%{$s}%"));
+            });
+        }
+
+        $actionCounts = (clone $statsBase)->reorder()->selectRaw('action, COUNT(*) as cnt')
+            ->groupBy('action')->pluck('cnt', 'action');
+
+        $payActions  = ['finance.payment_recorded', 'finance.online_payment'];
+        $expActions  = ['finance.expense_recorded'];
+        $voidActions = ['finance.payment_voided', 'finance.bulk_void'];
+
+        $payAmt  = (clone $statsBase)->whereIn('action', $payActions)
+            ->selectRaw("SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(new_values, '$.amount')) AS DECIMAL(12,2))) as total")->value('total') ?? 0;
+        $expAmt  = (clone $statsBase)->whereIn('action', $expActions)
+            ->selectRaw("SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(new_values, '$.amount')) AS DECIMAL(12,2))) as total")->value('total') ?? 0;
+        $voidAmt = (clone $statsBase)->where('action', 'finance.payment_voided')
+            ->selectRaw("SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(new_values, '$.amount')) AS DECIMAL(12,2))) as total")->value('total') ?? 0;
+
+        $stats = [
+            'total'    => $actionCounts->sum(),
+            'payments' => collect($payActions)->sum(fn($a) => $actionCounts[$a] ?? 0),
+            'pay_amt'  => (float) $payAmt,
+            'expenses' => collect($expActions)->sum(fn($a) => $actionCounts[$a] ?? 0),
+            'exp_amt'  => (float) $expAmt,
+            'voids'    => collect($voidActions)->sum(fn($a) => $actionCounts[$a] ?? 0),
+            'void_amt' => (float) $voidAmt,
+        ];
+
+        $users = \App\Models\User::whereIn('id',
+            \App\Models\AuditLog::where('action', 'like', 'finance.%')
+                ->distinct()->pluck('user_id')->filter()
+        )->orderBy('name')->get(['id', 'name']);
+
+        return view('admin.finance.activity-log', compact('logs', 'users', 'stats'));
+    }
+
+    private function activityLogQuery(Request $request)
+    {
+        $q = \App\Models\AuditLog::where('action', 'like', 'finance.%')
+            ->with('user')
+            ->when($request->filled('action'), fn($q) => $q->where('action', $request->action))
+            ->when($request->filled('user_id'), fn($q) => $q->where('user_id', $request->user_id))
+            ->when($request->filled('from'), fn($q) => $q->whereDate('created_at', '>=', $request->from))
+            ->when($request->filled('to'), fn($q) => $q->whereDate('created_at', '<=', $request->to))
+            ->orderByDesc('created_at');
+
+        if ($request->filled('group') && $request->group !== 'all') {
+            $groupActions = match ($request->group) {
+                'payments' => ['finance.payment_recorded', 'finance.online_payment'],
+                'expenses' => ['finance.expense_recorded', 'finance.expense_updated', 'finance.expense_deleted'],
+                'voids'    => ['finance.payment_voided', 'finance.bulk_void'],
+                'changes'  => ['finance.category_created', 'finance.category_updated', 'finance.category_toggled', 'finance.category_deleted',
+                               'finance.fee_schedule_created', 'finance.fee_schedule_updated', 'finance.fee_schedule_deleted', 'finance.fee_schedule_copied',
+                               'finance.fee_category_created', 'finance.fee_category_updated', 'finance.fee_category_toggled', 'finance.fee_category_deleted'],
+                default    => [],
+            };
+            if (!empty($groupActions)) $q->whereIn('action', $groupActions);
+        }
+
+        if ($request->filled('search')) {
+            $s = $request->search;
+            $q->where(function ($qq) use ($s) {
+                $qq->where('description', 'like', "%{$s}%")
+                   ->orWhereHas('user', fn($u) => $u->where('name', 'like', "%{$s}%"));
+            });
+        }
+
+        return $q;
+    }
+
+    private static function formatAuditDetails(array $vals, array $old, array $new, string $cur): string
+    {
+        $fieldLabels = [
+            'amount' => 'Amount', 'description' => 'Description', 'method' => 'Method',
+            'payment_method' => 'Method', 'receipt' => 'Receipt', 'receipt_number' => 'Receipt',
+            'payer' => 'Payer', 'payer_name' => 'Payer', 'student' => 'Student',
+            'reason' => 'Reason', 'void_reason' => 'Reason', 'name' => 'Name',
+            'gateway' => 'Gateway', 'channel' => 'Channel', 'category' => 'Category',
+            'count' => 'Count', 'from' => 'From', 'to' => 'To',
+        ];
+
+        $parts = [];
+        foreach ($vals as $k => $v) {
+            if (str_starts_with($k, '_') || in_array($k, ['student_id', 'finance_category_id', 'fee_category_id', 'ids'])) continue;
+            $label = $fieldLabels[$k] ?? null;
+            if (!$label) continue;
+
+            $fmtVal = is_array($v) ? json_encode($v) : (string) $v;
+            if ($k === 'amount' && is_numeric($v)) $fmtVal = $cur . ' ' . number_format((float)$v, 2);
+            if (in_array($k, ['payment_method', 'method']) && !is_array($v)) $fmtVal = FinancePayment::PAYMENT_METHODS[$v] ?? ucfirst(str_replace('_', ' ', $v));
+
+            if (isset($old[$k]) && isset($new[$k]) && $old[$k] !== $new[$k]) {
+                $oldFmt = (string) $old[$k];
+                if ($k === 'amount' && is_numeric($old[$k])) $oldFmt = $cur . ' ' . number_format((float)$old[$k], 2);
+                if (in_array($k, ['payment_method', 'method']) && !is_array($old[$k])) $oldFmt = FinancePayment::PAYMENT_METHODS[$old[$k]] ?? ucfirst(str_replace('_', ' ', $old[$k]));
+                $parts[] = "{$label}: {$oldFmt} → {$fmtVal}";
+            } else {
+                $parts[] = "{$label}: {$fmtVal}";
+            }
+        }
+        return implode("\n", $parts);
+    }
+
+    private static function auditActionLabel(string $action): string
+    {
+        return match($action) {
+            'finance.payment_recorded'     => 'Payment Recorded',
+            'finance.payment_voided'       => 'Payment Voided',
+            'finance.bulk_void'            => 'Bulk Void',
+            'finance.expense_recorded'     => 'Expense Recorded',
+            'finance.expense_updated'      => 'Expense Updated',
+            'finance.expense_deleted'      => 'Expense Deleted',
+            'finance.online_payment'       => 'Online Payment',
+            'finance.category_created'     => 'Category Created',
+            'finance.category_updated'     => 'Category Updated',
+            'finance.category_toggled'     => 'Category Toggled',
+            'finance.category_deleted'     => 'Category Deleted',
+            'finance.fee_schedule_created' => 'Fee Schedule Created',
+            'finance.fee_schedule_updated' => 'Fee Schedule Updated',
+            'finance.fee_schedule_deleted' => 'Fee Schedule Deleted',
+            'finance.fee_schedule_copied'  => 'Fee Schedule Copied',
+            'finance.fee_category_created' => 'Fee Category Created',
+            'finance.fee_category_updated' => 'Fee Category Updated',
+            'finance.fee_category_toggled' => 'Fee Category Toggled',
+            'finance.fee_category_deleted' => 'Fee Category Deleted',
+            'finance.receipt_viewed'       => 'Receipt Viewed',
+            default => Str::title(str_replace(['finance.', '_'], ['', ' '], $action)),
+        };
+    }
+
+    public function exportActivityExcel(Request $request)
+    {
+        $this->authorize('view_finance');
+
+        $logs    = $this->activityLogQuery($request)->limit(2000)->get();
+        $school  = current_school();
+        $cur     = school_currency();
+
+        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Activity Log');
+        $sheet->setShowGridlines(false);
+
+        $lastCol = 'F';
+
+        // Row 1 — School name banner (green)
+        $sheet->mergeCells("A1:{$lastCol}1");
+        $sheet->setCellValue('A1', strtoupper($school->name ?? 'SCHOOL'));
+        $sheet->getStyle('A1')->applyFromArray([
+            'font'      => ['bold' => true, 'size' => 14, 'color' => ['rgb' => 'FFFFFF']],
+            'fill'      => ['fillType' => 'solid', 'startColor' => ['rgb' => '059669']],
+            'alignment' => ['horizontal' => 'center', 'vertical' => 'center'],
+        ]);
+        $sheet->getRowDimension(1)->setRowHeight(34);
+
+        // Row 2 — Subtitle strip
+        $sheet->mergeCells("A2:{$lastCol}2");
+        $subtitle = 'Finance Activity Log     |     Generated: ' . now()->format('d M Y, H:i') . '     |     ' . $logs->count() . ' records';
+        $sheet->setCellValue('A2', $subtitle);
+        $sheet->getStyle('A2')->applyFromArray([
+            'font'      => ['bold' => true, 'size' => 10, 'color' => ['rgb' => '065F46']],
+            'fill'      => ['fillType' => 'solid', 'startColor' => ['rgb' => 'D1FAE5']],
+            'alignment' => ['horizontal' => 'center', 'vertical' => 'center'],
+        ]);
+        $sheet->getRowDimension(2)->setRowHeight(22);
+
+        // Row 3 — Spacer
+        $sheet->getRowDimension(3)->setRowHeight(8);
+
+        // Row 4 — Column headers (dark)
+        $headers = ['#', 'Date & Time', 'Action', 'User', 'Description', 'Details'];
+        foreach ($headers as $i => $h) {
+            $sheet->setCellValue(chr(65 + $i) . '4', $h);
+        }
+        $sheet->getStyle("A4:{$lastCol}4")->applyFromArray([
+            'font'      => ['bold' => true, 'size' => 9, 'color' => ['rgb' => 'FFFFFF']],
+            'fill'      => ['fillType' => 'solid', 'startColor' => ['rgb' => '1F2937']],
+            'alignment' => ['horizontal' => 'center', 'vertical' => 'center'],
+        ]);
+        $sheet->getRowDimension(4)->setRowHeight(22);
+
+        // Freeze panes
+        $sheet->freezePane('B5');
+
+        // Column widths
+        $widths = [5, 22, 24, 18, 40, 55];
+        foreach ($widths as $i => $w) {
+            $sheet->getColumnDimension(chr(65 + $i))->setWidth($w);
+        }
+
+        // Data rows
+        $row = 5;
+        foreach ($logs as $i => $log) {
+            $new = $log->new_values ?? [];
+            $old = $log->old_values ?? [];
+            $vals = !empty($new) ? $new : $old;
+            $details = self::formatAuditDetails($vals, $old, $new, $cur);
+
+            // S/N
+            $sheet->setCellValue("A{$row}", $i + 1);
+            $sheet->getStyle("A{$row}")->applyFromArray([
+                'font'      => ['color' => ['rgb' => '9CA3AF'], 'size' => 9],
+                'alignment' => ['horizontal' => 'center'],
+            ]);
+
+            $sheet->setCellValue("B{$row}", $log->created_at->format('d M Y, H:i:s'));
+            $sheet->setCellValue("C{$row}", self::auditActionLabel($log->action));
+            $sheet->setCellValue("D{$row}", $log->user?->name ?? 'System');
+            $sheet->setCellValue("E{$row}", $log->description ?? '');
+            $sheet->setCellValue("F{$row}", rtrim($details, '; '));
+
+            // Alternating row tint
+            if ($i % 2 === 1) {
+                $sheet->getStyle("A{$row}:{$lastCol}{$row}")->applyFromArray([
+                    'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => 'F0FDF4']],
+                ]);
+            }
+
+            $row++;
+        }
+
+        $lastRow = $row - 1;
+
+        // Data font + wrap + vertical alignment
+        $sheet->getStyle("B5:{$lastCol}{$lastRow}")->getFont()->setSize(9);
+        $sheet->getStyle("E5:F{$lastRow}")->getAlignment()->setWrapText(true)->setVertical('top');
+        $sheet->getStyle("A5:D{$lastRow}")->getAlignment()->setVertical('top');
+
+        // Borders
+        $sheet->getStyle("A4:{$lastCol}{$lastRow}")->applyFromArray([
+            'borders' => [
+                'allBorders' => ['borderStyle' => 'thin', 'color' => ['rgb' => 'E5E7EB']],
+                'outline'    => ['borderStyle' => 'medium', 'color' => ['rgb' => '059669']],
+            ],
+        ]);
+
+        $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+
+        return response()->streamDownload(
+            fn() => $writer->save('php://output'),
+            'finance-activity-log-' . now()->format('Y-m-d') . '.xlsx',
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+        );
+    }
+
+    public function exportActivityPdf(Request $request)
+    {
+        $this->authorize('view_finance');
+
+        $logs   = $this->activityLogQuery($request)->limit(500)->get();
+        $school = current_school();
+
+        $pdf = Pdf::loadView('admin.finance.exports.activity-log-pdf', compact('logs', 'school'))
+            ->setPaper('A4', 'landscape')
+            ->setOptions(['isHtml5ParserEnabled' => true]);
+
+        return $pdf->download('finance-activity-log-' . now()->format('Y-m-d') . '.pdf');
     }
 
     // ── Student Ledger ─────────────────────────────────────────────────────

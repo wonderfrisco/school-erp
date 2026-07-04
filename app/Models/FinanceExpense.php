@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class FinanceExpense extends Model {
-    use HasSchoolTenant, SoftDeletes;
+    use HasSchoolTenant, SoftDeletes, \App\Traits\Auditable;
 
     protected $guarded = ['id'];
     protected $casts   = ['expense_date' => 'date', 'amount' => 'decimal:2'];

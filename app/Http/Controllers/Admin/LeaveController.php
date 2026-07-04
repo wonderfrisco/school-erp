@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Events\LeaveApplicationCreated;
 use App\Events\LeaveDecision;
 use App\Models\LeaveApplication;
 use App\Models\LeaveType;
@@ -31,6 +32,8 @@ class LeaveController extends Controller
 
     public function apply(Request $request)
     {
+        $this->authorize('apply_leave');
+
         $data = $request->validate([
             'staff_id'      => 'required|exists:staff,id',
             'leave_type_id' => 'required|exists:leave_types,id',
@@ -48,6 +51,7 @@ class LeaveController extends Controller
             'applied_by'  => auth()->id(),
         ]));
 
+        event(new LeaveApplicationCreated($application));
         $this->audit->log('leave.applied', $application);
         return back()->with('success',"Leave application submitted for {$days} day(s).");
     }

@@ -43,7 +43,7 @@
 .seg-btn:hover { color:#374151; background:rgba(255,255,255,.8); }
 .dark .seg-btn:hover { color:#d1d5db; background:rgba(255,255,255,.08); }
 .seg-btn .seg-icon { font-size:13px; line-height:1; }
-.seg-btn.on-present { background:#10b981; color:#fff; box-shadow:0 2px 8px rgba(16,185,129,.45); }
+.seg-btn.on-present { background:var(--primary); color:#fff; box-shadow:0 2px 8px rgba(16,185,129,.45); }
 .seg-btn.on-absent  { background:#ef4444; color:#fff; box-shadow:0 2px 8px rgba(239,68,68,.45); }
 .seg-btn.on-late    { background:#f59e0b; color:#fff; box-shadow:0 2px 8px rgba(245,158,11,.45); }
 .seg-btn.on-excused { background:#6366f1; color:#fff; box-shadow:0 2px 8px rgba(99,102,241,.45); }
@@ -112,7 +112,7 @@
         {{-- Icon + title --}}
         <div class="flex items-center gap-3">
             <div class="w-11 h-11 rounded-2xl flex items-center justify-center shadow-sm flex-shrink-0"
-                 style="background:linear-gradient(135deg,#059669,#34d399)">
+                 style="background:var(--primary)">
                 <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                           d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
@@ -197,7 +197,7 @@
                       ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20'
                       : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/[0.03]' }}">
             @if($period == 0)
-            <span class="absolute top-0 left-0 right-0 h-0.5 rounded-b" style="background:linear-gradient(to right,#059669,#34d399)"></span>
+            <span class="absolute top-0 left-0 right-0 h-0.5 rounded-b" style="background:var(--primary)"></span>
             @endif
             <svg class="w-4 h-4 {{ $period == 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-300 dark:text-gray-600' }}"
                  fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -216,7 +216,7 @@
                           ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20'
                           : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/[0.03]' }}">
                 @if($period == $p)
-                <span class="absolute top-0 left-0 right-0 h-0.5 rounded-b" style="background:linear-gradient(to right,#059669,#34d399)"></span>
+                <span class="absolute top-0 left-0 right-0 h-0.5 rounded-b" style="background:var(--primary)"></span>
                 @endif
                 <span class="text-base font-extrabold leading-none {{ $period == $p ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-300 dark:text-gray-600' }}">
                     {{ $p }}
@@ -284,14 +284,14 @@
     @endif
 
     <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
-        <div class="h-1" style="background:linear-gradient(to right,#059669,#34d399)"></div>
+        <div class="h-1" style="background:var(--primary)"></div>
 
         {{-- Live counter strip --}}
         <div class="px-5 py-3.5 border-b border-gray-100 dark:border-white/[0.06]
                     flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap gap-3 text-sm font-semibold">
-                <span class="flex items-center gap-1.5" style="color:#10b981">
-                    <span class="w-2 h-2 rounded-full" style="background:#10b981"></span>
+                <span class="flex items-center gap-1.5" style="color:var(--primary)">
+                    <span class="w-2 h-2 rounded-full" style="background:var(--primary)"></span>
                     Present: <span x-text="counts.present"></span>
                 </span>
                 <span class="flex items-center gap-1.5" style="color:#ef4444">
@@ -311,7 +311,7 @@
             <div class="flex items-center gap-2 min-w-[120px]">
                 <div class="flex-1 h-2 rounded-full overflow-hidden bg-gray-100 dark:bg-white/10" style="min-width:80px">
                     <div class="h-full rounded-full transition-all duration-500"
-                         style="background:linear-gradient(to right,#059669,#34d399)"
+                         style="background:var(--primary)"
                          :style="{ width: ({{ $students->count() }} > 0 ? Math.round(counts.present * 100 / {{ $students->count() }}) : 0) + '%' }">
                     </div>
                 </div>
@@ -409,7 +409,7 @@
         @empty
         <div class="flex flex-col items-center justify-center py-14">
             <div class="w-12 h-12 rounded-2xl flex items-center justify-center mb-3" style="background:rgba(5,150,105,.08)">
-                <svg class="w-6 h-6" style="color:#059669" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg class="w-6 h-6" style="color:var(--primary)" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
                           d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/>
                 </svg>
@@ -437,7 +437,7 @@
                 </a>
                 <button type="submit" :disabled="saving"
                         class="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-bold text-white shadow-sm transition-opacity disabled:opacity-60"
-                        style="background:linear-gradient(135deg,#059669,#34d399)"
+                        style="background:var(--primary)"
                         onmouseover="if(!this.disabled)this.style.opacity='.9'" onmouseout="this.style.opacity='1'">
                     <svg x-show="saving" x-cloak class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>

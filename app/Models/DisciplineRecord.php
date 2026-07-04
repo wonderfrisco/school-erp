@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class DisciplineRecord extends Model {
-    use HasSchoolTenant;
+    use HasSchoolTenant, \App\Traits\Auditable;
 
     protected $guarded = ['id'];
 

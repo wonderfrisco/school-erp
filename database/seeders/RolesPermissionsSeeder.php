@@ -76,6 +76,27 @@ class RolesPermissionsSeeder extends Seeder
             // Academic Setup
             'manage_programs', 'manage_academic_years', 'manage_terms',
             'manage_subjects', 'manage_classes',
+            // Timetable
+            'view_timetable', 'manage_timetable', 'manage_timetable_periods',
+            'manage_timetable_rooms', 'manage_timetable_requirements',
+            'generate_timetable', 'manage_substitutions',
+            'view_teaching_load', 'manage_exam_timetable',
+            // Library (fine-grained: issue vs. catalog management)
+            'manage_books', 'issue_books',
+            // Finance (fine-grained sensitive actions)
+            'void_payments', 'record_payments',
+            // Library (fine-grained: waiving fines is as sensitive as voiding payments)
+            'manage_fines',
+            // LMS
+            'manage_lms', 'view_lms', 'create_courses', 'manage_lms_settings',
+            // PTA
+            'manage_pta', 'view_pta',
+            // Exeat
+            'view_exeat', 'manage_exeat', 'approve_exeat',
+            // Calendar
+            'manage_calendar',
+            // Bulk fee operations
+            'manage_fee_waivers',
             // Settings & Admin
             'manage_settings', 'view_audit_logs', 'impersonate_school',
         ];
@@ -117,6 +138,18 @@ class RolesPermissionsSeeder extends Seeder
                 'manage_users', 'manage_roles', 'assign_roles', 'view_users',
                 'manage_settings', 'view_audit_logs',
                 'manage_programs', 'manage_academic_years', 'manage_terms', 'manage_subjects', 'manage_classes',
+                'view_timetable', 'manage_timetable', 'manage_timetable_periods',
+                'manage_timetable_rooms', 'manage_timetable_requirements',
+                'generate_timetable', 'manage_substitutions',
+                'view_teaching_load', 'manage_exam_timetable',
+                'manage_books', 'issue_books', 'manage_fines',
+                'void_payments', 'record_payments',
+                'manage_lms', 'view_lms', 'create_courses', 'manage_lms_settings',
+                'manage_pta', 'view_pta',
+                'view_exeat', 'manage_exeat', 'approve_exeat',
+                'manage_calendar',
+                'manage_fee_waivers',
+                'apply_leave',
             ],
 
             'headmaster' => [
@@ -125,8 +158,8 @@ class RolesPermissionsSeeder extends Seeder
                 'view_class_results', 'view_subject_results', 'view_dept_results', 'view_grade_analytics',
                 'view_entry_status', 'view_subject_progress', 'view_dept_progress',
                 'view_attendance', 'export_attendance',
-                'view_finance', 'export_finance',
-                'view_library',
+                'view_finance', 'export_finance', 'record_payments',
+                'view_library', 'manage_books', 'issue_books', 'manage_fines',
                 'view_health', 'manage_health',
                 'view_discipline', 'manage_discipline',
                 'view_awards', 'manage_awards',
@@ -142,6 +175,17 @@ class RolesPermissionsSeeder extends Seeder
                 'manage_letters', 'view_letters', 'respond_letters',
                 'view_users', 'view_audit_logs',
                 'manage_programs',
+                'view_timetable', 'manage_timetable', 'manage_timetable_periods',
+                'manage_timetable_rooms', 'manage_timetable_requirements',
+                'generate_timetable', 'manage_substitutions',
+                'view_teaching_load', 'manage_exam_timetable',
+                'void_payments',
+                'manage_lms', 'view_lms', 'create_courses', 'manage_lms_settings',
+                'manage_pta', 'view_pta',
+                'view_exeat', 'manage_exeat', 'approve_exeat',
+                'manage_calendar',
+                'manage_fee_waivers',
+                'apply_leave',
             ],
 
             'assistant_headmaster' => [
@@ -150,7 +194,7 @@ class RolesPermissionsSeeder extends Seeder
                 'view_class_results', 'view_subject_results', 'view_dept_results', 'view_grade_analytics',
                 'view_entry_status', 'view_subject_progress', 'view_dept_progress',
                 'view_attendance',
-                'view_finance',
+                'view_finance', 'record_payments',
                 'view_health',
                 'view_discipline',
                 'view_awards',
@@ -161,6 +205,11 @@ class RolesPermissionsSeeder extends Seeder
                 'view_letters',
                 'view_users',
                 'vote_in_elections', 'view_election_results',
+                'view_timetable', 'manage_timetable', 'manage_substitutions', 'view_teaching_load',
+                'view_exeat', 'manage_exeat', 'approve_exeat',
+                'manage_calendar',
+                'view_lms', 'view_pta',
+                'apply_leave',
             ],
 
             'hod' => [
@@ -173,6 +222,9 @@ class RolesPermissionsSeeder extends Seeder
                 'view_discipline', 'view_health', 'view_events', 'view_documents',
                 'send_announcements',
                 'vote_in_elections', 'view_election_results',
+                'view_timetable', 'manage_timetable_requirements', 'view_teaching_load',
+                'view_lms', 'create_courses',
+                'apply_leave',
             ],
 
             'subject_coordinator' => [
@@ -182,6 +234,9 @@ class RolesPermissionsSeeder extends Seeder
                 'coordinate_subject',
                 'view_attendance',
                 'vote_in_elections', 'view_election_results',
+                'view_timetable',
+                'view_lms', 'create_courses',
+                'apply_leave',
             ],
 
             'class_teacher' => [
@@ -195,6 +250,9 @@ class RolesPermissionsSeeder extends Seeder
                 'view_letters',
                 'view_events',
                 'vote_in_elections', 'view_election_results',
+                'view_timetable',
+                'view_lms', 'create_courses',
+                'apply_leave',
             ],
 
             'subject_teacher' => [
@@ -203,14 +261,18 @@ class RolesPermissionsSeeder extends Seeder
                 'view_subject_results', 'view_entry_status',
                 'view_attendance',
                 'vote_in_elections', 'view_election_results',
+                'view_timetable', 'view_teaching_load',
+                'view_lms', 'create_courses',
+                'apply_leave',
             ],
 
             'librarian' => [
                 'manage_library', 'view_library', 'view_students', 'view_staff',
+                'manage_books', 'issue_books', 'manage_fines',
             ],
 
             'storekeeper' => [
-                'manage_inventory', 'view_inventory', 'issue_inventory', 'receive_inventory', 'export_inventory',
+                'view_inventory', 'issue_inventory', 'receive_inventory', 'export_inventory',
             ],
 
             'student' => [
@@ -220,6 +282,8 @@ class RolesPermissionsSeeder extends Seeder
                 'upload_documents',
                 'view_documents',
                 'view_events',
+                'submit_letters',
+                'view_exeat',
             ],
 
             'parent_guardian' => [
@@ -228,6 +292,8 @@ class RolesPermissionsSeeder extends Seeder
                 'view_documents',
                 'view_events',
                 'vote_in_elections', 'view_election_results',
+                'submit_letters',
+                'view_pta',
             ],
 
             'alumni' => [

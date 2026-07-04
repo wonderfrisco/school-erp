@@ -95,6 +95,7 @@
 </style>
 </head>
 <body>
+@include('partials.pdf-watermark')
 
 @php
     use Illuminate\Support\Facades\Storage;

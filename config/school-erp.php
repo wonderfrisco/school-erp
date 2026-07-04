@@ -97,6 +97,17 @@ return [
     |--------------------------------------------------------------------------
     | Fallback values used on PDFs when a school has not set their own.
     */
+    /*
+    |--------------------------------------------------------------------------
+    | Timetable defaults
+    |--------------------------------------------------------------------------
+    */
+    'timetable' => [
+        'days' => ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+        'max_teacher_periods_per_class_per_day' => 2,
+        'max_consecutive_periods' => 4,
+    ],
+
     'documents' => [
         'currency'           => 'GHS',
         'pdf_system_name'    => 'School ERP',

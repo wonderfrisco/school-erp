@@ -436,6 +436,11 @@
             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
             Set Status
         </button>
+        <button type="button" @click="showResidentialModal = true"
+                class="flex items-center gap-1.5 bg-cyan-500 hover:bg-cyan-400 text-white text-sm font-semibold px-3 py-1.5 rounded-lg transition-colors">
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
+            Day/Boarding
+        </button>
         <a :href="exportHref()" class="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-sm font-medium px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap">
             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3M3 17V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
             Export
@@ -511,6 +516,29 @@
             <div class="flex gap-2 justify-end">
                 <button type="button" @click="showStatusModal = false" class="btn-secondary text-sm">Cancel</button>
                 <button type="button" @click="doBulkStatus()" :disabled="!bulkStatus || bulkLoading"
+                        class="btn-primary text-sm px-5">
+                    <span x-show="bulkLoading" class="inline-flex items-center gap-1.5"><svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"/></svg>Saving…</span>
+                    <span x-show="!bulkLoading">Update</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    {{-- ── DAY/BOARDING MODAL ── --}}
+    <div x-show="showResidentialModal" x-cloak x-transition
+         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+         @click.self="showResidentialModal = false">
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-sm p-6">
+            <h3 class="text-base font-semibold text-gray-900 dark:text-white mb-4">Change Day/Boarding</h3>
+            <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Change <span class="font-semibold text-gray-700 dark:text-gray-300" x-text="selectionCount.toLocaleString()"></span> student(s) to:</p>
+            <select x-model="bulkResidential" class="form-input w-full mb-4">
+                <option value="">Select…</option>
+                <option value="Day">Day</option>
+                <option value="Boarding">Boarding</option>
+            </select>
+            <div class="flex gap-2 justify-end">
+                <button type="button" @click="showResidentialModal = false" class="btn-secondary text-sm">Cancel</button>
+                <button type="button" @click="doBulkResidential()" :disabled="!bulkResidential || bulkLoading"
                         class="btn-primary text-sm px-5">
                     <span x-show="bulkLoading" class="inline-flex items-center gap-1.5"><svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"/></svg>Saving…</span>
                     <span x-show="!bulkLoading">Update</span>
@@ -1080,9 +1108,11 @@ function studentsPage() {
         showClassModal:  false,
         showHouseModal:  false,
         showStatusModal: false,
+        showResidentialModal: false,
         bulkClass:       '',
         bulkHouse:       '',
         bulkStatus:      '',
+        bulkResidential: '',
         bulkLoading:     false,
 
         // ── Constants ────────────────────────────────────────────────
@@ -1350,6 +1380,17 @@ function studentsPage() {
             const res  = await window.fetch('{{ route("admin.admission.bulk-status") }}', { method: 'POST', body: form, headers: { 'Accept': 'application/json' } });
             const data = await res.json();
             this.bulkLoading = false; this.showStatusModal = false; this.bulkStatus = '';
+            await this.fetch(); this.clearSelection(); this.toast(data.message);
+        },
+
+        async doBulkResidential() {
+            if (!this.bulkResidential) return;
+            this.bulkLoading = true;
+            const form = this._bulkForm();
+            form.append('residential_status', this.bulkResidential);
+            const res  = await window.fetch('{{ route("admin.admission.bulk-residential") }}', { method: 'POST', body: form, headers: { 'Accept': 'application/json' } });
+            const data = await res.json();
+            this.bulkLoading = false; this.showResidentialModal = false; this.bulkResidential = '';
             await this.fetch(); this.clearSelection(); this.toast(data.message);
         },
 

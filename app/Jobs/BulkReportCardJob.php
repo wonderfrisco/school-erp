@@ -59,4 +59,9 @@ class BulkReportCardJob implements ShouldQueue {
 
         Cache::put($cacheKey, ['done' => true, 'count' => count($paths), 'zip' => $zipPath], 7200);
     }
+
+    public function failed(\Throwable $e): void
+    {
+        Log::error('BulkReportCardJob permanently failed: ' . $e->getMessage());
+    }
 }

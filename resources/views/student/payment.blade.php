@@ -221,6 +221,11 @@
             <form method="POST" action="{{ route('student.payment.initialize') }}" id="payForm" novalidate>
                 @csrf
 
+@php
+    $gwName    = match($gateway) { 'hubtel' => 'Hubtel', 'flutterwave' => 'Flutterwave', default => 'Paystack' };
+    $gwVia     = match($gateway) { 'hubtel' => 'Via Hubtel', 'flutterwave' => 'Via Flutterwave', default => 'Via Paystack' };
+    $gwLoading = match($gateway) { 'hubtel' => 'Connecting to Hubtel…', 'flutterwave' => 'Connecting to Flutterwave…', default => 'Connecting to Paystack…' };
+@endphp
                 <div class="field">
                     <label for="pay_email" class="field-label">Email Address <span style="color:#ef4444">*</span></label>
                     @if($student->email)<p class="prefilled-note">✓ Pre-filled from your student record</p>@endif
@@ -233,7 +238,7 @@
                                class="field-input" placeholder="your@email.com"
                                autocomplete="email" novalidate>
                     </div>
-                    <p class="field-note">Paystack receipt will be sent to this email.</p>
+                    <p class="field-note">Payment receipt will be sent to this email.</p>
                 </div>
 
                 {{-- What happens next --}}
@@ -241,7 +246,7 @@
                     <p class="steps-label">What happens next</p>
                     <div class="steps">
                         @foreach([
-                            ['M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z', 'Pay', 'Via Paystack'],
+                            ['M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z', 'Pay', $gwVia],
                             ['M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z', 'Fill Form', 'Admission form'],
                             ['M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12', 'Upload', 'Documents'],
                             ['M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z', 'Admitted', 'Office review'],
@@ -261,14 +266,14 @@
                 <button type="submit" class="btn-pay" id="payBtn">
                     <span class="btn-text">
                         <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
-                        Pay {{ school_currency() }} {{ number_format($feeGhs, 2) }} with Paystack
+                        Pay {{ school_currency() }} {{ number_format($feeGhs, 2) }} with {{ $gwName }}
                     </span>
                     <span class="spinner">
                         <svg class="spin-svg" width="16" height="16" viewBox="0 0 24 24" fill="none">
                             <circle cx="12" cy="12" r="10" stroke="rgba(255,255,255,.3)" stroke-width="3"/>
                             <path d="M12 2a10 10 0 0110 10" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
                         </svg>
-                        Connecting to Paystack…
+                        {{ $gwLoading }}
                     </span>
                 </button>
 
@@ -281,7 +286,7 @@
                     <span class="trust-divider"></span>
                     <span class="trust-item">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
-                        Secured by Paystack
+                        Secured by {{ $gwName }}
                     </span>
                     <span class="trust-divider"></span>
                     <span class="trust-item">

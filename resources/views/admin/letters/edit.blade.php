@@ -6,11 +6,12 @@
     <a href="{{ route('admin.letters.show',$letter) }}" class="hover:text-primary-600">{{ $letter->reference_number }}</a>
     <span class="mx-2">/</span><span>Edit</span>
 @endsection
-@section('content')
-<div class="max-w-3xl space-y-6">
-    <h1 class="text-2xl font-bold">Edit Letter — {{ $letter->reference_number }}</h1>
 
-    <form method="POST" action="{{ route('admin.letters.update',$letter) }}" class="space-y-6">
+@section('content')
+<div class="max-w-3xl space-y-5">
+    <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Edit — {{ $letter->reference_number }}</h1>
+
+    <form method="POST" action="{{ route('admin.letters.update',$letter) }}" class="space-y-5">
         @csrf @method('PUT')
 
         <div class="card space-y-4">
@@ -37,6 +38,14 @@
                     </select>
                 </div>
                 <div>
+                    <label class="form-label">Category</label>
+                    <select name="letter_category" class="form-input w-full">
+                        @foreach(\App\Models\Letter::categories() as $v=>$l)
+                        <option value="{{ $v }}" {{ $letter->letter_category===$v?'selected':'' }}>{{ $l }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
                     <label class="form-label">Notification Method</label>
                     <select name="notification_method" class="form-input w-full">
                         @foreach(['none'=>'None','sms'=>'SMS','email'=>'Email','both'=>'SMS + Email'] as $v=>$l)
@@ -48,10 +57,33 @@
                     <label class="form-label">Assigned To</label>
                     <select name="assigned_to" class="form-input w-full">
                         <option value="">Unassigned</option>
-                        @foreach(\App\Models\User::where('school_id',auth()->user()->school_id)->where('is_active',true)->orderBy('name')->get() as $u)
+                        @foreach($users as $u)
                         <option value="{{ $u->id }}" {{ $letter->assigned_to==$u->id?'selected':'' }}>{{ $u->name }}</option>
                         @endforeach
                     </select>
+                </div>
+                <div>
+                    <label class="form-label">Related Student</label>
+                    <select name="related_student_id" class="form-input w-full">
+                        <option value="">None</option>
+                        @foreach($students as $s)
+                        <option value="{{ $s->id }}" {{ $letter->related_student_id==$s->id?'selected':'' }}>{{ $s->full_name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label">Related Staff</label>
+                    <select name="related_staff_id" class="form-input w-full">
+                        <option value="">None</option>
+                        @foreach($staff as $s)
+                        <option value="{{ $s->id }}" {{ $letter->related_staff_id==$s->id?'selected':'' }}>{{ $s->full_name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="md:col-span-2 flex items-center gap-2">
+                    <input type="hidden" name="confidential" value="0">
+                    <input type="checkbox" name="confidential" value="1" {{ $letter->confidential?'checked':'' }} id="edit-confidential" class="rounded">
+                    <label for="edit-confidential" class="text-sm text-gray-700 dark:text-gray-300">🔒 Confidential</label>
                 </div>
                 <div class="md:col-span-2">
                     <label class="form-label">Description</label>
@@ -59,7 +91,11 @@
                 </div>
                 <div class="md:col-span-2">
                     <label class="form-label">Response Note</label>
-                    <textarea name="response_note" rows="2" class="form-input w-full">{{ $letter->response_note }}</textarea>
+                    <textarea name="response_note" rows="3" class="form-input w-full">{{ $letter->response_note }}</textarea>
+                </div>
+                <div class="md:col-span-2">
+                    <label class="form-label">Composed Reply (for PDF)</label>
+                    <textarea name="body_html" rows="6" class="form-input w-full text-sm font-mono">{{ $letter->body_html }}</textarea>
                 </div>
             </div>
         </div>

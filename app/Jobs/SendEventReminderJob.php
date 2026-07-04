@@ -1,5 +1,6 @@
 <?php
 namespace App\Jobs;
+use Illuminate\Support\Facades\Log;
 use App\Models\SchoolEvent;
 use App\Services\SmsService;
 use Illuminate\Bus\Queueable;
@@ -30,5 +31,10 @@ class SendEventReminderJob implements ShouldQueue {
                 $sms->sendBulk($users, $msg, $school);
                 $event->update(['reminder_sent' => true]);
             });
+    }
+
+    public function failed(\Throwable $e): void
+    {
+        Log::error('SendEventReminderJob permanently failed: ' . $e->getMessage());
     }
 }

@@ -22,6 +22,8 @@
                 <p class="text-sm text-gray-400 mt-0.5">
                     @if($selectedTerm)
                         {{ $selectedTerm->name }} &mdash; {{ $selectedTerm->academicYear?->name }}
+                    @elseif($selectedYear ?? false)
+                        All Terms &mdash; {{ $selectedYear->name }}
                     @else
                         Select a term to view analytics
                     @endif
@@ -29,7 +31,7 @@
             </div>
         </div>
         <div class="flex items-center gap-3">
-            @if($selectedTerm)
+            @if($selectedTerm || $termId === 'all')
             <div class="flex gap-2">
                 <div class="text-center rounded-xl px-3 py-2" style="background:rgba(5,150,105,0.08);border:1px solid rgba(5,150,105,0.15)">
                     <p class="text-sm font-bold" style="color:#059669">{{ school_currency() }} {{ number_format($totalIncome, 2) }}</p>
@@ -65,15 +67,14 @@
         <form method="GET" class="p-5"
               x-data="{
                   yearId: '{{ $yearId }}',
-                  termId: '{{ $selectedTerm?->id }}',
+                  termId: '{{ $termId ?? 'all' }}',
                   allTerms: {{ $termsJson }},
                   get filteredTerms() {
                       if (!this.yearId) return this.allTerms;
                       return this.allTerms.filter(t => String(t.year_id) === String(this.yearId));
                   },
                   onYearChange() {
-                      const match = this.filteredTerms.find(t => t.active) ?? this.filteredTerms[0];
-                      this.termId = match ? String(match.id) : '';
+                      this.termId = 'all';
                       this.$nextTick(() => this.$refs.form.submit());
                   }
               }" x-ref="form">
@@ -89,7 +90,7 @@
                 <div class="space-y-1">
                     <label class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Term</label>
                     <select name="term_id" class="form-input w-full text-sm" x-model="termId" @change="$refs.form.submit()">
-                        <option value="">Select term…</option>
+                        <option value="all">All Terms</option>
                         <template x-for="t in filteredTerms" :key="t.id">
                             <option :value="t.id" x-text="t.name" :selected="String(t.id) === String(termId)"></option>
                         </template>
@@ -99,14 +100,14 @@
         </form>
     </div>
 
-    @if($selectedTerm && ($incomeByCategory->isNotEmpty() || $expenseByCategory->isNotEmpty()))
+    @if(($selectedTerm || $termId === 'all') && ($incomeByCategory->isNotEmpty() || $expenseByCategory->isNotEmpty()))
 
     {{-- Monthly collection chart --}}
     @if($monthlyCollection->isNotEmpty())
     <div class="card">
         <div class="flex items-center justify-between mb-4">
             <h2 class="text-sm font-bold text-gray-900 dark:text-white">Monthly Collection</h2>
-            <span class="text-xs text-gray-400">{{ $selectedTerm->name }}</span>
+            <span class="text-xs text-gray-400">{{ $selectedTerm?->name ?? 'All Terms' }}</span>
         </div>
         <canvas id="monthlyChart" height="80"></canvas>
     </div>
@@ -173,7 +174,7 @@
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
         {{-- Top paying students --}}
-        @if($topDefaulters->isNotEmpty())
+        @if($topPayers->isNotEmpty())
         <div class="card p-0 overflow-hidden">
             <div class="px-5 py-3.5 border-b border-gray-100 dark:border-white/5">
                 <h2 class="text-sm font-bold text-gray-900 dark:text-white">Top Paying Students</h2>
@@ -189,7 +190,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach($topDefaulters as $i => $row)
+                    @foreach($topPayers as $i => $row)
                     <tr class="hover:bg-gray-50/60 dark:hover:bg-white/[0.02]">
                         <td class="w-8 text-gray-400 text-xs font-bold">{{ $i + 1 }}</td>
                         <td>
@@ -217,10 +218,10 @@
 
     </div>
 
-    @elseif($selectedTerm)
+    @elseif($selectedTerm || $termId === 'all')
     <div class="card text-center py-14 text-gray-400">
         <svg class="w-10 h-10 mx-auto mb-3 opacity-40" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
-        <p class="text-sm">No finance data recorded for {{ $selectedTerm->name }}.</p>
+        <p class="text-sm">No finance data recorded for {{ $selectedTerm?->name ?? 'this period' }}.</p>
         <a href="{{ route('admin.finance.index') }}" class="text-xs text-primary-600 hover:underline mt-1 inline-block">Record a payment &rarr;</a>
     </div>
     @else
@@ -234,9 +235,9 @@
 @endsection
 
 @push('scripts')
-@if($selectedTerm && ($incomeByCategory->isNotEmpty() || $expenseByCategory->isNotEmpty()))
+@if(($selectedTerm || $termId === 'all') && ($incomeByCategory->isNotEmpty() || $expenseByCategory->isNotEmpty()))
 <script>
-const incomeColors  = ['#10b981','#3b82f6','#8b5cf6','#f59e0b','#ef4444','#06b6d4','#ec4899'];
+const incomeColors  = ['{{ school_primary_color() }}','#3b82f6','#8b5cf6','#f59e0b','#ef4444','#06b6d4','#ec4899'];
 const expenseColors = ['#ef4444','#f97316','#eab308','#84cc16','#22c55e','#06b6d4','#a78bfa'];
 
 @if($incomeByCategory->isNotEmpty())
@@ -275,7 +276,7 @@ new Chart(document.getElementById('expenseChart'), {
 new Chart(document.getElementById('monthlyChart'), {
     type: 'bar',
     data: {
-        labels: @json($monthlyCollection->pluck('month')),
+        labels: @json($monthlyCollection->pluck('month')->map(fn($m) => \Carbon\Carbon::createFromFormat('Y-m', $m)->format('M Y'))),
         datasets: [{
             label: 'Collection ({{ school_currency() }})',
             data: @json($monthlyCollection->pluck('total')),
@@ -296,11 +297,11 @@ new Chart(document.getElementById('monthlyChart'), {
 new Chart(document.getElementById('dailyChart'), {
     type: 'line',
     data: {
-        labels: @json($dailyIncome->pluck('payment_date')),
+        labels: @json($dailyIncome->pluck('payment_date')->map(fn($d) => \Carbon\Carbon::parse($d)->format('d M'))),
         datasets: [{
             label: 'Daily Income',
             data: @json($dailyIncome->pluck('total')),
-            borderColor: '#10b981',
+            borderColor: '{{ school_primary_color() }}',
             backgroundColor: 'rgba(16,185,129,0.08)',
             borderWidth: 2,
             pointRadius: 3,

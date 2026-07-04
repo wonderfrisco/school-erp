@@ -406,7 +406,7 @@
             <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Elections</h1>
             <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">
                 Showing elections open to
-                <span class="font-medium capitalize">{{ $voterType }}</span>
+                <span class="font-medium capitalize">{{ $voterType ?? 'all' }}</span>
             </p>
         </div>
     </div>

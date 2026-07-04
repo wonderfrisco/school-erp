@@ -2,6 +2,7 @@
 namespace App\Jobs;
 
 use App\Enums\AdmissionStatus;
+use App\Events\StudentEnrolled;
 use App\Models\{Student, SchoolClass, Stream, House, Guardian};
 use App\Services\{HouseService, EnrolmentService};
 use Illuminate\Bus\Queueable;
@@ -282,6 +283,10 @@ class FullStudentImportJob implements ShouldQueue
                         $student = Student::updateOrCreate($matchKey, $studentData);
                     }
 
+                    if ($student->wasRecentlyCreated) {
+                        event(new StudentEnrolled($student, 'import'));
+                    }
+
                     // ── 8. Auto-assign house for boarding students ─────────
                     if ($student->status === 'Boarding' && !$student->house_id) {
                         $houseService->autoAssign($student);
@@ -434,5 +439,10 @@ class FullStudentImportJob implements ShouldQueue
     {
         $s = trim((string) $v);
         return $s === '' ? null : $s;
+    }
+
+    public function failed(\Throwable $e): void
+    {
+        Log::error('FullStudentImportJob permanently failed: file=$this->filePath: ' . $e->getMessage());
     }
 }

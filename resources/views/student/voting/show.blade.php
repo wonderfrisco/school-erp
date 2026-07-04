@@ -56,16 +56,16 @@
 
     {{-- Sticky progress bar --}}
     @if($pendingPositions->count() > 0)
-    <div class="sticky top-0 -mx-4 md:-mx-6 px-4 md:px-6 py-2 bg-white/95 backdrop-blur-sm border-b border-gray-100 z-10">
+    <div class="sticky top-0 -mx-4 md:-mx-6 px-4 md:px-6 py-2 bg-white/95 backdrop-blur-sm border-b border-gray-100 dark:border-slate-700/60 z-10">
         <div class="flex items-center gap-3">
-            <div class="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+            <div class="flex-1 h-1.5 bg-gray-100 dark:bg-slate-700/50 rounded-full overflow-hidden">
                 <div class="h-full rounded-full transition-all duration-500 ease-out"
                      :class="allFilled ? 'bg-emerald-500' : 'bg-emerald-400'"
                      :style="'width:' + Math.round(filled / {{ $pendingPositions->count() }} * 100) + '%'">
                 </div>
             </div>
             <span class="text-xs font-semibold flex-shrink-0 tabular-nums"
-                  :class="allFilled ? 'text-emerald-600' : 'text-gray-400'"
+                  :class="allFilled ? 'text-emerald-600' : 'text-gray-400 dark:text-slate-500'"
                   x-text="allFilled ? 'All selected ✓' : filled + ' / {{ $pendingPositions->count() }} selected'">
             </span>
         </div>
@@ -75,17 +75,17 @@
     {{-- Header --}}
     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div>
-            <a href="{{ route('student.voting.index') }}" class="text-sm text-gray-400 hover:text-gray-600 flex items-center gap-1.5 mb-3">
+            <a href="{{ route('student.voting.index') }}" class="text-sm text-gray-400 dark:text-slate-500 hover:text-gray-600 dark:text-slate-400 flex items-center gap-1.5 mb-3">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
                 </svg>
                 Back to Elections
             </a>
-            <h1 class="text-xl font-bold text-gray-900">{{ $vote->name }}</h1>
+            <h1 class="text-xl font-bold text-gray-900 dark:text-white">{{ $vote->name }}</h1>
             @if($vote->description)
-            <p class="text-sm text-gray-500 mt-1">{{ $vote->description }}</p>
+            <p class="text-sm text-gray-500 dark:text-slate-400 mt-1">{{ $vote->description }}</p>
             @endif
-            <p class="text-xs text-gray-400 mt-1.5">
+            <p class="text-xs text-gray-400 dark:text-slate-500 mt-1.5">
                 Closes {{ $vote->scheduled_end_at->format('d M Y, H:i') }}
             </p>
         </div>
@@ -110,20 +110,20 @@
                 <div class="flex items-end gap-1.5 font-mono tabular-nums">
                     <template x-if="days > 0">
                         <div class="flex flex-col items-center">
-                            <span class="bg-gray-100 rounded-lg sm:rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 text-lg sm:text-2xl font-extrabold text-gray-800 leading-none"
+                            <span class="bg-gray-100 dark:bg-slate-700/50 rounded-lg sm:rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 text-lg sm:text-2xl font-extrabold text-gray-800 leading-none"
                                   x-text="pad(days)"></span>
-                            <span class="text-[9px] sm:text-[10px] text-gray-400 mt-1 font-sans font-semibold uppercase tracking-wider">days</span>
+                            <span class="text-[9px] sm:text-[10px] text-gray-400 dark:text-slate-500 mt-1 font-sans font-semibold uppercase tracking-wider">days</span>
                         </div>
                     </template>
                     <div class="flex flex-col items-center">
-                        <span class="bg-gray-100 rounded-lg sm:rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 text-lg sm:text-2xl font-extrabold text-gray-800 leading-none"
+                        <span class="bg-gray-100 dark:bg-slate-700/50 rounded-lg sm:rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 text-lg sm:text-2xl font-extrabold text-gray-800 leading-none"
                               x-text="pad(hours)"></span>
-                        <span class="text-[9px] sm:text-[10px] text-gray-400 mt-1 font-sans font-semibold uppercase tracking-wider">hrs</span>
+                        <span class="text-[9px] sm:text-[10px] text-gray-400 dark:text-slate-500 mt-1 font-sans font-semibold uppercase tracking-wider">hrs</span>
                     </div>
                     <div class="flex flex-col items-center">
-                        <span class="bg-gray-100 rounded-lg sm:rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 text-lg sm:text-2xl font-extrabold text-gray-800 leading-none"
+                        <span class="bg-gray-100 dark:bg-slate-700/50 rounded-lg sm:rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 text-lg sm:text-2xl font-extrabold text-gray-800 leading-none"
                               x-text="pad(mins)"></span>
-                        <span class="text-[9px] sm:text-[10px] text-gray-400 mt-1 font-sans font-semibold uppercase tracking-wider">min</span>
+                        <span class="text-[9px] sm:text-[10px] text-gray-400 dark:text-slate-500 mt-1 font-sans font-semibold uppercase tracking-wider">min</span>
                     </div>
                     <div class="flex flex-col items-center">
                         <span class="bg-amber-50 rounded-lg sm:rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 text-lg sm:text-2xl font-extrabold text-amber-500 leading-none"
@@ -145,13 +145,13 @@
 
             @foreach($positions as $position)
             @php $alreadyVoted = $myVotes->contains($position->id); @endphp
-            <div class="position-section bg-white rounded-2xl border {{ $alreadyVoted ? 'border-emerald-200' : 'border-gray-200' }} p-5">
+            <div class="position-section bg-white dark:bg-slate-800/60 rounded-2xl border {{ $alreadyVoted ? 'border-emerald-200' : 'border-gray-200 dark:border-slate-700/60' }} p-5">
 
                 <div class="flex items-center justify-between mb-4">
                     <div>
-                        <h2 class="text-base font-bold text-gray-900">{{ $position->name }}</h2>
+                        <h2 class="text-base font-bold text-gray-900 dark:text-white">{{ $position->name }}</h2>
                         @if($position->description)
-                        <p class="text-xs text-gray-400 mt-0.5">{{ $position->description }}</p>
+                        <p class="text-xs text-gray-400 dark:text-slate-500 mt-0.5">{{ $position->description }}</p>
                         @endif
                     </div>
                     @if($alreadyVoted)
@@ -165,9 +165,9 @@
                 </div>
 
                 @if($alreadyVoted)
-                <p class="text-sm text-gray-400 italic">You have already cast your vote for this position.</p>
+                <p class="text-sm text-gray-400 dark:text-slate-500 italic">You have already cast your vote for this position.</p>
                 @elseif($position->candidates->isEmpty())
-                <p class="text-sm text-gray-400 italic">No candidates available for this position.</p>
+                <p class="text-sm text-gray-400 dark:text-slate-500 italic">No candidates available for this position.</p>
                 @else
                 <div class="v-grid grid gap-3"
                      style="grid-template-columns:repeat(auto-fit,minmax(100px,1fr))"
@@ -348,7 +348,7 @@
     <div class="absolute inset-0 bg-black/40 backdrop-blur-sm" @click="open = false"></div>
 
     {{-- Dialog --}}
-    <div class="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6"
+    <div class="relative bg-white dark:bg-slate-800/60 rounded-2xl shadow-2xl w-full max-w-sm p-6"
          x-transition:enter="transition ease-out duration-200"
          x-transition:enter-start="opacity-0 scale-95"
          x-transition:enter-end="opacity-100 scale-100"
@@ -356,12 +356,12 @@
          x-transition:leave-start="opacity-100 scale-100"
          x-transition:leave-end="opacity-0 scale-95">
 
-        <h3 class="text-base font-bold text-gray-900 mb-2" x-text="title"></h3>
-        <p class="text-sm text-gray-500 mb-6" x-text="message"></p>
+        <h3 class="text-base font-bold text-gray-900 dark:text-white mb-2" x-text="title"></h3>
+        <p class="text-sm text-gray-500 dark:text-slate-400 mb-6" x-text="message"></p>
 
         <div class="flex gap-3 justify-end">
             <button @click="open = false"
-                    class="px-4 py-2 rounded-xl text-sm font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 transition-colors">
+                    class="px-4 py-2 rounded-xl text-sm font-semibold text-gray-600 dark:text-slate-400 bg-gray-100 dark:bg-slate-700/50 hover:bg-gray-200 transition-colors">
                 Cancel
             </button>
             <button @click="open = false; callback && callback()"

@@ -13,7 +13,12 @@ class AuthController extends Controller
         if (Auth::guard('student_portal')->check()) {
             return $this->redirectByStatus();
         }
-        return view('student.auth.login');
+        $announcement = null;
+        try {
+            $school = \App\Models\School::first();
+            $announcement = $school?->getSetting('portal_announcement', '') ?: null;
+        } catch (\Throwable) {}
+        return view('student.auth.login', compact('announcement'));
     }
 
     public function login(Request $request)

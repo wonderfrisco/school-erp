@@ -1,5 +1,6 @@
 <?php
 namespace App\Http\Controllers\Student;
+use App\Enums\AdmissionStatus;
 use App\Http\Controllers\Controller;
 use App\Models\{Vote, VoteResult};
 use Illuminate\Http\Request;
@@ -10,7 +11,19 @@ class VotingController extends Controller {
     private function guard() { return auth('student_portal'); }
 
     public function index() {
-        $schoolId = $this->guard()->user()->school_id;
+        $user     = $this->guard()->user();
+        $schoolId = $user->school_id;
+        $student  = $user->studentProfile;
+
+        if (!$student || $student->admission_status !== AdmissionStatus::Admitted->value) {
+            return view('student.voting.index', [
+                'open'               => collect(),
+                'upcoming'           => collect(),
+                'published'          => collect(),
+                'myVotedPositionIds' => [],
+                'notAdmitted'        => true,
+            ]);
+        }
 
         $open = Vote::where('is_open', true)
             ->where('eligible_voters', 'student')
@@ -29,7 +42,6 @@ class VotingController extends Controller {
             ->orderByDesc('published_at')
             ->get();
 
-        // Which open elections has this student fully voted in?
         $voterId = $this->guard()->id();
         $myVotedPositionIds = VoteResult::where('voter_id', $voterId)
             ->where('school_id', $schoolId)
@@ -44,6 +56,7 @@ class VotingController extends Controller {
 
         $student = $this->guard()->user()->studentProfile;
         abort_unless($student && $student->is_active, 403, 'Your student account is not active.');
+        abort_unless($student->admission_status === AdmissionStatus::Admitted->value, 403, 'Voting is only available for admitted students.');
 
         $positions = $vote->positions()->with(['candidates.student'])->get();
         $myVotes   = VoteResult::where('voter_id', $this->guard()->id())
@@ -59,6 +72,7 @@ class VotingController extends Controller {
 
         $student = $this->guard()->user()->studentProfile;
         abort_unless($student && $student->is_active, 403, 'Your student account is not active.');
+        abort_unless($student->admission_status === AdmissionStatus::Admitted->value, 403, 'Voting is only available for admitted students.');
 
         $request->validate([
             'votes'   => 'required|array',

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" x-data="{ darkMode: localStorage.getItem('student-dark') === 'true' }" :class="{ dark: darkMode }">
 
 <head>
     <meta charset="UTF-8">
@@ -34,6 +34,104 @@
             --border: #e5e7eb;
             --radius: 14px;
         }
+
+        html.dark {
+            --surface: #0f172a;
+            --white: #1e293b;
+            --ink: #f1f5f9;
+            --ink2: #cbd5e1;
+            --ink3: #94a3b8;
+            --border: #334155;
+            --gl: #064e3b;
+        }
+
+        /* ── Dark mode overrides ── */
+        html.dark .progress-bar { background: #1e293b }
+        html.dark .scard { background: #1e293b; box-shadow: 0 1px 4px rgba(0,0,0,.3) }
+        html.dark .scard-head { background: #0f172a }
+        html.dark .scard-body { color: #cbd5e1 }
+
+        html.dark .flash-success { background: #064e3b; border-color: #065f46; color: #6ee7b7 }
+        html.dark .flash-error { background: #450a0a; border-color: #7f1d1d; color: #fca5a5 }
+
+        html.dark input, html.dark select, html.dark textarea {
+            background: #0f172a !important; color: #e2e8f0 !important;
+            border-color: #334155 !important;
+        }
+        html.dark input:focus, html.dark select:focus, html.dark textarea:focus {
+            border-color: #059669 !important;
+            box-shadow: 0 0 0 3px rgba(5,150,105,.2) !important;
+        }
+        html.dark .field-input { background: #0f172a }
+        html.dark .field-input:focus { background: #1e293b !important }
+        html.dark .field-input.err { background: #450a0a !important; border-color: #ef4444 !important }
+        html.dark input[disabled], html.dark input[readonly],
+        html.dark select[disabled], html.dark textarea[disabled] {
+            background: #1e293b !important; color: #64748b !important;
+            border-color: #334155 !important;
+        }
+
+        /* Photo requirements box */
+        html.dark .photo-instructions {
+            background: #064e3b; border-color: #065f46; color: #a7f3d0;
+        }
+
+        /* Student ID banner (inline green gradient) */
+        html.dark [style*="background:linear-gradient(135deg,#f0fdf4,#dcfce7)"] {
+            background: linear-gradient(135deg,#064e3b,#065f46) !important;
+            border-color: #059669 !important; color: #d1fae5 !important;
+        }
+
+        /* GES data grid (inline white bg table cells) */
+        html.dark [style*="background:#fff"] { background: #1e293b !important; }
+        html.dark [style*="background: #fff"] { background: #1e293b !important; }
+        html.dark [style*="background:#fafbfc"] { background: #0f172a !important; }
+
+        /* Document cards */
+        html.dark .doc-card { background: #1e293b; border-color: #334155 }
+        html.dark .doc-card.uploaded { background: #064e3b; border-color: #065f46 }
+        html.dark .doc-card.rejected { background: #450a0a; border-color: #7f1d1d }
+        html.dark .doc-card.pending  { background: #451a03; border-color: #92400e }
+        html.dark .doc-card.drag-over { background: #064e3b; border-color: #059669 }
+        html.dark .doc-icon-empty { border-color: #475569; background: #0f172a !important }
+        html.dark .doc-complete-banner { background: #064e3b; border-color: #065f46; color: #6ee7b7 }
+
+        /* Document header bar (inline green bg) */
+        html.dark [style*="background:#f0fdf4;border-bottom:1px solid #bbf7d0"] {
+            background: #064e3b !important; border-color: #065f46 !important;
+        }
+
+        /* Buttons */
+        html.dark .btn-replace { background: #1e293b; border-color: #475569; color: #94a3b8 }
+        html.dark .btn-replace:hover { border-color: #64748b; color: #e2e8f0 }
+        html.dark .crop-btn-tool:hover { background: #064e3b }
+        html.dark .crop-ratio-chip { background: #064e3b; border-color: #065f46; color: #6ee7b7 }
+        html.dark .crop-footer { background: #0f172a }
+
+        /* Submit section */
+        html.dark .submit-wrap { background: #1e293b; box-shadow: 0 1px 4px rgba(0,0,0,.3) }
+
+        /* GES info grid */
+        html.dark .info-cell { background: #1e293b }
+        html.dark .info-cell-label { color: #64748b }
+
+        /* Inline Student ID card */
+        html.dark [style*="color:#14532d"] { color: #d1fae5 !important }
+        html.dark [style*="color:#166534"] { color: #6ee7b7 !important }
+        html.dark [style*="color:#16a34a"] { color: #4ade80 !important }
+        html.dark [style*="background:#dcfce7"] { background: #064e3b !important }
+
+        /* Scard icon backgrounds (inline) */
+        html.dark [style*="background:#f0fdf4"] { background: #064e3b !important }
+        html.dark [style*="background:#eef2ff"] { background: rgba(79,70,229,.15) !important }
+        html.dark [style*="background:#fef3c7"] { background: rgba(245,158,11,.15) !important }
+        html.dark [style*="background:#fef2f2"] { background: rgba(239,68,68,.15) !important }
+        html.dark [style*="background:#ede9fe"] { background: rgba(139,92,246,.15) !important }
+
+        /* Locked input note */
+        html.dark [style*="background:#f9fafb"] { background: #1e293b !important }
+
+        html.dark .btn-dark-toggle { color: #fbbf24 }
 
         html,
         body {
@@ -1004,6 +1102,12 @@
                 <p>{{ $student->full_name }}</p>
                 <span>{{ $student->index_number }}</span>
             </div>
+            <button type="button" class="btn-signout btn-dark-toggle"
+                    @click="darkMode = !darkMode; localStorage.setItem('student-dark', darkMode)"
+                    :title="darkMode ? 'Light Mode' : 'Dark Mode'">
+                <svg x-show="!darkMode" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+                <svg x-show="darkMode" x-cloak width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color:#fbbf24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707M17.657 17.657l-.707-.707M6.343 6.343l-.707-.707M12 8a4 4 0 100 8 4 4 0 000-8z"/></svg>
+            </button>
             <form method="POST" action="{{ route('student.logout') }}">
                 @csrf
                 <button type="submit" class="btn-signout">Sign Out</button>

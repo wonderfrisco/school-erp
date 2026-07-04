@@ -52,7 +52,7 @@ class ForgotPasswordController extends Controller
         $request->validate([
             'email'                 => 'required|email',
             'token'                 => 'required',
-            'password'              => 'required|min:8|confirmed',
+            'password'              => 'required|min:' . (school_setting('password_min_length', 8)) . '|confirmed',
             'password_confirmation' => 'required',
         ]);
 

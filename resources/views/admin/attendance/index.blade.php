@@ -38,7 +38,7 @@
 <div class="flex flex-wrap items-start justify-between gap-4">
     <div class="flex items-center gap-4">
         <div class="w-12 h-12 rounded-2xl flex items-center justify-center shadow-sm flex-shrink-0"
-             style="background:linear-gradient(135deg,#0d9488,#0ea5e9)">
+             style="background:linear-gradient(135deg,var(--primary),#0ea5e9)">
             <svg class="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                       d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
@@ -123,13 +123,13 @@
 
 {{-- ── Today's progress strip ── --}}
 <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
-    <div class="h-1" style="background:linear-gradient(to right,#0d9488,#0ea5e9)"></div>
+    <div class="h-1" style="background:linear-gradient(to right,var(--primary),#0ea5e9)"></div>
     <div class="px-5 py-4 flex flex-wrap items-center justify-between gap-4">
         <div class="flex items-center gap-4">
             <div>
                 <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-0.5">Today's Progress</p>
                 <p class="text-sm font-bold text-gray-800 dark:text-white">
-                    <span style="color:#0d9488">{{ $markedCount }}</span>
+                    <span style="color:var(--primary)">{{ $markedCount }}</span>
                     <span class="text-gray-400 font-normal">of</span>
                     {{ $totalCount }}
                     <span class="text-gray-500 font-normal">classes marked</span>
@@ -138,7 +138,7 @@
             <div class="w-40 hidden sm:block">
                 <div class="w-full h-2 rounded-full bg-gray-100 dark:bg-white/10 overflow-hidden">
                     <div class="h-full rounded-full transition-all duration-700"
-                         style="width:{{ $markedPct }}%;background:linear-gradient(to right,#0d9488,#0ea5e9)"></div>
+                         style="width:{{ $markedPct }}%;background:linear-gradient(to right,var(--primary),#0ea5e9)"></div>
                 </div>
                 <p class="text-[10px] text-gray-400 mt-0.5 text-right">{{ $markedPct }}% complete</p>
             </div>
@@ -163,11 +163,11 @@
 
 {{-- ── Mark Attendance form ── --}}
 <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
-    <div class="h-1" style="background:linear-gradient(to right,#0d9488,#0ea5e9)"></div>
+    <div class="h-1" style="background:linear-gradient(to right,var(--primary),#0ea5e9)"></div>
     <div class="p-5">
         <div class="flex items-center gap-2 mb-4">
-            <div class="w-7 h-7 rounded-lg flex items-center justify-center" style="background:#0d948815">
-                <svg class="w-3.5 h-3.5" style="color:#0d9488" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <div class="w-7 h-7 rounded-lg flex items-center justify-center" style="background:var(--primary)15">
+                <svg class="w-3.5 h-3.5" style="color:var(--primary)" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                           d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
                 </svg>
@@ -256,7 +256,7 @@
                 <button type="submit"
                         class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl
                                text-sm font-bold text-white shadow-sm"
-                        style="background:linear-gradient(135deg,#0d9488,#0ea5e9)"
+                        style="background:linear-gradient(135deg,var(--primary),#0ea5e9)"
                         onmouseover="this.style.opacity='.9'" onmouseout="this.style.opacity='1'">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -349,7 +349,7 @@
                         </div>
                         @if($marked)
                         <span class="flex-shrink-0 inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full"
-                              style="background:#10b98115;color:#10b981;border:1px solid #10b98130">
+                              style="background:color-mix(in srgb, var(--primary) 8%, transparent);color:var(--primary);border:1px solid color-mix(in srgb, var(--primary) 20%, transparent)">
                             <svg class="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/>
                             </svg>
@@ -370,7 +370,7 @@
                         {{-- Stacked bar --}}
                         <div class="flex h-1.5 rounded-full overflow-hidden gap-px mb-2">
                             @if($pPct > 0)
-                            <div class="rounded-sm" style="width:{{ $pPct }}%;background:#10b981"></div>
+                            <div class="rounded-sm" style="width:{{ $pPct }}%;background:var(--primary)"></div>
                             @endif
                             @if($lPct > 0)
                             <div class="rounded-sm" style="width:{{ $lPct }}%;background:#f59e0b"></div>
@@ -384,7 +384,7 @@
                         </div>
                         {{-- Stats --}}
                         <div class="flex items-center gap-3">
-                            <span class="flex items-center gap-1 text-[11px] font-semibold" style="color:#10b981">
+                            <span class="flex items-center gap-1 text-[11px] font-semibold" style="color:var(--primary)">
                                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                                 {{ $present }} present
                             </span>
@@ -410,7 +410,7 @@
                     <div class="flex items-center gap-2 pt-3 border-t border-gray-100 dark:border-white/[0.06]">
                         <a href="{{ route('admin.attendance.mark') }}?class_id={{ $class->id }}&term_id={{ $activeTerm?->id }}&date={{ $todayStr }}"
                            class="flex-1 inline-flex items-center justify-center gap-1.5 text-[11px] font-bold px-3 py-1.5 rounded-lg text-white transition-opacity"
-                           style="background:{{ $marked ? '#0d9488' : 'linear-gradient(135deg,#0d9488,#0ea5e9)' }}"
+                           style="background:{{ $marked ? 'var(--primary)' : 'linear-gradient(135deg,var(--primary),#0ea5e9)' }}"
                            onmouseover="this.style.opacity='.85'" onmouseout="this.style.opacity='1'">
                             <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"

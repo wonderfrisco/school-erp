@@ -1,6 +1,7 @@
 <?php
 
 namespace App\Jobs;
+use Illuminate\Support\Facades\Log;
 
 use App\Services\AttendanceAlertService;
 use Illuminate\Bus\Queueable;
@@ -19,5 +20,10 @@ class SendWeeklyAttendanceDigestJob implements ShouldQueue
     public function handle(AttendanceAlertService $alertService): void
     {
         $alertService->sendWeeklyDigests();
+    }
+
+    public function failed(\Throwable $e): void
+    {
+        Log::error('SendWeeklyAttendanceDigestJob permanently failed: ' . $e->getMessage());
     }
 }

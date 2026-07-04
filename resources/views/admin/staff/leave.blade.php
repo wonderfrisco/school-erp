@@ -98,12 +98,12 @@
                         </div>
                         @endcan
                         @else
-                        <span class="text-xs text-gray-400">{{ $app->approval_note ? Str::limit($app->approval_note,30) : '—' }}</span>
+                        <span class="text-xs text-gray-400 dark:text-slate-500">{{ $app->approval_note ? Str::limit($app->approval_note,30) : '—' }}</span>
                         @endif
                     </td>
                 </tr>
                 @empty
-                <tr><td colspan="6" class="text-center py-8 text-gray-400">No leave applications found.</td></tr>
+                <tr><td colspan="6" class="text-center py-8 text-gray-400 dark:text-slate-500">No leave applications found.</td></tr>
                 @endforelse
             </tbody>
         </table>

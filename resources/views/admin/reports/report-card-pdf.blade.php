@@ -112,6 +112,7 @@
 </style>
 </head>
 <body>
+@include('partials.pdf-watermark')
 
 @php
     /* ── Data passed from ReportCardService: logoData, logoMime, photoData, attendanceData ── */
@@ -347,7 +348,7 @@
             </table>
             @endif
 
-            @if($hasConduct)
+            @if($hasConduct && ($school->getSetting('report_card_character_traits', 'false') === 'true' || !$school->getSetting('report_card_character_traits')))
             <div class="sh" style="margin-top:5px;">Conduct &amp; Participation</div>
             <table style="width:100%;border-collapse:collapse;border:1px solid #d1d5db;table-layout:fixed;">
                 <tr>
@@ -363,19 +364,29 @@
         </td>
 
         <td style="width:{{ $hasAttendance || $hasConduct ? '54%' : '100%' }};vertical-align:top;padding-left:{{ $hasAttendance || $hasConduct ? '4px' : '0' }};">
+            @php
+                $showTeacherRemarks = $school->getSetting('report_card_teacher_remarks', 'true') !== 'false';
+                $showHeadRemarks    = $school->getSetting('report_card_head_remarks', 'true') !== 'false';
+            @endphp
+            @if($showTeacherRemarks || $showHeadRemarks)
             <div class="sh">Remarks</div>
             <table class="rm">
                 <tr>
-                    <td style="width:50%;">
+                    @if($showTeacherRemarks)
+                    <td style="width:{{ $showHeadRemarks ? '50%' : '100%' }};">
                         <div class="rl">Class Teacher's Remarks</div>
                         <div class="rt">{{ $classTeacherRemark ?: '—' }}</div>
                     </td>
-                    <td style="width:50%;">
+                    @endif
+                    @if($showHeadRemarks)
+                    <td style="width:{{ $showTeacherRemarks ? '50%' : '100%' }};">
                         <div class="rl">Headmaster's Remarks</div>
                         <div class="rt">{{ $headmasterRemark ?: '—' }}</div>
                     </td>
+                    @endif
                 </tr>
             </table>
+            @endif
         </td>
     </tr>
 </table>

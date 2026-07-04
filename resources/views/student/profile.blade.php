@@ -9,13 +9,13 @@
     $autoHouse  = ($school?->auto_assign_houses ?? true);
 
     $statusMap = [
-        'imported'           => ['Pending',           'bg-gray-100 text-gray-600'],
+        'imported'           => ['Pending',           'bg-gray-100 dark:bg-slate-700/50 text-gray-600 dark:text-slate-400'],
         'form_pending'       => ['Form Pending',       'bg-amber-100 text-amber-700'],
         'form_completed'     => ['Form Submitted',     'bg-blue-100 text-blue-700'],
         'documents_uploaded' => ['Under Review',       'bg-violet-100 text-violet-700'],
         'admitted'           => ['Admitted',           'bg-emerald-100 text-emerald-700'],
     ];
-    [$statusLabel, $statusCls] = $statusMap[$student->admission_status] ?? ['Unknown', 'bg-gray-100 text-gray-600'];
+    [$statusLabel, $statusCls] = $statusMap[$student->admission_status] ?? ['Unknown', 'bg-gray-100 dark:bg-slate-700/50 text-gray-600 dark:text-slate-400'];
 
     $g1 = $student->guardians?->where('priority','primary')->first() ?? $student->guardians?->first();
     $g2 = $student->guardians?->where('priority','secondary')->first();
@@ -24,7 +24,7 @@
 <div class="space-y-5 max-w-3xl">
 
     {{-- ── HERO CARD ── --}}
-    <div class="bg-white dark:bg-slate-900 rounded-3xl overflow-hidden border border-gray-100 dark:border-white/5 shadow-sm">
+    <div class="bg-white dark:bg-slate-900 rounded-3xl overflow-hidden border border-gray-100 dark:border-slate-700/60 dark:border-white/5 shadow-sm">
 
         {{-- Colour band --}}
         <div class="h-24 bg-gradient-to-br from-emerald-600 to-teal-500 relative">
@@ -67,11 +67,11 @@
                     {{ $student->student_id_number }}
                 </span>
                 @endif
-                <span class="text-xs font-mono font-semibold bg-gray-100 dark:bg-white/5 text-gray-500 dark:text-gray-400 px-2.5 py-1 rounded-lg">
+                <span class="text-xs font-mono font-semibold bg-gray-100 dark:bg-slate-700/50 dark:bg-white/5 text-gray-500 dark:text-slate-400 dark:text-gray-400 dark:text-slate-500 px-2.5 py-1 rounded-lg">
                     {{ $student->index_number }}
                 </span>
                 <span class="text-xs font-semibold px-2.5 py-1 rounded-full {{ $statusCls }}">{{ $statusLabel }}</span>
-                <span class="text-xs font-semibold px-2.5 py-1 rounded-full {{ $isMale ? 'bg-blue-50 text-blue-600' : 'bg-pink-50 text-pink-600' }}">
+                <span class="text-xs font-semibold px-2.5 py-1 rounded-full {{ $isMale ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600' : 'bg-pink-50 text-pink-600' }}">
                     {{ ucfirst($student->gender ?? '—') }}
                 </span>
             </div>
@@ -80,7 +80,7 @@
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
                 @foreach([
                     ['Class',      $student->class?->name ?? '—',              'text-blue-600 bg-blue-50 dark:bg-blue-500/10'],
-                    ['Programme',  $student->program?->name ?? '—',              'text-amber-600 bg-amber-50 dark:bg-amber-500/10'],
+                    ['Programme',  $student->program?->name ?? '—',              'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10'],
                     ['Status',     ucfirst($student->status ?? 'Day'),          'text-violet-600 bg-violet-50 dark:bg-violet-500/10'],
                     ['House',      ($autoHouse ? $student->house?->name : null) ?? ($autoHouse ? 'Unassigned' : '—'), 'text-emerald-600 bg-emerald-50 dark:bg-emerald-500/10'],
                 ] as [$label, $value, $cls])
@@ -94,9 +94,9 @@
     </div>
 
     {{-- ── PERSONAL INFO ── --}}
-    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-white/5 overflow-hidden">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-700/60 dark:border-white/5 overflow-hidden">
         <div class="px-5 py-3.5 border-b border-gray-50 dark:border-white/5">
-            <h2 class="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest">Personal Information</h2>
+            <h2 class="text-xs font-bold text-gray-400 dark:text-slate-500 dark:text-gray-500 dark:text-slate-400 uppercase tracking-widest">Personal Information</h2>
         </div>
         <div class="divide-y divide-gray-50 dark:divide-white/3">
             @foreach([
@@ -113,7 +113,7 @@
                 ['Address',        $student->residential_address ?? '—'],
             ] as [$label, $value])
             <div class="flex items-center justify-between px-5 py-2.5 gap-4">
-                <span class="text-xs font-medium text-gray-400 dark:text-gray-500 w-28 flex-shrink-0">{{ $label }}</span>
+                <span class="text-xs font-medium text-gray-400 dark:text-slate-500 dark:text-gray-500 dark:text-slate-400 w-28 flex-shrink-0">{{ $label }}</span>
                 <span class="text-sm font-medium text-gray-900 dark:text-white text-right">{{ $value ?: '—' }}</span>
             </div>
             @endforeach
@@ -121,9 +121,9 @@
     </div>
 
     {{-- ── ACADEMIC INFO ── --}}
-    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-white/5 overflow-hidden">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-700/60 dark:border-white/5 overflow-hidden">
         <div class="px-5 py-3.5 border-b border-gray-50 dark:border-white/5">
-            <h2 class="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest">Academic Details</h2>
+            <h2 class="text-xs font-bold text-gray-400 dark:text-slate-500 dark:text-gray-500 dark:text-slate-400 uppercase tracking-widest">Academic Details</h2>
         </div>
         <div class="divide-y divide-gray-50 dark:divide-white/3">
             @foreach([
@@ -139,7 +139,7 @@
                 ['House',          ($autoHouse ? ($student->house?->name ?? 'Unassigned') : 'N/A')],
             ] as [$label, $value])
             <div class="flex items-center justify-between px-5 py-2.5 gap-4">
-                <span class="text-xs font-medium text-gray-400 dark:text-gray-500 w-28 flex-shrink-0">{{ $label }}</span>
+                <span class="text-xs font-medium text-gray-400 dark:text-slate-500 dark:text-gray-500 dark:text-slate-400 w-28 flex-shrink-0">{{ $label }}</span>
                 <span class="text-sm font-medium text-gray-900 dark:text-white text-right">{{ $value ?: '—' }}</span>
             </div>
             @endforeach
@@ -148,20 +148,20 @@
 
     {{-- ── GUARDIANS ── --}}
     @if($g1 || $g2)
-    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-white/5 overflow-hidden">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-700/60 dark:border-white/5 overflow-hidden">
         <div class="px-5 py-3.5 border-b border-gray-50 dark:border-white/5">
-            <h2 class="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest">Guardians</h2>
+            <h2 class="text-xs font-bold text-gray-400 dark:text-slate-500 dark:text-gray-500 dark:text-slate-400 uppercase tracking-widest">Guardians</h2>
         </div>
         <div class="divide-y divide-gray-50 dark:divide-white/3">
             @foreach(array_filter([$g1, $g2]) as $i => $g)
             <div class="px-5 py-4">
                 <div class="flex items-center gap-3 mb-3">
-                    <div class="w-9 h-9 rounded-xl {{ $i===0 ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400' : 'bg-gray-100 text-gray-500 dark:bg-white/5 dark:text-gray-400' }} flex items-center justify-center font-bold text-sm">
+                    <div class="w-9 h-9 rounded-xl {{ $i===0 ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400' : 'bg-gray-100 dark:bg-slate-700/50 text-gray-500 dark:text-slate-400 dark:bg-white/5 dark:text-gray-400 dark:text-slate-500' }} flex items-center justify-center font-bold text-sm">
                         {{ strtoupper(substr($g->name,0,1)) }}
                     </div>
                     <div>
                         <p class="text-sm font-bold text-gray-900 dark:text-white">{{ $g->name }}</p>
-                        <p class="text-xs text-gray-400 capitalize">{{ ucfirst($g->relationship ?? '—') }} · {{ $i===0 ? 'Primary' : 'Secondary' }}</p>
+                        <p class="text-xs text-gray-400 dark:text-slate-500 capitalize">{{ ucfirst($g->relationship ?? '—') }} · {{ $i===0 ? 'Primary' : 'Secondary' }}</p>
                     </div>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
@@ -171,8 +171,8 @@
                         ['Email',      $g->email ?? '—'],
                         ['Home Town',  $g->hometown ?? '—'],
                     ] as [$lbl, $val])
-                    <div class="bg-gray-50 dark:bg-white/2 rounded-xl px-3 py-2">
-                        <p class="text-[10px] text-gray-400 font-medium uppercase tracking-wide">{{ $lbl }}</p>
+                    <div class="bg-gray-50 dark:bg-slate-800/30 dark:bg-white/2 rounded-xl px-3 py-2">
+                        <p class="text-[10px] text-gray-400 dark:text-slate-500 font-medium uppercase tracking-wide">{{ $lbl }}</p>
                         <p class="text-xs font-semibold text-gray-800 dark:text-gray-200 mt-0.5 truncate">{{ $val }}</p>
                     </div>
                     @endforeach
@@ -186,9 +186,9 @@
     {{-- ── HEALTH ── --}}
     @if($student->healthRecord)
     @php $h = $student->healthRecord; @endphp
-    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-white/5 overflow-hidden">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-700/60 dark:border-white/5 overflow-hidden">
         <div class="px-5 py-3.5 border-b border-gray-50 dark:border-white/5">
-            <h2 class="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest">Health Summary</h2>
+            <h2 class="text-xs font-bold text-gray-400 dark:text-slate-500 dark:text-gray-500 dark:text-slate-400 uppercase tracking-widest">Health Summary</h2>
         </div>
         <div class="grid grid-cols-2 gap-3 p-4">
             @foreach([

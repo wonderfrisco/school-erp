@@ -13,7 +13,9 @@ class BookBorrowing extends Model
 
     public function book(): BelongsTo     { return $this->belongsTo(Book::class); }
     public function student(): BelongsTo  { return $this->belongsTo(Student::class); }
-    public function staff(): BelongsTo    { return $this->belongsTo(Staff::class, 'issued_by'); }
+    public function staff(): BelongsTo    { return $this->belongsTo(Staff::class, 'staff_id'); }
+    public function issuedByUser(): BelongsTo   { return $this->belongsTo(User::class, 'issued_by'); }
+    public function returnedToUser(): BelongsTo { return $this->belongsTo(User::class, 'returned_to'); }
 
     public function getIsOverdueAttribute(): bool
     {
@@ -23,6 +25,6 @@ class BookBorrowing extends Model
     public function getDaysOverdueAttribute(): int
     {
         if (!$this->is_overdue) return 0;
-        return $this->due_date->diffInDays(today());
+        return (int) $this->due_date->diffInDays(today(), true);
     }
 }

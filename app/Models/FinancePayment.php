@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class FinancePayment extends Model {
-    use HasSchoolTenant;
+    use HasSchoolTenant, \App\Traits\Auditable;
 
     protected $guarded = ['id'];
     protected $casts   = [
@@ -21,6 +21,9 @@ class FinancePayment extends Model {
         'mtn_momo'         => 'MTN MoMo',
         'vodafone_cash'    => 'Vodafone Cash',
         'airteltigo_money' => 'AirtelTigo Money',
+        'card'             => 'Card',
+        'mobile_money'     => 'Mobile Money',
+        'bank_transfer'    => 'Bank Transfer',
     ];
 
     public function getMethodLabelAttribute(): string
@@ -37,6 +40,7 @@ class FinancePayment extends Model {
     public function term(): BelongsTo        { return $this->belongsTo(Term::class); }
     public function academicYear(): BelongsTo{ return $this->belongsTo(AcademicYear::class); }
     public function student(): BelongsTo     { return $this->belongsTo(Student::class); }
+    public function feePayment(): BelongsTo  { return $this->belongsTo(FeePayment::class); }
     public function staff(): BelongsTo       { return $this->belongsTo(Staff::class); }
     public function recordedBy(): BelongsTo  { return $this->belongsTo(User::class, 'recorded_by'); }
     public function voidedBy(): BelongsTo    { return $this->belongsTo(User::class, 'voided_by'); }

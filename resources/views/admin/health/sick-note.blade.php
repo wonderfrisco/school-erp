@@ -45,6 +45,7 @@
 </style>
 </head>
 <body>
+@include('partials.pdf-watermark')
 
 @php
     $logoPath = $school->logo ? storage_path('app/public/' . $school->logo) : null;

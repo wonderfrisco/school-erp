@@ -1,9 +1,11 @@
 @extends('layouts.app')
+@include('admin.settings._styles')
 @section('page_title', 'Settings')
 
 @section('content')
+@include('admin.settings._nav')
 
-<div x-data="settingsPage()" class="space-y-0">
+<div x-data="settingsPage()" class="settings-wrap space-y-5">
 
     {{-- ── Toast ── --}}
     <div x-show="toast.show" x-cloak

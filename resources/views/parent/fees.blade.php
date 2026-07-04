@@ -22,7 +22,7 @@
     </div>
 
     @if(!$selectedTerm)
-    <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-400">
+    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-200 p-10 text-center text-slate-400">
         <p class="text-sm">No term available.</p>
     </div>
     @else
@@ -30,15 +30,15 @@
     {{-- â”€â”€ Balance summary â”€â”€ --}}
     @php $balance = $totalBilled - $totalPaid; @endphp
     <div class="grid grid-cols-3 gap-4">
-        <div class="bg-white rounded-2xl border border-slate-200 p-5 text-center shadow-sm">
+        <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-200 p-5 text-center shadow-sm">
             <p class="text-2xl font-extrabold text-slate-900">{{ school_currency() }} {{ number_format($totalBilled, 2) }}</p>
             <p class="text-xs font-semibold uppercase tracking-wide text-slate-400 mt-1">Total Billed</p>
         </div>
-        <div class="bg-white rounded-2xl border border-slate-200 p-5 text-center shadow-sm">
+        <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-200 p-5 text-center shadow-sm">
             <p class="text-2xl font-extrabold text-emerald-600">{{ school_currency() }} {{ number_format($totalPaid, 2) }}</p>
             <p class="text-xs font-semibold uppercase tracking-wide text-slate-400 mt-1">Total Paid</p>
         </div>
-        <div class="bg-white rounded-2xl border {{ $balance > 0 ? 'border-red-200' : 'border-emerald-200' }} p-5 text-center shadow-sm">
+        <div class="bg-white dark:bg-slate-800/60 rounded-2xl border {{ $balance > 0 ? 'border-red-200' : 'border-emerald-200' }} p-5 text-center shadow-sm">
             <p class="text-2xl font-extrabold {{ $balance > 0 ? 'text-red-500' : 'text-emerald-600' }}">
                 {{ school_currency() }} {{ number_format(abs($balance), 2) }}
             </p>
@@ -49,20 +49,20 @@
     </div>
 
     @if($balance > 0)
-    <div class="bg-amber-50 border border-amber-200 rounded-2xl px-5 py-4 text-sm text-amber-800">
+    <div class="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 rounded-2xl px-5 py-4 text-sm text-amber-800">
         <strong>{{ $student->full_name }}</strong> has an outstanding balance of
         <strong>{{ school_currency() }} {{ number_format($balance, 2) }}</strong> for {{ $selectedTerm->name }}.
         Please contact the finance office.
     </div>
     @elseif($totalBilled > 0)
-    <div class="bg-emerald-50 border border-emerald-200 rounded-2xl px-5 py-4 text-sm text-emerald-700">
+    <div class="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 rounded-2xl px-5 py-4 text-sm text-emerald-700">
         All fees for {{ $selectedTerm->name }} have been fully paid. Thank you!
     </div>
     @endif
 
     {{-- â”€â”€ Fee Schedule â”€â”€ --}}
     @if($schedules->isNotEmpty())
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="px-5 py-4 border-b border-slate-100">
             <p class="text-sm font-bold text-slate-800">Fee Schedule â€” {{ $selectedTerm->name }}</p>
         </div>
@@ -100,14 +100,14 @@
         </table>
     </div>
     @elseif($student->class_id)
-    <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-sm">
+    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-200 p-8 text-center shadow-sm">
         <p class="text-sm text-slate-400">No fee schedule has been set for {{ $selectedTerm->name }} yet.</p>
     </div>
     @endif
 
     {{-- â”€â”€ Payment History â”€â”€ --}}
     @if($payments->isNotEmpty())
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="px-5 py-4 border-b border-slate-100">
             <p class="text-sm font-bold text-slate-800">Payment History</p>
         </div>
@@ -141,7 +141,7 @@
         </table>
     </div>
     @elseif($totalBilled > 0)
-    <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-sm">
+    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-200 p-8 text-center shadow-sm">
         <p class="text-sm text-slate-400">No payments have been recorded for {{ $selectedTerm->name }} yet.</p>
     </div>
     @endif

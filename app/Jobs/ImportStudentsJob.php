@@ -238,4 +238,9 @@ class ImportStudentsJob implements ShouldQueue
             'errors'  => $errors,
         ], now()->addMinutes(10));
     }
+
+    public function failed(\Throwable $e): void
+    {
+        Log::error('ImportStudentsJob permanently failed: ' . $e->getMessage());
+    }
 }

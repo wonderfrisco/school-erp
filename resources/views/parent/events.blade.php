@@ -8,7 +8,7 @@ $typeConfig = [
     'sports'         => ['label'=>'Sports',        'dot'=>'bg-orange-500', 'badge'=>'bg-orange-100 text-orange-700','strip'=>'bg-orange-500'],
     'cultural'       => ['label'=>'Cultural',      'dot'=>'bg-violet-500', 'badge'=>'bg-violet-100 text-violet-700','strip'=>'bg-violet-500'],
     'public_holiday' => ['label'=>'Holiday',       'dot'=>'bg-red-500',    'badge'=>'bg-red-100 text-red-700',     'strip'=>'bg-red-500'],
-    'other'          => ['label'=>'Other',         'dot'=>'bg-gray-400',   'badge'=>'bg-gray-100 text-gray-600',   'strip'=>'bg-gray-400'],
+    'other'          => ['label'=>'Other',         'dot'=>'bg-gray-400',   'badge'=>'bg-gray-100 dark:bg-slate-700/50 text-gray-600 dark:text-slate-400',   'strip'=>'bg-gray-400'],
 ];
 $monthNames = ['','January','February','March','April','May','June','July','August','September','October','November','December'];
 $prevMonth  = \Carbon\Carbon::create($calYear,$calMonth,1)->subMonth();
@@ -44,7 +44,7 @@ $nextMonth  = \Carbon\Carbon::create($calYear,$calMonth,1)->addMonth();
         <div class="flex-1 min-w-0 space-y-3">
             @forelse($upcoming as $ev)
             @php $cfg=$typeConfig[$ev->event_type]??$typeConfig['other']; $dl=today()->diffInDays($ev->event_date,false); @endphp
-            <div class="bg-white border border-slate-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all cursor-pointer"
+            <div class="bg-white dark:bg-slate-800/60 border border-slate-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all cursor-pointer"
                  @click="open({title:'{{ addslashes($ev->title) }}',date:'{{ $ev->event_date->format('d F Y') }}',time:'{{ $ev->event_time?\Carbon\Carbon::createFromFormat('H:i:s',$ev->event_time)->format('g:i A'):'' }}',type:'{{ $cfg['label'] }}',venue:'{{ addslashes($ev->venue??'') }}',desc:'{{ addslashes($ev->description??'') }}',days:{{ $dl }}})">
                 <div class="flex items-stretch">
                     <div class="w-14 flex-shrink-0 {{ $cfg['strip'] }} flex flex-col items-center justify-center py-3 text-white">
@@ -71,7 +71,7 @@ $nextMonth  = \Carbon\Carbon::create($calYear,$calMonth,1)->addMonth();
                 </div>
             </div>
             @empty
-            <div class="bg-white border border-slate-100 rounded-2xl px-6 py-12 text-center shadow-sm">
+            <div class="bg-white dark:bg-slate-800/60 border border-slate-100 rounded-2xl px-6 py-12 text-center shadow-sm">
                 <p class="text-sm font-semibold text-slate-400">No upcoming events</p>
             </div>
             @endforelse
@@ -79,7 +79,7 @@ $nextMonth  = \Carbon\Carbon::create($calYear,$calMonth,1)->addMonth();
             {{-- Past --}}
             @if($past->count())
             <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest mt-4">Past Events</h3>
-            <div class="bg-white border border-slate-100 rounded-2xl overflow-hidden shadow-sm divide-y divide-slate-50">
+            <div class="bg-white dark:bg-slate-800/60 border border-slate-100 rounded-2xl overflow-hidden shadow-sm divide-y divide-slate-50">
                 @foreach($past as $ev)
                 @php $cfg=$typeConfig[$ev->event_type]??$typeConfig['other']; @endphp
                 <div class="flex items-center gap-3 px-4 py-3 opacity-60">
@@ -95,7 +95,7 @@ $nextMonth  = \Carbon\Carbon::create($calYear,$calMonth,1)->addMonth();
 
         {{-- Calendar --}}
         <div class="w-full lg:w-64 flex-shrink-0">
-            <div class="bg-white border border-slate-100 rounded-2xl overflow-hidden shadow-sm sticky top-4">
+            <div class="bg-white dark:bg-slate-800/60 border border-slate-100 rounded-2xl overflow-hidden shadow-sm sticky top-4">
                 <div class="flex items-center justify-between px-4 py-3.5 border-b border-slate-50">
                     <a href="{{ route('parent.events',['month'=>$prevMonth->month,'year'=>$prevMonth->year]) }}"
                        class="w-7 h-7 flex items-center justify-center rounded-xl hover:bg-slate-100 text-slate-400 transition-colors">
@@ -155,7 +155,7 @@ $nextMonth  = \Carbon\Carbon::create($calYear,$calMonth,1)->addMonth();
 
     {{-- Modal --}}
     <div x-show="modalOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" @keydown.escape.window="modalOpen=false">
-        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm" @click.stop>
+        <div class="bg-white dark:bg-slate-800/60 rounded-2xl shadow-2xl w-full max-w-sm" @click.stop>
             <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
                 <h3 class="text-sm font-bold text-slate-900" x-text="activeEvent?.title"></h3>
                 <button @click="modalOpen=false" class="w-7 h-7 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-400">

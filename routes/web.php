@@ -3,7 +3,8 @@
 use App\Http\Controllers\Admin\{
     AdmissionController, AttendanceController, DashboardController,
     GradeController, HouseController, InventoryController,
-    LetterController, LibraryController, VotingController,
+    LetterController, LetterCommentController, LetterTemplateController,
+    LetterAnalyticsController, LibraryController, VotingController,
     FinanceController, StaffController, DisciplineController,
     CertificateController, IdCardController, LeaveController,
     CommunicationController, EventController, AlumniController,
@@ -126,10 +127,11 @@ Route::prefix('student-portal')->name('student.')->group(function () {
         Route::post('/login', [\App\Http\Controllers\Student\AuthController::class, 'login'])->name('login.post');
     });
 
-    // Paystack callback — outside auth middleware to survive cross-site redirect (SameSite cookie)
+    // Payment callbacks — outside auth middleware to survive cross-site redirect (SameSite cookie)
     Route::get('/payment/callback', [\App\Http\Controllers\Student\PaymentController::class, 'callback'])->name('payment.callback');
+    Route::get('/fees/pay/callback', [\App\Http\Controllers\Student\FeePaymentController::class, 'callback'])->name('fees.pay.callback');
 
-    Route::middleware(['auth:student_portal', 'SetActiveTenant'])->group(function () {
+    Route::middleware(['auth:student_portal', 'SetActiveTenant', \App\Http\Middleware\CheckMaintenanceMode::class])->group(function () {
         Route::post('/logout', [\App\Http\Controllers\Student\AuthController::class, 'logout'])->name('logout');
 
         // Payment flow (no admission status gate)
@@ -146,7 +148,10 @@ Route::prefix('student-portal')->name('student.')->group(function () {
         Route::get('/dashboard',                [StudentDashboardController::class, 'index'])->name('dashboard');
         Route::get('/grades',                   [StudentDashboardController::class, 'grades'])->name('grades');
         Route::get('/attendance',               [StudentDashboardController::class, 'attendance'])->name('attendance');
+        Route::get('/timetable',                [StudentDashboardController::class, 'timetable'])->name('timetable');
         Route::get('/fees',                     [StudentDashboardController::class, 'fees'])->name('fees');
+        Route::post('/fees/pay',                [\App\Http\Controllers\Student\FeePaymentController::class, 'initialize'])->name('fees.pay');
+        Route::get('/fees/receipt/{feePayment}', [\App\Http\Controllers\Student\FeePaymentController::class, 'receipt'])->name('fees.receipt');
         Route::get('/documents',                [StudentDashboardController::class, 'documents'])->name('documents');
         Route::get('/events',                    [StudentDashboardController::class, 'events'])->name('events');
         Route::get('/events/calendar-data',      [StudentDashboardController::class, 'eventsCalendarData'])->name('events.calendar');
@@ -178,6 +183,42 @@ Route::prefix('student-portal')->name('student.')->group(function () {
         Route::post('/elections/{vote}/vote',      [StudentVotingController::class, 'cast'])->name('voting.cast')->middleware('throttle:5,1');
         Route::get('/elections/{vote}/voted',      [StudentVotingController::class, 'voted'])->name('voting.voted');
         Route::get('/elections/{vote}/results',    [StudentVotingController::class, 'results'])->name('voting.results');
+
+        // LMS
+        Route::get('/lms',                         [\App\Http\Controllers\Student\LmsController::class, 'index'])->name('lms');
+        Route::get('/lms/courses/{course}',        [\App\Http\Controllers\Student\LmsController::class, 'course'])->name('lms.course');
+        Route::get('/lms/lessons/{lesson}',        [\App\Http\Controllers\Student\LmsController::class, 'lesson'])->name('lms.lesson');
+        Route::post('/lms/lessons/{lesson}/complete', [\App\Http\Controllers\Student\LmsController::class, 'completeLesson'])->name('lms.lesson.complete');
+        Route::post('/lms/lessons/{lesson}/heartbeat', [\App\Http\Controllers\Student\LmsController::class, 'heartbeat'])->name('lms.lesson.heartbeat');
+        Route::get('/lms/assignments/{assignment}',          [\App\Http\Controllers\Student\LmsController::class, 'assignment'])->name('lms.assignment');
+        Route::post('/lms/assignments/{assignment}/submit', [\App\Http\Controllers\Student\LmsController::class, 'submitAssignment'])->name('lms.assignment.submit');
+        Route::post('/lms/quizzes/{quiz}/start',   [\App\Http\Controllers\Student\LmsController::class, 'startQuiz'])->name('lms.quiz.start');
+        Route::get('/lms/attempts/{attempt}/take',  [\App\Http\Controllers\Student\LmsController::class, 'takeQuiz'])->name('lms.quiz-take');
+        Route::post('/lms/attempts/{attempt}/submit', [\App\Http\Controllers\Student\LmsController::class, 'submitQuiz'])->name('lms.quiz.submit');
+        Route::get('/lms/attempts/{attempt}/result', [\App\Http\Controllers\Student\LmsController::class, 'quizResult'])->name('lms.quiz-result');
+        Route::get('/lms/live/{liveClass}/join',   [\App\Http\Controllers\Student\LmsController::class, 'joinLiveClass'])->name('lms.live.join');
+        Route::post('/lms/lessons/{lesson}/bookmark', [\App\Http\Controllers\Student\LmsController::class, 'toggleBookmark'])->name('lms.bookmark');
+        Route::post('/lms/lessons/{lesson}/note',  [\App\Http\Controllers\Student\LmsController::class, 'saveNote'])->name('lms.note');
+        Route::post('/lms/courses/{course}/enroll',    [\App\Http\Controllers\Student\LmsController::class, 'selfEnroll'])->name('lms.self-enroll');
+        Route::post('/lms/live/{liveClass}/leave',     [\App\Http\Controllers\Student\LmsController::class, 'leaveLiveClass'])->name('lms.live.leave');
+        Route::get('/lms/courses/{course}/discussions',     [\App\Http\Controllers\Student\LmsController::class, 'discussions'])->name('lms.discussions');
+        Route::post('/lms/courses/{course}/discussions',    [\App\Http\Controllers\Student\LmsController::class, 'storeDiscussion'])->name('lms.discussions.store');
+        Route::get('/lms/discussions/{discussion}',         [\App\Http\Controllers\Student\LmsController::class, 'discussionDetail'])->name('lms.discussion');
+        Route::post('/lms/discussions/{discussion}/reply',  [\App\Http\Controllers\Student\LmsController::class, 'storeReply'])->name('lms.discussion.reply');
+        Route::post('/lms/replies/{reply}/like',            [\App\Http\Controllers\Student\LmsController::class, 'toggleReplyLike'])->name('lms.reply.like');
+        Route::get('/lms/bookmarks',               [\App\Http\Controllers\Student\LmsController::class, 'bookmarks'])->name('lms.bookmarks');
+        Route::get('/lms/courses/{course}/certificate', [\App\Http\Controllers\Student\LmsController::class, 'certificate'])->name('lms.certificate');
+        Route::get('/lms/notifications',           [\App\Http\Controllers\Student\LmsController::class, 'notifications'])->name('lms.notifications');
+
+        // Library
+        Route::get('/library',              [\App\Http\Controllers\Student\LibraryController::class, 'index'])->name('library');
+        Route::get('/library/history',      [\App\Http\Controllers\Student\LibraryController::class, 'history'])->name('library.history');
+        Route::get('/library/catalogue',    [\App\Http\Controllers\Student\LibraryController::class, 'catalogue'])->name('library.catalogue');
+
+        // Exeat
+        Route::get('/exeat',              [\App\Http\Controllers\Student\ExeatController::class, 'index'])->name('exeat');
+        Route::post('/exeat',             [\App\Http\Controllers\Student\ExeatController::class, 'store'])->name('exeat.store');
+        Route::get('/exeat/{exeat}',      [\App\Http\Controllers\Student\ExeatController::class, 'show'])->name('exeat.show');
     });
 });
 
@@ -203,6 +244,7 @@ Route::prefix('admin')
         Route::post('/bulk-class',         [AdmissionController::class, 'bulkAssignClass'])->name('bulk-class');
         Route::post('/bulk-house',         [AdmissionController::class, 'bulkAssignHouse'])->name('bulk-house');
         Route::post('/bulk-status',        [AdmissionController::class, 'bulkStatusChange'])->name('bulk-status');
+        Route::post('/bulk-residential',   [AdmissionController::class, 'bulkResidentialStatus'])->name('bulk-residential');
         Route::get('/import',                 [AdmissionController::class, 'importPage'])->name('import');
         Route::post('/import',                [AdmissionController::class, 'import'])->name('import.post')->middleware('throttle:15,1');
         Route::get('/template',               [AdmissionController::class, 'importTemplate'])->name('template');
@@ -382,11 +424,16 @@ Route::prefix('admin')
         Route::get('/{house}',                 [HouseController::class, 'show'])->name('show');
         Route::get('/{house}/edit',            [HouseController::class, 'edit'])->name('edit');
         Route::put('/{house}',                 [HouseController::class, 'update'])->name('update');
+        Route::delete('/{house}',              [HouseController::class, 'destroy'])->name('destroy');
         Route::post('/reassign',               [HouseController::class, 'reassign'])->name('reassign');
+        Route::post('/unassign',               [HouseController::class, 'unassign'])->name('unassign');
+        Route::post('/bulk-transfer',          [HouseController::class, 'bulkTransfer'])->name('bulk-transfer');
         Route::post('/sync-all-counts',        [HouseController::class, 'syncAllCounts'])->name('sync-all');
         Route::get('/{house}/download/{fmt}',  [HouseController::class, 'downloadList'])->name('download');
         Route::patch('/{house}/toggle-closed', [HouseController::class, 'toggleClosed'])->name('toggle-closed');
         Route::post('/{house}/sync-count',     [HouseController::class, 'syncCount'])->name('sync-count');
+        Route::post('/{house}/points',         [HouseController::class, 'storePoint'])->name('points.store');
+        Route::delete('/{house}/points/{point}', [HouseController::class, 'destroyPoint'])->name('points.destroy');
     });
 
     /*--- FINANCE ---*/
@@ -404,7 +451,10 @@ Route::prefix('admin')
         Route::put('/categories/{category}',   [FinanceController::class, 'updateCategory'])->name('categories.update');
         Route::patch('/categories/{category}/toggle', [FinanceController::class, 'toggleCategory'])->name('categories.toggle');
         Route::delete('/categories/{category}', [FinanceController::class, 'destroyCategory'])->name('categories.destroy');
-        Route::get('/reports',  [FinanceController::class, 'reports'])->name('reports');
+        Route::get('/reports',      [FinanceController::class, 'reports'])->name('reports');
+        Route::get('/activity-log',              [FinanceController::class, 'activityLog'])->name('activity-log');
+        Route::get('/activity-log/export/excel', [FinanceController::class, 'exportActivityExcel'])->name('activity-log.export.excel');
+        Route::get('/activity-log/export/pdf',   [FinanceController::class, 'exportActivityPdf'])->name('activity-log.export.pdf');
         Route::get('/export/excel',          [FinanceController::class, 'exportExcel'])->name('export.excel');
         Route::get('/export/pdf',            [FinanceController::class, 'exportPdf'])->name('export.pdf');
         Route::get('/export/expenses/excel', [FinanceController::class, 'exportExpensesExcel'])->name('export.expenses.excel');
@@ -451,23 +501,137 @@ Route::prefix('admin')
     /*--- LIBRARY ---*/
     Route::prefix('library')->name('library.')->group(function () {
         Route::get('/',             [LibraryController::class, 'index'])->name('index');
+        Route::get('/export/excel', [LibraryController::class, 'exportExcel'])->name('export.excel');
         Route::get('/books',        [LibraryController::class, 'books'])->name('books');
         Route::post('/books',       [LibraryController::class, 'storeBook'])->name('books.store');
-        Route::post('/borrow',      [LibraryController::class, 'borrow'])->name('borrow');
-        Route::patch('/{borrow}/return', [LibraryController::class, 'returnBook'])->name('return');
+        Route::get('/issue',        [LibraryController::class, 'issueForm'])->name('issue');
+        Route::post('/borrow',      [LibraryController::class, 'borrow'])->name('borrow')->middleware('throttle:60,1');
+        Route::get('/check-eligibility', [LibraryController::class, 'checkEligibility'])->name('check-eligibility');
+        Route::get('/return',       [LibraryController::class, 'returnForm'])->name('return-form');
+        Route::get('/return/lookup-barcode', [LibraryController::class, 'lookupByBarcode'])->name('return.lookup-barcode');
+        Route::get('/return/export', [LibraryController::class, 'exportReturnsLog'])->name('return.export');
+        Route::patch('/{borrowing}/return', [LibraryController::class, 'returnBook'])->name('return')->middleware('throttle:60,1');
+        Route::post('/return/bulk', [LibraryController::class, 'bulkReturnBooks'])->name('return.bulk')->middleware('throttle:30,1');
+        Route::post('/{borrowing}/return/undo', [LibraryController::class, 'undoReturn'])->name('return.undo')->middleware('throttle:60,1');
+        Route::post('/{borrowing}/renew', [LibraryController::class, 'renewBorrowing'])->name('renew')->middleware('throttle:60,1');
+        Route::post('/{borrowing}/pay-fine', [LibraryController::class, 'payFine'])->name('pay-fine')->middleware('throttle:60,1');
+        Route::post('/{borrowing}/waive-fine', [LibraryController::class, 'waiveFine'])->name('waive-fine')->middleware('throttle:60,1');
+        Route::put('/books/{book}', [LibraryController::class, 'updateBook'])->name('books.update');
+        Route::delete('/books/{book}', [LibraryController::class, 'destroyBook'])->name('books.destroy');
+        Route::post('/books/bulk-delete', [LibraryController::class, 'bulkDestroyBooks'])->name('books.bulk-delete');
+        Route::post('/books/bulk-category', [LibraryController::class, 'bulkUpdateBooksCategory'])->name('books.bulk-category');
+        Route::post('/books/import/preview', [LibraryController::class, 'previewImportBooks'])->name('books.import.preview');
+        Route::post('/books/import/confirm', [LibraryController::class, 'confirmImportBooks'])->name('books.import.confirm');
+        Route::get('/books/import-template', [LibraryController::class, 'downloadBooksTemplate'])->name('books.import-template');
+        Route::get('/books/{book}/history', [LibraryController::class, 'bookHistory'])->name('books.history');
+        Route::get('/books/{book}/edit-data', [LibraryController::class, 'bookEditData'])->name('books.edit-data');
+        Route::post('/categories', [LibraryController::class, 'storeCategory'])->name('categories.store');
+        Route::put('/categories/{category}', [LibraryController::class, 'updateCategory'])->name('categories.update');
+        Route::delete('/categories/{category}', [LibraryController::class, 'destroyCategory'])->name('categories.destroy');
         Route::get('/overdue',      [LibraryController::class, 'overdueList'])->name('overdue');
+        Route::post('/overdue/notify', [LibraryController::class, 'sendOverdueNotifications'])->name('overdue.notify');
+        Route::get('/overdue/export', [LibraryController::class, 'exportOverdueList'])->name('overdue.export');
+        Route::get('/student/{student}/history', [LibraryController::class, 'studentHistory'])->name('student-history');
+        Route::get('/fines',        [LibraryController::class, 'finesReport'])->name('fines');
+        Route::get('/fines/export', [LibraryController::class, 'exportFines'])->name('fines.export');
+        Route::get('/settings',     [LibraryController::class, 'settings'])->name('settings');
+        Route::post('/settings',    [LibraryController::class, 'updateSettings'])->name('settings.update');
+        Route::get('/search-students', [LibraryController::class, 'searchStudents'])->name('search-students');
+        Route::get('/reservations', [LibraryController::class, 'reservations'])->name('reservations');
+        Route::post('/reservations', [LibraryController::class, 'storeReservation'])->name('reservations.store');
+        Route::post('/reservations/{reservation}/cancel', [LibraryController::class, 'cancelReservation'])->name('reservations.cancel');
+        Route::post('/reservations/{reservation}/fulfill', [LibraryController::class, 'fulfillReservation'])->name('reservations.fulfill');
+        Route::get('/bulk-issue', [LibraryController::class, 'bulkIssueForm'])->name('bulk-issue');
+        Route::post('/bulk-issue/preview', [LibraryController::class, 'previewBulkIssue'])->name('bulk-issue.preview');
+        Route::post('/bulk-issue', [LibraryController::class, 'bulkIssue'])->name('bulk-issue.store');
+        Route::get('/analytics', [LibraryController::class, 'analytics'])->name('analytics');
+        Route::get('/accession-register', [LibraryController::class, 'accessionRegister'])->name('accession-register');
+        Route::get('/accession-register/export', [LibraryController::class, 'exportAccessionPdf'])->name('accession-register.export');
+        Route::get('/accession-register/export-excel', [LibraryController::class, 'exportAccessionExcel'])->name('accession-register.export-excel');
+        Route::get('/stock-audits', [LibraryController::class, 'stockAudits'])->name('stock-audits');
+        Route::post('/stock-audits/start', [LibraryController::class, 'startStockAudit'])->name('stock-audits.start');
+        Route::get('/stock-audits/{audit}', [LibraryController::class, 'showStockAudit'])->name('stock-audits.show');
+        Route::post('/stock-audits/{audit}/cancel', [LibraryController::class, 'cancelStockAudit'])->name('stock-audits.cancel');
+        Route::post('/stock-audits/{audit}/complete', [LibraryController::class, 'completeStockAudit'])->name('stock-audits.complete');
+        Route::post('/stock-audits/{audit}/mark-remaining-good', [LibraryController::class, 'markRemainingStockAuditItemsGood'])->name('stock-audits.mark-remaining-good');
+        Route::post('/stock-audits/{audit}/apply-adjustments', [LibraryController::class, 'applyStockAuditAdjustments'])->name('stock-audits.apply-adjustments');
+        Route::get('/stock-audits/{audit}/export', [LibraryController::class, 'exportStockAudit'])->name('stock-audits.export');
+        Route::put('/stock-audits/{audit}/notes', [LibraryController::class, 'updateStockAuditNotes'])->name('stock-audits.notes');
+        Route::put('/stock-audit-items/{item}', [LibraryController::class, 'updateStockAuditItem'])->name('stock-audit-items.update');
+        Route::get('/budget', [LibraryController::class, 'budget'])->name('budget');
+        Route::post('/budget', [LibraryController::class, 'storeBudget'])->name('budget.store');
+        Route::put('/budget/{budget}', [LibraryController::class, 'updateBudget'])->name('budget.update');
+        Route::delete('/budget/{budget}', [LibraryController::class, 'destroyBudget'])->name('budget.destroy');
+        Route::get('/student/{student}/certificate', [LibraryController::class, 'readingCertificate'])->name('reading-certificate');
     });
 
     /*--- INVENTORY ---*/
     Route::prefix('inventory')->name('inventory.')->group(function () {
         Route::get('/',                    [InventoryController::class, 'index'])->name('index');
+        Route::get('/export/excel',        [InventoryController::class, 'exportExcel'])->name('export.excel');
         Route::post('/categories',         [InventoryController::class, 'storeCategory'])->name('categories.store');
+        Route::put('/categories/{category}', [InventoryController::class, 'updateCategory'])->name('categories.update');
+        Route::delete('/categories/{category}', [InventoryController::class, 'destroyCategory'])->name('categories.destroy');
         Route::post('/items',              [InventoryController::class, 'storeItem'])->name('items.store');
+        Route::put('/items/{item}',        [InventoryController::class, 'updateItem'])->name('items.update');
+        Route::delete('/items/{item}',     [InventoryController::class, 'destroyItem'])->name('items.destroy');
+        Route::post('/batches/{batch}/adjust', [InventoryController::class, 'adjustBatch'])->name('batches.adjust');
+        Route::get('/items/lookup-sku',    [InventoryController::class, 'lookupBySku'])->name('items.lookup-sku');
+        Route::get('/recipients/search',   [InventoryController::class, 'searchRecipients'])->name('recipients.search');
         Route::post('/batch',              [InventoryController::class, 'receiveBatch'])->name('batch.store');
         Route::post('/issue',              [InventoryController::class, 'issueStock'])->name('issue');
+        Route::get('/bulk-issue',           [InventoryController::class, 'bulkIssueForm'])->name('bulk-issue');
+        Route::post('/bulk-issue/preview',  [InventoryController::class, 'previewClassIssuance'])->name('bulk-issue.preview');
+        Route::post('/bulk-issue',          [InventoryController::class, 'bulkIssueToClass'])->name('bulk-issue.store');
         Route::get('/issuances',           [InventoryController::class, 'issuances'])->name('issuances');
+        Route::get('/issuances/export',    [InventoryController::class, 'exportIssuances'])->name('issuances.export');
         Route::get('/low-stock',           [InventoryController::class, 'lowStock'])->name('low-stock');
+        Route::get('/low-stock/export',    [InventoryController::class, 'exportLowStock'])->name('low-stock.export');
         Route::get('/expiry',              [InventoryController::class, 'expiryReport'])->name('expiry');
+        Route::get('/expiry/export',       [InventoryController::class, 'exportExpiry'])->name('expiry.export');
+        Route::get('/purchases',           [InventoryController::class, 'purchases'])->name('purchases');
+        Route::get('/purchases/export',    [InventoryController::class, 'exportPurchases'])->name('purchases.export');
+
+        Route::get('/vendors',                [InventoryController::class, 'vendors'])->name('vendors');
+        Route::post('/vendors',               [InventoryController::class, 'storeVendor'])->name('vendors.store');
+        Route::put('/vendors/{vendor}',        [InventoryController::class, 'updateVendor'])->name('vendors.update');
+        Route::delete('/vendors/{vendor}',     [InventoryController::class, 'destroyVendor'])->name('vendors.destroy');
+        Route::post('/vendors/{vendor}/toggle', [InventoryController::class, 'toggleVendor'])->name('vendors.toggle');
+
+        Route::get('/reorder-requests',                       [InventoryController::class, 'reorderRequests'])->name('reorder-requests');
+        Route::get('/reorder-requests/export',                [InventoryController::class, 'exportReorderRequests'])->name('reorder-requests.export');
+        Route::post('/reorder-requests',                      [InventoryController::class, 'storeReorderRequest'])->name('reorder-requests.store');
+        Route::post('/reorder-requests/bulk-low-stock',       [InventoryController::class, 'bulkReorderLowStock'])->name('reorder-requests.bulk-low-stock');
+        Route::post('/reorder-requests/{reorderRequest}/approve', [InventoryController::class, 'approveReorderRequest'])->name('reorder-requests.approve');
+        Route::post('/reorder-requests/{reorderRequest}/reject',  [InventoryController::class, 'rejectReorderRequest'])->name('reorder-requests.reject');
+
+        Route::get('/approvals',                       [InventoryController::class, 'approvals'])->name('approvals');
+        Route::post('/issuances/bulk-approve',           [InventoryController::class, 'bulkApproveIssuances'])->name('issuances.bulk-approve');
+        Route::post('/issuances/{issuance}/approve',    [InventoryController::class, 'approveIssuanceAction'])->name('issuances.approve');
+        Route::post('/issuances/{issuance}/reject',     [InventoryController::class, 'rejectIssuanceAction'])->name('issuances.reject');
+
+        Route::get('/stock-audits', [InventoryController::class, 'stockAudits'])->name('stock-audits');
+        Route::post('/stock-audits/start', [InventoryController::class, 'startStockAudit'])->name('stock-audits.start');
+        Route::get('/stock-audits/{stockAudit}', [InventoryController::class, 'showStockAudit'])->name('stock-audits.show');
+        Route::post('/stock-audits/{stockAudit}/cancel', [InventoryController::class, 'cancelStockAudit'])->name('stock-audits.cancel');
+        Route::post('/stock-audits/{stockAudit}/complete', [InventoryController::class, 'completeStockAudit'])->name('stock-audits.complete');
+        Route::post('/stock-audits/{stockAudit}/mark-remaining-good', [InventoryController::class, 'markRemainingStockAuditItemsGood'])->name('stock-audits.mark-remaining-good');
+        Route::post('/stock-audits/{stockAudit}/apply-adjustments', [InventoryController::class, 'applyStockAuditAdjustments'])->name('stock-audits.apply-adjustments');
+        Route::get('/stock-audits/{stockAudit}/export', [InventoryController::class, 'exportStockAudit'])->name('stock-audits.export');
+        Route::put('/stock-audit-items/{item}', [InventoryController::class, 'updateStockAuditItem'])->name('stock-audit-items.update');
+
+        Route::get('/budget', [InventoryController::class, 'budget'])->name('budget');
+        Route::get('/budget/export', [InventoryController::class, 'exportBudget'])->name('budget.export');
+        Route::post('/budget', [InventoryController::class, 'storeBudget'])->name('budget.store');
+        Route::put('/budget/{budget}', [InventoryController::class, 'updateBudget'])->name('budget.update');
+        Route::delete('/budget/{budget}', [InventoryController::class, 'destroyBudget'])->name('budget.destroy');
+
+        Route::get('/analytics', [InventoryController::class, 'analytics'])->name('analytics');
+
+        Route::get('/settings', [InventoryController::class, 'settings'])->name('settings');
+        Route::post('/settings', [InventoryController::class, 'updateSettings'])->name('settings.update');
+        Route::get('/settings/preview-impact', [InventoryController::class, 'previewSettingImpact'])->name('settings.preview-impact');
+
         Route::get('/{item}/batches',      [InventoryController::class, 'batches'])->name('batches');
     });
 
@@ -476,19 +640,304 @@ Route::prefix('admin')
         Route::get('/',                                   [HealthController::class, 'index'])->name('index');
         Route::get('/sick-bay',                           [HealthController::class, 'sickBayLog'])->name('sick-bay');
         Route::get('/analytics',                          [HealthController::class, 'analytics'])->name('analytics');
+        Route::get('/records',                            [HealthController::class, 'recordsIndex'])->name('records');
+        Route::get('/records/export/excel',               [HealthController::class, 'recordsExportExcel'])->name('records.export.excel');
+        Route::get('/export/excel',                       [HealthController::class, 'exportExcel'])->name('export.excel');
+        Route::get('/export/pdf',                         [HealthController::class, 'exportPdf'])->name('export.pdf');
+
+        // Medication Stock
+        Route::get('/stock',                              [HealthController::class, 'stockIndex'])->name('stock');
+        Route::get('/stock/export/excel',                 [HealthController::class, 'stockExportExcel'])->name('stock.export.excel');
+        Route::post('/stock',                             [HealthController::class, 'stockStore'])->name('stock.store');
+        Route::patch('/stock/{medication}/adjust',        [HealthController::class, 'stockAdjust'])->name('stock.adjust');
+        Route::get('/stock/{medication}/history',         [HealthController::class, 'stockHistory'])->name('stock.history');
+        Route::post('/visits/{visit}/dispense',           [HealthController::class, 'dispenseMedication'])->name('visit.dispense');
+
+        // Incident Reports
+        Route::get('/incidents',                          [HealthController::class, 'incidentIndex'])->name('incidents');
+        Route::post('/incidents',                         [HealthController::class, 'incidentStore'])->name('incidents.store');
+        Route::get('/incidents/{incident}',               [HealthController::class, 'incidentShow'])->name('incidents.show');
+        Route::patch('/incidents/{incident}',             [HealthController::class, 'incidentUpdate'])->name('incidents.update');
+
+        // Health Screenings
+        Route::get('/screenings',                         [HealthController::class, 'screeningIndex'])->name('screenings');
+        Route::post('/screenings',                        [HealthController::class, 'screeningStore'])->name('screenings.store');
+        Route::get('/screenings/{screening}',             [HealthController::class, 'screeningShow'])->name('screening.show');
+        Route::post('/screenings/{screening}/results',    [HealthController::class, 'screeningSaveResults'])->name('screening.results');
         Route::patch('/visits/{visit}/discharge',         [HealthController::class, 'discharge'])->name('discharge');
+        Route::put('/visits/{visit}',                     [HealthController::class, 'updateVisit'])->name('visit.update');
         Route::delete('/visits/{visit}',                  [HealthController::class, 'destroyVisit'])->name('visit.destroy');
         Route::get('/visits/{visit}/sick-note',           [HealthController::class, 'sickNote'])->name('sick-note');
+        Route::get('/visits/{visit}/attachment/{index}',  [HealthController::class, 'viewAttachment'])->name('visit.attachment');
         Route::delete('/vaccinations/{vaccination}',      [HealthController::class, 'destroyVaccination'])->name('vaccination.destroy');
+        Route::get('/{student}/health-card',              [HealthController::class, 'healthCard'])->name('health-card');
         Route::get('/{student}',                          [HealthController::class, 'show'])->name('show');
         Route::post('/{student}/record',                  [HealthController::class, 'storeRecord'])->name('record.store');
         Route::post('/{student}/visit',                   [HealthController::class, 'storeVisit'])->name('visit.store');
         Route::post('/{student}/vaccination',             [HealthController::class, 'storeVaccination'])->name('vaccination.store');
     });
 
+    /*--- TIMETABLE ---*/
+    Route::prefix('timetable')->name('timetable.')->group(function () {
+        Route::get('/',                        [\App\Http\Controllers\Admin\TimetableController::class, 'index'])->name('index');
+        Route::get('/periods',                 [\App\Http\Controllers\Admin\TimetableController::class, 'periods'])->name('periods');
+        Route::post('/periods',                [\App\Http\Controllers\Admin\TimetableController::class, 'storePeriod'])->name('periods.store');
+        Route::put('/periods/{period}',        [\App\Http\Controllers\Admin\TimetableController::class, 'updatePeriod'])->name('periods.update');
+        Route::delete('/periods/{period}',     [\App\Http\Controllers\Admin\TimetableController::class, 'destroyPeriod'])->name('periods.destroy');
+        Route::post('/periods/bulk',           [\App\Http\Controllers\Admin\TimetableController::class, 'bulkStorePeriods'])->name('periods.bulk-store');
+        Route::post('/slots',                  [\App\Http\Controllers\Admin\TimetableController::class, 'storeSlot'])->name('slots.store');
+        Route::post('/slots/move',             [\App\Http\Controllers\Admin\TimetableController::class, 'moveSlot'])->name('slots.move');
+        Route::delete('/slots/{slot}',         [\App\Http\Controllers\Admin\TimetableController::class, 'deleteSlot'])->name('slots.destroy');
+        Route::post('/slots/swap',             [\App\Http\Controllers\Admin\TimetableController::class, 'swapSlots'])->name('slots.swap');
+
+        // Rooms
+        Route::get('/rooms',                   [\App\Http\Controllers\Admin\TimetableController::class, 'rooms'])->name('rooms');
+        Route::post('/rooms',                  [\App\Http\Controllers\Admin\TimetableController::class, 'storeRoom'])->name('rooms.store');
+        Route::delete('/rooms/{room}',         [\App\Http\Controllers\Admin\TimetableController::class, 'destroyRoom'])->name('rooms.destroy');
+
+        // Subject requirements
+        Route::get('/requirements',            [\App\Http\Controllers\Admin\TimetableController::class, 'requirements'])->name('requirements');
+        Route::post('/requirements',           [\App\Http\Controllers\Admin\TimetableController::class, 'storeRequirement'])->name('requirements.store');
+        Route::put('/requirements/{requirement}', [\App\Http\Controllers\Admin\TimetableController::class, 'updateRequirement'])->name('requirements.update');
+        Route::delete('/requirements/{requirement}', [\App\Http\Controllers\Admin\TimetableController::class, 'destroyRequirement'])->name('requirements.destroy');
+
+        // Auto-generate & copy
+        Route::post('/auto-generate',          [\App\Http\Controllers\Admin\TimetableController::class, 'autoGenerate'])->name('auto-generate');
+        Route::post('/copy',                   [\App\Http\Controllers\Admin\TimetableController::class, 'copy'])->name('copy');
+
+        // Teacher view
+        Route::get('/teacher',                 [\App\Http\Controllers\Admin\TimetableController::class, 'teacherView'])->name('teacher');
+
+        // Substitutions
+        Route::get('/substitutions',           [\App\Http\Controllers\Admin\TimetableController::class, 'substitutions'])->name('substitutions');
+        Route::post('/substitutions',          [\App\Http\Controllers\Admin\TimetableController::class, 'storeSubstitution'])->name('substitutions.store');
+
+        // Analytics
+        Route::get('/analytics',               [\App\Http\Controllers\Admin\TimetableController::class, 'analytics'])->name('analytics');
+
+        // Versions
+        Route::post('/versions',               [\App\Http\Controllers\Admin\TimetableController::class, 'saveVersion'])->name('versions.store');
+        Route::post('/versions/{version}/restore', [\App\Http\Controllers\Admin\TimetableController::class, 'restoreVersion'])->name('versions.restore');
+
+        // Exam Timetable
+        Route::get('/exams',                   [\App\Http\Controllers\Admin\TimetableController::class, 'examTimetable'])->name('exams');
+        Route::post('/exams/schedule',         [\App\Http\Controllers\Admin\TimetableController::class, 'storeExamSchedule'])->name('exams.schedule.store');
+        Route::post('/exams/slot',             [\App\Http\Controllers\Admin\TimetableController::class, 'storeExamSlot'])->name('exams.slot.store');
+        Route::delete('/exams/slot/{examSlot}',[\App\Http\Controllers\Admin\TimetableController::class, 'destroyExamSlot'])->name('exams.slot.destroy');
+        Route::get('/exams/{schedule}/pdf',    [\App\Http\Controllers\Admin\TimetableController::class, 'exportExamPdf'])->name('exams.pdf');
+
+        // Clash & Validation
+        Route::get('/clash-report',            [\App\Http\Controllers\Admin\TimetableController::class, 'clashReport'])->name('clash-report');
+        Route::get('/compare',                 [\App\Http\Controllers\Admin\TimetableController::class, 'compareVersions'])->name('compare');
+
+        // Bulk Print
+        Route::get('/bulk-print',              [\App\Http\Controllers\Admin\TimetableController::class, 'bulkPrint'])->name('bulk-print');
+        Route::post('/bulk-print',             [\App\Http\Controllers\Admin\TimetableController::class, 'bulkPrintGenerate'])->name('bulk-print.generate');
+
+        // Cover Sheet
+        Route::get('/cover-sheet/{substitution}', [\App\Http\Controllers\Admin\TimetableController::class, 'coverSheet'])->name('cover-sheet');
+
+        // Generate
+        Route::get('/generate',                [\App\Http\Controllers\Admin\TimetableController::class, 'generatePage'])->name('generate');
+        Route::post('/generate',               [\App\Http\Controllers\Admin\TimetableController::class, 'generateRun'])->name('generate.run');
+        Route::get('/generate/status',         [\App\Http\Controllers\Admin\TimetableController::class, 'generateStatus'])->name('generate.status');
+
+        // Teacher Assignments
+        Route::get('/teacher-assignments',     [\App\Http\Controllers\Admin\TimetableController::class, 'teacherAssignments'])->name('teacher-assignments');
+        Route::post('/teacher-assignments',    [\App\Http\Controllers\Admin\TimetableController::class, 'storeTeacherAssignment'])->name('teacher-assignments.store');
+        Route::put('/teacher-assignments/{assignment}', [\App\Http\Controllers\Admin\TimetableController::class, 'updateTeacherAssignment'])->name('teacher-assignments.update');
+        Route::delete('/teacher-assignments/{assignment}', [\App\Http\Controllers\Admin\TimetableController::class, 'destroyTeacherAssignment'])->name('teacher-assignments.destroy');
+        Route::post('/teacher-capacity',       [\App\Http\Controllers\Admin\TimetableController::class, 'updateTeacherCapacity'])->name('teacher-capacity');
+        Route::post('/teacher-availability',   [\App\Http\Controllers\Admin\TimetableController::class, 'updateTeacherAvailability'])->name('teacher-availability');
+        Route::get('/class-subjects-for-teacher', [\App\Http\Controllers\Admin\TimetableController::class, 'classSubjectsForTeacher'])->name('class-subjects-for-teacher');
+
+        // AJAX
+        Route::get('/available-teachers',      [\App\Http\Controllers\Admin\TimetableController::class, 'availableTeachers'])->name('available-teachers');
+        Route::get('/check-conflict',          [\App\Http\Controllers\Admin\TimetableController::class, 'checkConflict'])->name('check-conflict');
+        Route::get('/slots-for-sub',           [\App\Http\Controllers\Admin\TimetableController::class, 'slotsForSubstitution'])->name('slots-for-sub');
+        Route::get('/subject-teacher',         [\App\Http\Controllers\Admin\TimetableController::class, 'subjectTeacher'])->name('subject-teacher');
+
+        // Exports
+        Route::get('/export/pdf',              [\App\Http\Controllers\Admin\TimetableController::class, 'exportPdf'])->name('export.pdf');
+        Route::get('/export/teacher-pdf',      [\App\Http\Controllers\Admin\TimetableController::class, 'exportTeacherPdf'])->name('export.teacher-pdf');
+        Route::get('/export/master-pdf',       [\App\Http\Controllers\Admin\TimetableController::class, 'exportMasterPdf'])->name('export.master-pdf');
+        Route::get('/export/ical',             [\App\Http\Controllers\Admin\TimetableController::class, 'exportIcal'])->name('export.ical');
+    });
+
+    /*--- LMS ---*/
+    Route::prefix('lms')->name('lms.')->group(function () {
+        Route::get('/',                        [\App\Http\Controllers\Admin\LmsController::class, 'index'])->name('index');
+        Route::get('/create',                  [\App\Http\Controllers\Admin\LmsController::class, 'createCourse'])->name('create');
+        Route::post('/courses',                [\App\Http\Controllers\Admin\LmsController::class, 'storeCourse'])->name('courses.store');
+        Route::get('/courses/{course}',        [\App\Http\Controllers\Admin\LmsController::class, 'showCourse'])->name('course');
+        Route::put('/courses/{course}',        [\App\Http\Controllers\Admin\LmsController::class, 'updateCourse'])->name('courses.update');
+        Route::delete('/courses/{course}',     [\App\Http\Controllers\Admin\LmsController::class, 'destroyCourse'])->name('courses.destroy');
+        Route::post('/courses/{course}/clone', [\App\Http\Controllers\Admin\LmsController::class, 'cloneCourse'])->name('courses.clone');
+
+        // Modules
+        Route::post('/courses/{course}/modules',        [\App\Http\Controllers\Admin\LmsController::class, 'storeModule'])->name('modules.store');
+        Route::put('/modules/{module}',                  [\App\Http\Controllers\Admin\LmsController::class, 'updateModule'])->name('modules.update');
+        Route::delete('/modules/{module}',               [\App\Http\Controllers\Admin\LmsController::class, 'destroyModule'])->name('modules.destroy');
+        Route::post('/courses/{course}/modules/reorder', [\App\Http\Controllers\Admin\LmsController::class, 'reorderModules'])->name('modules.reorder');
+        Route::post('/modules/{module}/lessons/reorder', [\App\Http\Controllers\Admin\LmsController::class, 'reorderLessons'])->name('lessons.reorder');
+
+        // Lessons
+        Route::get('/modules/{module}/lessons/create',   [\App\Http\Controllers\Admin\LmsController::class, 'createLesson'])->name('lessons.create');
+        Route::post('/modules/{module}/lessons',         [\App\Http\Controllers\Admin\LmsController::class, 'storeLesson'])->name('lessons.store');
+        Route::get('/lessons/{lesson}',                  [\App\Http\Controllers\Admin\LmsController::class, 'showLesson'])->name('lessons.show');
+        Route::put('/lessons/{lesson}',                  [\App\Http\Controllers\Admin\LmsController::class, 'updateLesson'])->name('lessons.update');
+        Route::delete('/lessons/{lesson}',               [\App\Http\Controllers\Admin\LmsController::class, 'destroyLesson'])->name('lessons.destroy');
+
+        // Enrollments
+        Route::get('/courses/{course}/enrollments',      [\App\Http\Controllers\Admin\LmsController::class, 'enrollments'])->name('enrollments');
+        Route::post('/courses/{course}/enroll',           [\App\Http\Controllers\Admin\LmsController::class, 'enrollStudents'])->name('enroll');
+        Route::post('/courses/{course}/enroll-all',      [\App\Http\Controllers\Admin\LmsController::class, 'enrollAll'])->name('enroll-all');
+
+        // Assignments
+        Route::get('/courses/{course}/assignments/create', [\App\Http\Controllers\Admin\LmsController::class, 'createAssignment'])->name('assignments.create');
+        Route::post('/courses/{course}/assignments',     [\App\Http\Controllers\Admin\LmsController::class, 'storeAssignment'])->name('assignments.store');
+        Route::get('/assignments/{assignment}',          [\App\Http\Controllers\Admin\LmsController::class, 'showAssignment'])->name('assignments.show');
+        Route::post('/submissions/{submission}/grade',   [\App\Http\Controllers\Admin\LmsController::class, 'gradeSubmission'])->name('submissions.grade');
+        Route::post('/submissions/{submission}/return',  [\App\Http\Controllers\Admin\LmsController::class, 'returnSubmission'])->name('submissions.return');
+
+        // Quizzes
+        Route::get('/courses/{course}/quizzes/create',   [\App\Http\Controllers\Admin\LmsController::class, 'createQuiz'])->name('quizzes.create');
+        Route::post('/courses/{course}/quizzes',         [\App\Http\Controllers\Admin\LmsController::class, 'storeQuiz'])->name('quizzes.store');
+        Route::get('/quizzes/{quiz}',                    [\App\Http\Controllers\Admin\LmsController::class, 'showQuiz'])->name('quiz');
+        Route::post('/quizzes/{quiz}/questions',         [\App\Http\Controllers\Admin\LmsController::class, 'storeQuestion'])->name('questions.store');
+        Route::delete('/questions/{question}',           [\App\Http\Controllers\Admin\LmsController::class, 'destroyQuestion'])->name('questions.destroy');
+        Route::post('/quizzes/{quiz}/import-questions',  [\App\Http\Controllers\Admin\LmsController::class, 'importQuestions'])->name('questions.import');
+        Route::get('/questions/template',                [\App\Http\Controllers\Admin\LmsController::class, 'downloadQuestionTemplate'])->name('questions.template');
+        Route::post('/answers/{answer}/grade',           [\App\Http\Controllers\Admin\LmsController::class, 'gradeQuizAnswer'])->name('answers.grade');
+        Route::post('/quizzes/{quiz}/publish',           [\App\Http\Controllers\Admin\LmsController::class, 'publishQuiz'])->name('quizzes.publish');
+        Route::get('/quizzes/{quiz}/results',            [\App\Http\Controllers\Admin\LmsController::class, 'quizResults'])->name('quizzes.results');
+        Route::post('/quizzes/{quiz}/sync-grades',       [\App\Http\Controllers\Admin\LmsController::class, 'syncQuizToGradebook'])->name('quizzes.sync-grades');
+
+        // Discussions
+        Route::get('/courses/{course}/discussions',      [\App\Http\Controllers\Admin\LmsController::class, 'discussions'])->name('discussions');
+        Route::post('/courses/{course}/discussions',     [\App\Http\Controllers\Admin\LmsController::class, 'storeDiscussion'])->name('discussions.store');
+        Route::get('/discussions/{discussion}',          [\App\Http\Controllers\Admin\LmsController::class, 'showDiscussion'])->name('discussions.show');
+        Route::post('/discussions/{discussion}/replies', [\App\Http\Controllers\Admin\LmsController::class, 'storeReply'])->name('discussions.replies.store');
+        Route::post('/replies/{reply}/best',             [\App\Http\Controllers\Admin\LmsController::class, 'markBestAnswer'])->name('replies.best');
+        Route::post('/discussions/{discussion}/pin',     [\App\Http\Controllers\Admin\LmsController::class, 'pinDiscussion'])->name('discussions.pin');
+        Route::post('/discussions/{discussion}/lock',    [\App\Http\Controllers\Admin\LmsController::class, 'lockDiscussion'])->name('discussions.lock');
+
+        // Announcements
+        Route::post('/courses/{course}/announcements',   [\App\Http\Controllers\Admin\LmsController::class, 'storeAnnouncement'])->name('announcements.store');
+
+        // Progress
+        Route::get('/courses/{course}/progress',         [\App\Http\Controllers\Admin\LmsController::class, 'courseProgress'])->name('progress');
+
+        // Calendar
+        Route::get('/calendar',                          [\App\Http\Controllers\Admin\LmsController::class, 'calendar'])->name('calendar');
+
+        // Resources
+        Route::get('/resources',                         [\App\Http\Controllers\Admin\LmsController::class, 'resources'])->name('resources');
+        Route::post('/resources',                        [\App\Http\Controllers\Admin\LmsController::class, 'storeResource'])->name('resources.store');
+        Route::get('/resources/{resource}/download',     [\App\Http\Controllers\Admin\LmsController::class, 'downloadResource'])->name('resources.download');
+        Route::delete('/resources/{resource}',           [\App\Http\Controllers\Admin\LmsController::class, 'destroyResource'])->name('resources.destroy');
+
+        // Analytics
+        Route::get('/analytics',                         [\App\Http\Controllers\Admin\LmsController::class, 'analytics'])->name('analytics');
+
+        // Templates
+        Route::get('/templates',                         [\App\Http\Controllers\Admin\LmsController::class, 'templates'])->name('templates');
+        Route::post('/templates',                        [\App\Http\Controllers\Admin\LmsController::class, 'storeTemplate'])->name('templates.store');
+        Route::delete('/templates/{template}',           [\App\Http\Controllers\Admin\LmsController::class, 'destroyTemplate'])->name('templates.destroy');
+
+        // Copy to next term
+        Route::post('/courses/{course}/copy-term',       [\App\Http\Controllers\Admin\LmsController::class, 'copyToNextTerm'])->name('courses.copy-term');
+
+        // Live Classes
+        Route::get('/courses/{course}/live',             [\App\Http\Controllers\Admin\LmsController::class, 'liveClasses'])->name('live-classes');
+        Route::post('/courses/{course}/live',            [\App\Http\Controllers\Admin\LmsController::class, 'storeLiveClass'])->name('live-classes.store');
+        Route::put('/live/{liveClass}',                  [\App\Http\Controllers\Admin\LmsController::class, 'updateLiveClass'])->name('live-classes.update');
+        Route::delete('/live/{liveClass}',               [\App\Http\Controllers\Admin\LmsController::class, 'destroyLiveClass'])->name('live-classes.destroy');
+
+        // Completion Certificate
+        Route::get('/enrollments/{enrollment}/certificate', [\App\Http\Controllers\Admin\LmsController::class, 'completionCertificate'])->name('certificate');
+
+        // Settings
+        Route::get('/settings',                          [\App\Http\Controllers\Admin\LmsController::class, 'settings'])->name('settings');
+        Route::post('/settings',                         [\App\Http\Controllers\Admin\LmsController::class, 'updateSettings'])->name('settings.update');
+    });
+
+    /*--- PTA ---*/
+    Route::prefix('pta')->name('pta.')->group(function () {
+        Route::get('/',                        [\App\Http\Controllers\Admin\PtaController::class, 'index'])->name('index');
+
+        Route::get('/members',                 [\App\Http\Controllers\Admin\PtaController::class, 'members'])->name('members');
+        Route::post('/members',                [\App\Http\Controllers\Admin\PtaController::class, 'storeMember'])->name('members.store');
+        Route::put('/members/{member}',        [\App\Http\Controllers\Admin\PtaController::class, 'updateMember'])->name('members.update');
+        Route::delete('/members/{member}',     [\App\Http\Controllers\Admin\PtaController::class, 'destroyMember'])->name('members.destroy');
+        Route::get('/members/export',          [\App\Http\Controllers\Admin\PtaController::class, 'exportMembers'])->name('members.export');
+
+        Route::get('/meetings',                [\App\Http\Controllers\Admin\PtaController::class, 'meetings'])->name('meetings');
+        Route::post('/meetings',               [\App\Http\Controllers\Admin\PtaController::class, 'storeMeeting'])->name('meetings.store');
+        Route::get('/meetings/{meeting}',      [\App\Http\Controllers\Admin\PtaController::class, 'showMeeting'])->name('meetings.show');
+        Route::put('/meetings/{meeting}',      [\App\Http\Controllers\Admin\PtaController::class, 'updateMeeting'])->name('meetings.update');
+        Route::post('/meetings/{meeting}/attendance', [\App\Http\Controllers\Admin\PtaController::class, 'markAttendance'])->name('meetings.attendance');
+        Route::post('/meetings/{meeting}/resolutions', [\App\Http\Controllers\Admin\PtaController::class, 'storeResolution'])->name('meetings.resolutions.store');
+
+        Route::get('/finance',                 [\App\Http\Controllers\Admin\PtaController::class, 'finance'])->name('finance');
+        Route::post('/dues',                   [\App\Http\Controllers\Admin\PtaController::class, 'storeDue'])->name('dues.store');
+        Route::post('/dues/{due}/pay',         [\App\Http\Controllers\Admin\PtaController::class, 'recordPayment'])->name('dues.pay');
+        Route::post('/expenses',               [\App\Http\Controllers\Admin\PtaController::class, 'storeExpense'])->name('expenses.store');
+
+        Route::get('/projects',                [\App\Http\Controllers\Admin\PtaController::class, 'projects'])->name('projects');
+        Route::post('/projects',               [\App\Http\Controllers\Admin\PtaController::class, 'storeProject'])->name('projects.store');
+        Route::get('/projects/{project}',      [\App\Http\Controllers\Admin\PtaController::class, 'showProject'])->name('projects.show');
+        Route::put('/projects/{project}',      [\App\Http\Controllers\Admin\PtaController::class, 'updateProject'])->name('projects.update');
+        Route::post('/projects/{project}/updates', [\App\Http\Controllers\Admin\PtaController::class, 'storeProjectUpdate'])->name('projects.updates.store');
+        Route::post('/projects/{project}/committee', [\App\Http\Controllers\Admin\PtaController::class, 'addCommitteeMember'])->name('projects.committee.store');
+        Route::delete('/committee/{committee}', [\App\Http\Controllers\Admin\PtaController::class, 'removeCommitteeMember'])->name('committee.destroy');
+
+        // Phase 1: Bulk Dues
+        Route::get('/bulk-dues',               [\App\Http\Controllers\Admin\PtaController::class, 'bulkDues'])->name('bulk-dues');
+        Route::post('/bulk-dues',              [\App\Http\Controllers\Admin\PtaController::class, 'generateBulkDues'])->name('bulk-dues.generate');
+
+        // Phase 1: SMS
+        Route::post('/meetings/{meeting}/reminder', [\App\Http\Controllers\Admin\PtaController::class, 'sendMeetingReminder'])->name('meetings.reminder');
+        Route::post('/dues-reminder',          [\App\Http\Controllers\Admin\PtaController::class, 'sendDuesReminder'])->name('dues.reminder');
+        Route::post('/meetings/{meeting}/notify-resolutions', [\App\Http\Controllers\Admin\PtaController::class, 'sendResolutionNotification'])->name('meetings.notify-resolutions');
+
+        // Phase 1: RSVP
+        Route::post('/meetings/{meeting}/rsvp', [\App\Http\Controllers\Admin\PtaController::class, 'updateRsvp'])->name('meetings.rsvp');
+
+        // Phase 1: Donations
+        Route::get('/donations',               [\App\Http\Controllers\Admin\PtaController::class, 'donations'])->name('donations');
+        Route::post('/donations',              [\App\Http\Controllers\Admin\PtaController::class, 'storeDonation'])->name('donations.store');
+
+        // Phase 1: Budget & Expense Approval
+        Route::post('/budgets',                [\App\Http\Controllers\Admin\PtaController::class, 'storeBudget'])->name('budgets.store');
+        Route::put('/budgets/{budget}/approve', [\App\Http\Controllers\Admin\PtaController::class, 'approveBudget'])->name('budgets.approve');
+        Route::put('/expenses/{expense}/approve', [\App\Http\Controllers\Admin\PtaController::class, 'approveExpense'])->name('expenses.approve');
+
+        // Phase 2: PDFs & Reports
+        Route::get('/meetings/{meeting}/minutes-pdf', [\App\Http\Controllers\Admin\PtaController::class, 'minutesPdf'])->name('meetings.minutes-pdf');
+        Route::get('/annual-report',           [\App\Http\Controllers\Admin\PtaController::class, 'annualReport'])->name('annual-report');
+
+        // Phase 2: Calendar
+        Route::post('/meetings/{meeting}/sync-calendar', [\App\Http\Controllers\Admin\PtaController::class, 'syncToCalendar'])->name('meetings.sync-calendar');
+        Route::get('/meetings/{meeting}/ical', [\App\Http\Controllers\Admin\PtaController::class, 'meetingIcal'])->name('meetings.ical');
+
+        // Phase 3: Auto-Enrollment
+        Route::post('/auto-enroll',            [\App\Http\Controllers\Admin\PtaController::class, 'autoEnroll'])->name('auto-enroll');
+        Route::post('/deactivate-graduated',   [\App\Http\Controllers\Admin\PtaController::class, 'deactivateGraduated'])->name('deactivate-graduated');
+
+        // Phase 3: Live Voting
+        Route::post('/resolutions/{resolution}/create-vote', [\App\Http\Controllers\Admin\PtaController::class, 'createResolutionVote'])->name('resolutions.create-vote');
+        Route::post('/resolutions/{resolution}/sync-vote',   [\App\Http\Controllers\Admin\PtaController::class, 'syncVoteResults'])->name('resolutions.sync-vote');
+
+        // Phase 3: Executive Election
+        Route::post('/create-election',        [\App\Http\Controllers\Admin\PtaController::class, 'createElection'])->name('create-election');
+        Route::post('/apply-election-results', [\App\Http\Controllers\Admin\PtaController::class, 'applyElectionResults'])->name('apply-election-results');
+    });
+
     /*--- TRANSPORT ---*/
     Route::prefix('transport')->name('transport.')->group(function () {
         Route::get('/',                     [TransportController::class, 'index'])->name('index');
+        Route::get('/export/excel',         [TransportController::class, 'exportExcel'])->name('export.excel');
         Route::resource('routes', \App\Http\Controllers\Admin\TransportRouteController::class)->except(['show']);
         Route::post('/allocate',            [TransportController::class, 'allocate'])->name('allocate');
         Route::get('/unallocated',          [TransportController::class, 'unallocated'])->name('unallocated');
@@ -539,6 +988,7 @@ Route::prefix('admin')
     /*--- DISCIPLINE ---*/
     Route::prefix('discipline')->name('discipline.')->group(function () {
         Route::get('/',                                    [DisciplineController::class, 'index'])->name('index');
+        Route::get('/export/excel',                        [DisciplineController::class, 'exportExcel'])->name('export.excel');
         Route::get('/analytics',                           [DisciplineController::class, 'analytics'])->name('analytics');
         Route::post('/records',                            [DisciplineController::class, 'storeRecord'])->name('records.store');
         Route::put('/records/{record}',                    [DisciplineController::class, 'updateRecord'])->name('records.update');
@@ -604,6 +1054,16 @@ Route::prefix('admin')
         Route::resource('announcements',          \App\Http\Controllers\Admin\AnnouncementController::class);
         Route::post('announcements/{announcement}/duplicate', [\App\Http\Controllers\Admin\AnnouncementController::class, 'duplicate'])->name('announcements.duplicate');
         Route::get('/sms-log',                    [CommunicationController::class, 'smsLog'])->name('sms-log');
+        Route::get('/sms-log/export',             [CommunicationController::class, 'exportSmsLog'])->name('sms-log.export');
+        Route::get('/sms-templates',              [CommunicationController::class, 'templates'])->name('sms-templates');
+        Route::post('/sms-templates',             [CommunicationController::class, 'storeTemplate'])->name('sms-templates.store');
+        Route::put('/sms-templates/{template}',   [CommunicationController::class, 'updateTemplate'])->name('sms-templates.update');
+        Route::delete('/sms-templates/{template}', [CommunicationController::class, 'destroyTemplate'])->name('sms-templates.destroy');
+        Route::get('/email-templates',              [CommunicationController::class, 'emailTemplates'])->name('email-templates');
+        Route::post('/email-templates',             [CommunicationController::class, 'storeEmailTemplate'])->name('email-templates.store');
+        Route::put('/email-templates/{template}',   [CommunicationController::class, 'updateEmailTemplate'])->name('email-templates.update');
+        Route::delete('/email-templates/{template}', [CommunicationController::class, 'destroyEmailTemplate'])->name('email-templates.destroy');
+        Route::post('/email/bulk',                  [CommunicationController::class, 'sendBulkEmail'])->name('email.bulk');
     });
 
     /*--- AWARDS ---*/
@@ -618,6 +1078,7 @@ Route::prefix('admin')
     /*--- ALUMNI ---*/
     Route::prefix('alumni')->name('alumni.')->group(function () {
         Route::get('/',            [AlumniController::class, 'index'])->name('index');
+        Route::get('/export/excel', [AlumniController::class, 'exportExcel'])->name('export.excel');
         Route::get('/create',      [AlumniController::class, 'create'])->name('create');
         Route::post('/',           [AlumniController::class, 'store'])->name('store');
         Route::get('/{alumni}',    [AlumniController::class, 'show'])->name('show');
@@ -628,14 +1089,49 @@ Route::prefix('admin')
 
     /*--- LETTERS ---*/
     Route::prefix('letters')->name('letters.')->group(function () {
-        Route::get('/',                         [LetterController::class, 'index'])->name('index');
-        Route::get('/create',                   [LetterController::class, 'create'])->name('create');
-        Route::post('/',                        [LetterController::class, 'store'])->name('store');
-        Route::get('/{letter}',                 [LetterController::class, 'show'])->name('show');
-        Route::get('/{letter}/edit',            [LetterController::class, 'edit'])->name('edit');
-        Route::put('/{letter}',                 [LetterController::class, 'update'])->name('update');
-        Route::patch('/{letter}/status',        [LetterController::class, 'updateStatus'])->name('status');
-        Route::get('/attachment/{attachment}',  [LetterController::class, 'serveAttachment'])->name('attachment.serve');
+        // Index + AJAX utilities
+        Route::get('/',                             [LetterController::class, 'index'])->name('index');
+        Route::get('/kanban',                       [LetterController::class, 'kanban'])->name('kanban');
+        Route::post('/bulk',                        [LetterController::class, 'bulk'])->name('bulk');
+        Route::post('/classify',                    [LetterController::class, 'classify'])->name('classify');
+        Route::get('/match-sender',                 [LetterController::class, 'matchSender'])->name('match-sender');
+        Route::get('/check-duplicate',              [LetterController::class, 'checkDuplicate'])->name('check-duplicate');
+
+        // Templates
+        Route::prefix('templates')->name('templates.')->group(function () {
+            Route::get('/',                                   [LetterTemplateController::class, 'index'])->name('index');
+            Route::post('/',                                  [LetterTemplateController::class, 'store'])->name('store');
+            Route::put('/{template}',                         [LetterTemplateController::class, 'update'])->name('update');
+            Route::delete('/{template}',                      [LetterTemplateController::class, 'destroy'])->name('destroy');
+            Route::get('/{template}/render',                  [LetterTemplateController::class, 'render'])->name('render');
+            Route::get('/suggestions',                        [LetterTemplateController::class, 'suggestions'])->name('suggestions');
+        });
+
+        // Analytics
+        Route::get('/analytics',                    [LetterAnalyticsController::class, 'index'])->name('analytics');
+
+        // CRUD
+        Route::get('/create',                       [LetterController::class, 'create'])->name('create');
+        Route::post('/',                            [LetterController::class, 'store'])->name('store');
+        Route::get('/{letter}',                     [LetterController::class, 'show'])->name('show');
+        Route::get('/{letter}/edit',                [LetterController::class, 'edit'])->name('edit');
+        Route::put('/{letter}',                     [LetterController::class, 'update'])->name('update');
+        Route::patch('/{letter}/status',            [LetterController::class, 'updateStatus'])->name('status');
+
+        // Watchers
+        Route::post('/{letter}/watchers',           [LetterController::class, 'addWatcher'])->name('watcher.add');
+        Route::delete('/{letter}/watchers/{watcher}', [LetterController::class, 'removeWatcher'])->name('watcher.remove');
+
+        // Reply PDF
+        Route::post('/{letter}/reply-pdf',          [LetterController::class, 'generateReplyPdf'])->name('reply-pdf');
+        Route::get('/{letter}/reply-pdf/download',  [LetterController::class, 'downloadReplyPdf'])->name('reply-pdf.download');
+
+        // Attachments
+        Route::get('/attachment/{attachment}',      [LetterController::class, 'serveAttachment'])->name('attachment.serve');
+
+        // Comments
+        Route::post('/{letter}/comments',           [LetterCommentController::class, 'store'])->name('comments.store');
+        Route::delete('/{letter}/comments/{comment}', [LetterCommentController::class, 'destroy'])->name('comments.destroy');
     });
 
     /*--- FORCED PASSWORD CHANGE ---*/
@@ -657,6 +1153,7 @@ Route::prefix('admin')
         Route::post('/{user}/impersonate',      [UserManagementController::class, 'impersonate'])->name('impersonate');
         Route::post('/stop-impersonate',        [UserManagementController::class, 'stopImpersonate'])->name('stop-impersonate');
         Route::delete('/{user}',                [UserManagementController::class, 'destroy'])->name('destroy');
+        Route::get('/export/csv',               [UserManagementController::class, 'exportCsv'])->name('export.csv');
     });
 
     /*--- ROLE MANAGEMENT ---*/
@@ -687,8 +1184,9 @@ Route::prefix('admin')
         Route::get('/prospectus/{prospectus}/serve',     [SettingsController::class, 'serveProspectus'])->name('prospectus.serve');
 
         // Integrations
-        Route::get('/integrations', [SettingsController::class, 'integrationsSettings'])->name('integrations');
-        Route::post('/sms',         [SettingsController::class, 'updateSms'])->name('sms');
+        Route::get('/integrations',     [SettingsController::class, 'integrationsSettings'])->name('integrations');
+        Route::post('/sms',             [SettingsController::class, 'updateSms'])->name('sms');
+        Route::post('/payment-gateway', [SettingsController::class, 'updatePaymentGateway'])->name('payment-gateway');
 
         // Grading Settings
         Route::get('/grading',  [SettingsController::class, 'gradingSettings'])->name('grading');
@@ -696,8 +1194,77 @@ Route::prefix('admin')
         Route::post('/remark-templates',                    [SettingsController::class, 'storeRemarkTemplate'])->name('remark-templates.store');
         Route::delete('/remark-templates/{remarkTemplate}', [SettingsController::class, 'destroyRemarkTemplate'])->name('remark-templates.destroy');
 
+        // General Config
+        Route::get('/general',        [SettingsController::class, 'generalConfig'])->name('general');
+        Route::post('/general',       [SettingsController::class, 'updateGeneralConfig'])->name('general.update');
+
+        // Notification Preferences
+        Route::get('/notifications',  [SettingsController::class, 'notificationSettings'])->name('notifications');
+        Route::post('/notifications', [SettingsController::class, 'updateNotificationSettings'])->name('notifications.update');
+
         // Legacy — kept for any queued/cached requests
         Route::post('/downloads', [SettingsController::class, 'updateDownloads'])->name('downloads');
+    });
+
+    /*--- EXEAT MANAGEMENT ---*/
+    Route::prefix('exeat')->name('exeat.')->group(function () {
+        Route::get('/',                     [\App\Http\Controllers\Admin\ExeatController::class, 'index'])->name('index');
+        Route::get('/create',               [\App\Http\Controllers\Admin\ExeatController::class, 'create'])->name('create');
+        Route::post('/',                    [\App\Http\Controllers\Admin\ExeatController::class, 'store'])->name('store');
+        Route::get('/{exeat}',              [\App\Http\Controllers\Admin\ExeatController::class, 'show'])->name('show');
+        Route::post('/{exeat}/approve',     [\App\Http\Controllers\Admin\ExeatController::class, 'approve'])->name('approve');
+        Route::post('/{exeat}/deny',        [\App\Http\Controllers\Admin\ExeatController::class, 'deny'])->name('deny');
+        Route::post('/{exeat}/mark-out',    [\App\Http\Controllers\Admin\ExeatController::class, 'markOut'])->name('mark-out');
+        Route::post('/{exeat}/mark-returned', [\App\Http\Controllers\Admin\ExeatController::class, 'markReturned'])->name('mark-returned');
+        Route::post('/bulk-approve',        [\App\Http\Controllers\Admin\ExeatController::class, 'bulkApprove'])->name('bulk-approve');
+        Route::get('/search/students',      [\App\Http\Controllers\Admin\ExeatController::class, 'searchStudents'])->name('search-students');
+    });
+
+    /*--- BULK OPERATIONS ---*/
+    Route::prefix('bulk-operations')->name('bulk-ops.')->group(function () {
+        Route::get('/',                    [\App\Http\Controllers\Admin\BulkOperationsController::class, 'index'])->name('index');
+        Route::post('/fee-waiver',         [\App\Http\Controllers\Admin\BulkOperationsController::class, 'bulkFeeWaiver'])->name('fee-waiver');
+        Route::get('/search-students',     [\App\Http\Controllers\Admin\BulkOperationsController::class, 'searchStudents'])->name('search-students');
+        Route::delete('/waiver/{waiver}',  [\App\Http\Controllers\Admin\BulkOperationsController::class, 'revokeWaiver'])->name('revoke-waiver');
+    });
+
+    /*--- REPORT BUILDER ---*/
+    Route::prefix('report-builder')->name('report-builder.')->group(function () {
+        Route::get('/',         [\App\Http\Controllers\Admin\ReportBuilderController::class, 'index'])->name('index');
+        Route::post('/generate', [\App\Http\Controllers\Admin\ReportBuilderController::class, 'generate'])->name('generate');
+    });
+
+    /*--- PUSH NOTIFICATIONS ---*/
+    Route::post('/push/subscribe',   [\App\Http\Controllers\Admin\PushController::class, 'subscribe'])->name('push.subscribe');
+    Route::post('/push/unsubscribe', [\App\Http\Controllers\Admin\PushController::class, 'unsubscribe'])->name('push.unsubscribe');
+
+    /*--- GLOBAL SEARCH ---*/
+    Route::get('/search', [\App\Http\Controllers\Admin\SearchController::class, 'search'])->name('search');
+
+    /*--- STUDENT PROMOTION ---*/
+    Route::prefix('promotion')->name('promotion.')->group(function () {
+        Route::get('/',           [\App\Http\Controllers\Admin\PromotionController::class, 'index'])->name('index');
+        Route::post('/preview',   [\App\Http\Controllers\Admin\PromotionController::class, 'preview'])->name('preview');
+        Route::post('/execute',   [\App\Http\Controllers\Admin\PromotionController::class, 'execute'])->name('execute');
+    });
+
+    /*--- ACADEMIC CALENDAR ---*/
+    Route::prefix('calendar')->name('calendar.')->group(function () {
+        Route::get('/',              [\App\Http\Controllers\Admin\CalendarController::class, 'index'])->name('index');
+        Route::post('/events',       [\App\Http\Controllers\Admin\CalendarController::class, 'storeEvent'])->name('events.store');
+        Route::put('/events/{event}', [\App\Http\Controllers\Admin\CalendarController::class, 'updateEvent'])->name('events.update');
+        Route::delete('/events/{event}', [\App\Http\Controllers\Admin\CalendarController::class, 'destroyEvent'])->name('events.destroy');
+        Route::get('/api',           [\App\Http\Controllers\Admin\CalendarController::class, 'apiEvents'])->name('api');
+    });
+
+    /*--- NOTIFICATIONS CENTER ---*/
+    Route::prefix('notifications')->name('notifications.')->group(function () {
+        Route::get('/',            [\App\Http\Controllers\Admin\NotificationController::class, 'index'])->name('index');
+        Route::get('/latest',      [\App\Http\Controllers\Admin\NotificationController::class, 'latest'])->name('latest');
+        Route::post('/{id}/read',  [\App\Http\Controllers\Admin\NotificationController::class, 'markRead'])->name('read');
+        Route::post('/mark-all',   [\App\Http\Controllers\Admin\NotificationController::class, 'markAllRead'])->name('mark-all');
+        Route::delete('/{id}',     [\App\Http\Controllers\Admin\NotificationController::class, 'destroy'])->name('destroy');
+        Route::post('/clear-all',  [\App\Http\Controllers\Admin\NotificationController::class, 'clearAll'])->name('clear-all');
     });
 
     /*--- AUDIT LOGS ---*/
@@ -722,7 +1289,7 @@ Route::prefix('parent-portal')->name('parent.')->group(function () {
         Route::post('/reset-password', [\App\Http\Controllers\Parent\AuthController::class, 'resetPassword'])->name('reset.update');
     });
 
-    Route::middleware('auth.parent')->group(function () {
+    Route::middleware(['auth.parent', \App\Http\Middleware\CheckMaintenanceMode::class])->group(function () {
         Route::get('/',              [\App\Http\Controllers\Parent\DashboardController::class, 'index'])->name('dashboard');
         Route::get('/student',       [\App\Http\Controllers\Parent\DashboardController::class, 'student'])->name('student');
         Route::get('/documents',     [\App\Http\Controllers\Parent\DashboardController::class, 'documents'])->name('documents');
@@ -731,10 +1298,20 @@ Route::prefix('parent-portal')->name('parent.')->group(function () {
         Route::get('/results',       [\App\Http\Controllers\Parent\DashboardController::class, 'results'])->name('results');
         Route::get('/attendance',    [\App\Http\Controllers\Parent\DashboardController::class, 'attendance'])->name('attendance');
         Route::post('/attendance/excuse', [\App\Http\Controllers\Admin\AttendanceExcuseController::class, 'store'])->name('attendance.excuse.store')->middleware('throttle:10,60');
-        Route::get('/fees',          [\App\Http\Controllers\Parent\DashboardController::class, 'fees'])->name('fees');
-        Route::get('/events',        [\App\Http\Controllers\Parent\DashboardController::class, 'events'])->name('events');
+        Route::get('/fees',              [\App\Http\Controllers\Parent\DashboardController::class, 'fees'])->name('fees');
+        Route::post('/fees/pay',         [\App\Http\Controllers\Parent\FeePaymentController::class, 'initialize'])->name('fees.pay');
+        Route::get('/fees/pay/callback', [\App\Http\Controllers\Parent\FeePaymentController::class, 'callback'])->name('fees.pay.callback');
+        Route::get('/events',            [\App\Http\Controllers\Parent\DashboardController::class, 'events'])->name('events');
         Route::get('/health',        [\App\Http\Controllers\Parent\DashboardController::class, 'health'])->name('health');
         Route::post('/switch-child', [\App\Http\Controllers\Parent\DashboardController::class, 'switchChild'])->name('switch-child');
+        Route::get('/pta',           [\App\Http\Controllers\Parent\DashboardController::class, 'pta'])->name('pta');
+        Route::post('/pta/rsvp',     [\App\Http\Controllers\Parent\DashboardController::class, 'ptaRsvp'])->name('pta.rsvp');
+        // Library
+        Route::get('/library',       [\App\Http\Controllers\Parent\DashboardController::class, 'library'])->name('library');
+        // Exeat
+        Route::get('/exeat',         [\App\Http\Controllers\Parent\DashboardController::class, 'exeatIndex'])->name('exeat');
+        Route::post('/exeat',        [\App\Http\Controllers\Parent\DashboardController::class, 'exeatStore'])->name('exeat.store');
+        Route::get('/exeat/{exeat}', [\App\Http\Controllers\Parent\DashboardController::class, 'exeatShow'])->name('exeat.show');
         // Elections
         Route::get('/elections',                   [\App\Http\Controllers\ParentPortal\VotingController::class, 'index'])->name('voting.index');
         Route::get('/elections/{vote}',            [\App\Http\Controllers\ParentPortal\VotingController::class, 'show'])->name('voting.show');

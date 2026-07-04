@@ -29,4 +29,9 @@ class SendParentWelcomeEmail implements ShouldQueue {
               ->subject("Welcome to {$this->student->school->name} — Parent Portal Access");
         });
     }
+
+    public function failed(\Throwable $e): void
+    {
+        Log::error('SendParentWelcomeEmail permanently failed: user=$this->user->id: ' . $e->getMessage());
+    }
 }

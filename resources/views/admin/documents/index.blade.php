@@ -8,7 +8,7 @@
 @push('styles')
 <style>
 .doc-kpi-amber   { border-left: 3px solid #f59e0b; }
-.doc-kpi-emerald { border-left: 3px solid #10b981; }
+.doc-kpi-emerald { border-left: 3px solid var(--primary, #10b981); }
 .doc-kpi-red     { border-left: 3px solid #ef4444; }
 .doc-kpi-slate   { border-left: 3px solid #64748b; }
 .sbadge-pending  { background:#fef3c7; color:#92400e; }

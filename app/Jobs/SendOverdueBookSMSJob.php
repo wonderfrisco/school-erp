@@ -1,5 +1,6 @@
 <?php
 namespace App\Jobs;
+use Illuminate\Support\Facades\Log;
 use App\Models\BookBorrowing;
 use App\Services\SmsService;
 use Illuminate\Bus\Queueable;
@@ -33,5 +34,10 @@ class SendOverdueBookSMSJob implements ShouldQueue {
                     $b->update(['overdue_sms_sent_at' => now()]);
                 }
             });
+    }
+
+    public function failed(\Throwable $e): void
+    {
+        Log::error('SendOverdueBookSMSJob permanently failed: ' . $e->getMessage());
     }
 }

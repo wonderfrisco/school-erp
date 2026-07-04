@@ -123,6 +123,110 @@ class AlumniController extends Controller
         return redirect()->route('admin.alumni.show', $alumni)->with('success', 'Alumni updated.');
     }
 
+    public function exportExcel(Request $request)
+    {
+        $this->authorize('view_alumni');
+
+        $search     = trim($request->input('search', ''));
+        $yearFilter = $request->input('year');
+        $progFilter = $request->input('program');
+
+        $alumni = Alumni::query()
+            ->when($search,     fn($q) => $q->where('full_name',    'like', "%{$search}%")
+                                            ->orWhere('index_number','like', "%{$search}%"))
+            ->when($yearFilter, fn($q) => $q->where('graduation_year', $yearFilter))
+            ->when($progFilter, fn($q) => $q->where('program', $progFilter))
+            ->orderByDesc('graduation_year')
+            ->orderBy('full_name')
+            ->limit(2000)
+            ->get();
+
+        $school = current_school();
+        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Alumni');
+        $sheet->setShowGridlines(false);
+
+        $lastCol = 'I';
+
+        // Row 1: School name banner
+        $sheet->mergeCells("A1:{$lastCol}1");
+        $sheet->setCellValue('A1', strtoupper($school->name ?? 'SCHOOL'));
+        $sheet->getStyle('A1')->applyFromArray([
+            'font' => ['bold' => true, 'size' => 14, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => '059669']],
+            'alignment' => ['horizontal' => 'center', 'vertical' => 'center'],
+        ]);
+        $sheet->getRowDimension(1)->setRowHeight(34);
+
+        // Row 2: Subtitle strip
+        $sheet->mergeCells("A2:{$lastCol}2");
+        $sheet->setCellValue('A2', 'Alumni Directory     |     Generated: ' . now()->format('d M Y, H:i') . '     |     ' . $alumni->count() . ' records');
+        $sheet->getStyle('A2')->applyFromArray([
+            'font' => ['bold' => true, 'size' => 10, 'color' => ['rgb' => '065F46']],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => 'D1FAE5']],
+            'alignment' => ['horizontal' => 'center'],
+        ]);
+        $sheet->getRowDimension(2)->setRowHeight(22);
+
+        // Row 3: Spacer
+        $sheet->getRowDimension(3)->setRowHeight(8);
+
+        // Row 4: Headers
+        $headers = ['#', 'Full Name', 'Index Number', 'Graduation Year', 'Programme', 'Phone', 'Email', 'Occupation', 'Location'];
+        foreach ($headers as $i => $h) {
+            $sheet->setCellValue(chr(65 + $i) . '4', $h);
+        }
+        $sheet->getStyle("A4:{$lastCol}4")->applyFromArray([
+            'font' => ['bold' => true, 'size' => 9, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => '1F2937']],
+            'alignment' => ['horizontal' => 'center', 'vertical' => 'center'],
+        ]);
+        $sheet->getRowDimension(4)->setRowHeight(22);
+        $sheet->freezePane('B5');
+
+        // Column widths
+        $widths = [5, 28, 16, 16, 22, 16, 28, 22, 22];
+        foreach ($widths as $i => $w) $sheet->getColumnDimension(chr(65 + $i))->setWidth($w);
+
+        // Data rows
+        $row = 5;
+        foreach ($alumni as $i => $a) {
+            $sheet->setCellValue("A{$row}", $i + 1);
+            $sheet->setCellValue("B{$row}", $a->full_name);
+            $sheet->setCellValueExplicit("C{$row}", $a->index_number, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            $sheet->setCellValue("D{$row}", $a->graduation_year);
+            $sheet->setCellValue("E{$row}", $a->program);
+            $sheet->setCellValueExplicit("F{$row}", $a->phone_number, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            $sheet->setCellValue("G{$row}", $a->email);
+            $sheet->setCellValue("H{$row}", $a->current_occupation);
+            $sheet->setCellValue("I{$row}", $a->current_location);
+
+            if ($i % 2 === 1) {
+                $sheet->getStyle("A{$row}:{$lastCol}{$row}")->applyFromArray([
+                    'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => 'F0FDF4']],
+                ]);
+            }
+            $row++;
+        }
+
+        // Styling
+        $sheet->getStyle("A5:{$lastCol}" . max($row - 1, 5))->getFont()->setSize(9);
+        $sheet->getStyle("A4:{$lastCol}" . max($row - 1, 5))->applyFromArray([
+            'borders' => [
+                'allBorders' => ['borderStyle' => 'thin', 'color' => ['rgb' => 'E5E7EB']],
+                'outline'    => ['borderStyle' => 'medium', 'color' => ['rgb' => '059669']],
+            ],
+        ]);
+
+        $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+        return response()->streamDownload(
+            fn() => $writer->save('php://output'),
+            'alumni-directory-' . now()->format('Y-m-d') . '.xlsx',
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+        );
+    }
+
     public function bulkSms(Request $request)
     {
         $this->authorize('manage_alumni');

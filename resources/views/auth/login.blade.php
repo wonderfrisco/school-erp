@@ -10,10 +10,10 @@
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
         :root {
-            --green:      #059669;
-            --green-dark: #047857;
-            --green-xd:   #065f46;
-            --green-lt:   #d1fae5;
+            --green:      {{ $primaryColor ?? '#059669' }};
+            --green-dark: color-mix(in srgb, {{ $primaryColor ?? '#059669' }} 85%, black);
+            --green-xd:   color-mix(in srgb, {{ $primaryColor ?? '#059669' }} 70%, black);
+            --green-lt:   color-mix(in srgb, {{ $primaryColor ?? '#059669' }} 15%, white);
             --slate-950:  #020617;
             --slate-900:  #0f172a;
             --slate-800:  #1e293b;
@@ -47,7 +47,13 @@
         /* ══ LEFT PANEL ══ */
         .panel-left {
             position: relative;
+            @if(($loginStyle ?? 'gradient') === 'solid')
+            background: {{ $primaryColor ?? '#059669' }};
+            @elseif(($loginStyle ?? 'gradient') === 'image' && !empty($loginBgImage))
+            background: url('{{ asset('storage/' . $loginBgImage) }}') center/cover no-repeat;
+            @else
             background: linear-gradient(160deg, var(--slate-900) 0%, #0d2137 55%, #0a1f2e 100%);
+            @endif
             display: flex;
             flex-direction: column;
             justify-content: space-between;
@@ -267,6 +273,9 @@
             from { opacity: 0; transform: translateY(12px); }
             to   { opacity: 1; transform: translateY(0); }
         }
+
+        .shake { animation: shake 0.5s cubic-bezier(0.36,0.07,0.19,0.97) both; }
+        @keyframes shake { 10%,90% { transform: translateX(-2px); } 20%,80% { transform: translateX(4px); } 30%,50%,70% { transform: translateX(-6px); } 40%,60% { transform: translateX(6px); } }
 
         /* Form header */
         .form-header { margin-bottom: 32px; }
@@ -574,6 +583,10 @@
 
     {{-- ══ LEFT PANEL ══ --}}
     <div class="panel-left">
+        @if(($loginStyle ?? 'gradient') !== 'gradient')
+        <div style="position:absolute;inset:0;background:rgba(0,0,0,.55);z-index:0"></div>
+        @endif
+        <canvas id="particles" style="position:absolute;inset:0;z-index:0;pointer-events:none"></canvas>
         <div class="dot-grid"></div>
         <div class="ring ring-1"></div>
         <div class="ring ring-2"></div>
@@ -660,7 +673,7 @@
 
     {{-- ══ RIGHT PANEL ══ --}}
     <div class="panel-right">
-        <div class="form-wrap">
+        <div class="form-wrap {{ $errors->any() ? 'shake' : '' }}">
 
             <div class="form-header">
                 <div class="form-tag">
@@ -826,6 +839,100 @@
     document.getElementById('loginForm').addEventListener('submit', function () {
         document.getElementById('submitBtn').classList.add('loading');
     });
+
+    // Particle animation
+    (function() {
+        var c = document.getElementById('particles');
+        if (!c) return;
+        var ctx = c.getContext('2d');
+        var particles = [];
+        var count = 60;
+        var mouse = { x: -999, y: -999 };
+
+        function resize() {
+            var panel = c.parentElement;
+            c.width = panel.offsetWidth;
+            c.height = panel.offsetHeight;
+        }
+        resize();
+        window.addEventListener('resize', resize);
+
+        c.parentElement.addEventListener('mousemove', function(e) {
+            var r = c.getBoundingClientRect();
+            mouse.x = e.clientX - r.left;
+            mouse.y = e.clientY - r.top;
+        });
+        c.parentElement.addEventListener('mouseleave', function() {
+            mouse.x = -999; mouse.y = -999;
+        });
+
+        for (var i = 0; i < count; i++) {
+            particles.push({
+                x: Math.random() * c.width,
+                y: Math.random() * c.height,
+                vx: (Math.random() - 0.5) * 0.4,
+                vy: (Math.random() - 0.5) * 0.4,
+                r: Math.random() * 2 + 0.5,
+                o: Math.random() * 0.4 + 0.1,
+            });
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, c.width, c.height);
+            for (var i = 0; i < particles.length; i++) {
+                var p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                if (p.x < 0) p.x = c.width;
+                if (p.x > c.width) p.x = 0;
+                if (p.y < 0) p.y = c.height;
+                if (p.y > c.height) p.y = 0;
+
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255,255,255,' + p.o + ')';
+                ctx.fill();
+
+                // Connect nearby particles
+                for (var j = i + 1; j < particles.length; j++) {
+                    var q = particles[j];
+                    var dx = p.x - q.x, dy = p.y - q.y;
+                    var dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < 120) {
+                        ctx.beginPath();
+                        ctx.moveTo(p.x, p.y);
+                        ctx.lineTo(q.x, q.y);
+                        ctx.strokeStyle = 'rgba(255,255,255,' + (0.08 * (1 - dist / 120)) + ')';
+                        ctx.lineWidth = 0.5;
+                        ctx.stroke();
+                    }
+                }
+
+                // Mouse interaction — particles near cursor glow brighter and connect
+                var mdx = p.x - mouse.x, mdy = p.y - mouse.y;
+                var mdist = Math.sqrt(mdx * mdx + mdy * mdy);
+                if (mdist < 150) {
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y);
+                    ctx.lineTo(mouse.x, mouse.y);
+                    ctx.strokeStyle = 'rgba(255,255,255,' + (0.15 * (1 - mdist / 150)) + ')';
+                    ctx.lineWidth = 0.8;
+                    ctx.stroke();
+
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.r + 1, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(255,255,255,' + (0.3 * (1 - mdist / 150)) + ')';
+                    ctx.fill();
+                }
+            }
+            requestAnimationFrame(draw);
+        }
+        draw();
+    })();
+</script>
+<script>
+// Auto-refresh page before CSRF token expires (every 90 minutes)
+setTimeout(function(){ location.reload(); }, 90 * 60 * 1000);
 </script>
 </body>
 </html>

@@ -2,10 +2,11 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\{Announcement, Guardian, SchoolClass, SmsLog, Staff, Student};
+use App\Models\{Announcement, EmailTemplate, Guardian, SchoolClass, SmsLog, SmsTemplate, Staff, Student};
 use App\Services\SmsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{Log, Mail};
+use Illuminate\Support\Str;
 
 class CommunicationController extends Controller
 {
@@ -41,10 +42,13 @@ class CommunicationController extends Controller
         // Classes for bulk SMS targeting
         $classes = SchoolClass::where('is_active', true)->orderBy('name')->get(['id', 'name']);
 
+        // SMS Templates
+        $templates = SmsTemplate::where('is_active', true)->orderBy('category')->orderBy('name')->get();
+
         return view('admin.communication.index', compact(
             'recentAnnouncements', 'annStats',
             'smsToday', 'smsMonth', 'smsSentMonth', 'smsFailMonth', 'smsDelivRate',
-            'classes'
+            'classes', 'templates'
         ));
     }
 
@@ -93,5 +97,189 @@ class CommunicationController extends Controller
         $logs = SmsLog::latest('sent_at')->paginate(50);
 
         return view('admin.communication.sms-log', compact('logs'));
+    }
+
+    public function exportSmsLog()
+    {
+        $this->authorize('send_sms');
+
+        $logs = SmsLog::orderByDesc('sent_at')->limit(5000)->get();
+
+        $rows = $logs->map(fn($l) => [
+            $l->phone, Str::limit($l->message, 100), $l->provider ?? '', $l->status,
+            $l->sent_at?->format('d/m/Y H:i') ?? '', $l->notes ?? '',
+        ]);
+
+        return \App\Services\CsvExportService::download($rows,
+            ['Phone', 'Message', 'Provider', 'Status', 'Sent At', 'Notes'],
+            'sms-log-' . date('Y-m-d') . '.csv');
+    }
+
+    // ── SMS Templates ──────────────────────────────────────────────
+
+    public function templates()
+    {
+        $this->authorize('send_sms');
+
+        $templates = SmsTemplate::orderBy('category')->orderBy('name')->get();
+        $categories = SmsTemplate::CATEGORIES;
+        $placeholders = SmsTemplate::PLACEHOLDERS;
+
+        return view('admin.communication.templates', compact('templates', 'categories', 'placeholders'));
+    }
+
+    public function storeTemplate(Request $request)
+    {
+        $this->authorize('send_sms');
+
+        $data = $request->validate([
+            'name' => 'required|string|max:100',
+            'category' => 'required|in:' . implode(',', array_keys(SmsTemplate::CATEGORIES)),
+            'body' => 'required|string|max:500',
+        ]);
+
+        $data['school_id'] = auth()->user()->school_id;
+        $data['created_by'] = auth()->id();
+
+        preg_match_all('/\{(\w+)\}/', $data['body'], $matches);
+        $data['placeholders'] = $matches[1] ?? [];
+
+        SmsTemplate::create($data);
+        return back()->with('success', 'Template created.');
+    }
+
+    public function updateTemplate(Request $request, SmsTemplate $template)
+    {
+        $this->authorize('send_sms');
+
+        $data = $request->validate([
+            'name' => 'required|string|max:100',
+            'category' => 'required|in:' . implode(',', array_keys(SmsTemplate::CATEGORIES)),
+            'body' => 'required|string|max:500',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        preg_match_all('/\{(\w+)\}/', $data['body'], $matches);
+        $data['placeholders'] = $matches[1] ?? [];
+        $data['is_active'] = $request->boolean('is_active', true);
+
+        $template->update($data);
+        return back()->with('success', 'Template updated.');
+    }
+
+    public function destroyTemplate(SmsTemplate $template)
+    {
+        $this->authorize('send_sms');
+        $template->delete();
+        return back()->with('success', 'Template deleted.');
+    }
+
+    // ── Email Templates ────────────────────────────────────────────
+
+    public function emailTemplates()
+    {
+        $this->authorize('send_announcements');
+        $templates = EmailTemplate::orderBy('category')->orderBy('name')->get();
+        return view('admin.communication.email-templates', [
+            'templates' => $templates,
+            'categories' => EmailTemplate::CATEGORIES,
+            'placeholders' => EmailTemplate::PLACEHOLDERS,
+        ]);
+    }
+
+    public function storeEmailTemplate(Request $request)
+    {
+        $this->authorize('send_announcements');
+        $data = $request->validate([
+            'name' => 'required|string|max:100',
+            'category' => 'required|in:' . implode(',', array_keys(EmailTemplate::CATEGORIES)),
+            'subject' => 'required|string|max:255',
+            'body' => 'required|string|max:10000',
+        ]);
+        $data['school_id'] = auth()->user()->school_id;
+        $data['created_by'] = auth()->id();
+        preg_match_all('/\{(\w+)\}/', $data['body'] . ' ' . $data['subject'], $matches);
+        $data['placeholders'] = array_unique($matches[1] ?? []);
+        EmailTemplate::create($data);
+        return back()->with('success', 'Email template created.');
+    }
+
+    public function updateEmailTemplate(Request $request, EmailTemplate $template)
+    {
+        $this->authorize('send_announcements');
+        $data = $request->validate([
+            'name' => 'required|string|max:100',
+            'category' => 'required|in:' . implode(',', array_keys(EmailTemplate::CATEGORIES)),
+            'subject' => 'required|string|max:255',
+            'body' => 'required|string|max:10000',
+            'is_active' => 'nullable|boolean',
+        ]);
+        preg_match_all('/\{(\w+)\}/', $data['body'] . ' ' . $data['subject'], $matches);
+        $data['placeholders'] = array_unique($matches[1] ?? []);
+        $data['is_active'] = $request->boolean('is_active', true);
+        $template->update($data);
+        return back()->with('success', 'Email template updated.');
+    }
+
+    public function destroyEmailTemplate(EmailTemplate $template)
+    {
+        $this->authorize('send_announcements');
+        $template->delete();
+        return back()->with('success', 'Email template deleted.');
+    }
+
+    public function sendBulkEmail(Request $request)
+    {
+        $this->authorize('send_announcements');
+        $data = $request->validate([
+            'template_id' => 'nullable|exists:email_templates,id',
+            'audience' => 'required|in:all_parents,all_staff,class_parents,custom',
+            'class_id' => 'nullable|exists:classes,id',
+            'custom_emails' => 'nullable|string',
+            'subject' => 'required|string|max:255',
+            'body' => 'required|string|max:10000',
+        ]);
+
+        $emails = collect();
+        $school = current_school();
+
+        switch ($data['audience']) {
+            case 'all_parents':
+                $emails = Guardian::whereHas('student', fn($q) => $q->where('is_active', true))
+                    ->whereNotNull('email')->where('email', '!=', '')->pluck('email');
+                break;
+            case 'all_staff':
+                $emails = Staff::where('status', 'active')->whereNotNull('email')->where('email', '!=', '')->pluck('email');
+                break;
+            case 'class_parents':
+                if ($data['class_id']) {
+                    $studentIds = Student::where('class_id', $data['class_id'])->where('is_active', true)->pluck('id');
+                    $emails = Guardian::whereIn('student_id', $studentIds)->whereNotNull('email')->where('email', '!=', '')->pluck('email');
+                }
+                break;
+            case 'custom':
+                $emails = collect(preg_split('/[\n,;]+/', $data['custom_emails'] ?? ''))->map(fn($e) => trim($e))->filter(fn($e) => filter_var($e, FILTER_VALIDATE_EMAIL));
+                break;
+        }
+
+        $emails = $emails->unique();
+        $sent = 0;
+        foreach ($emails as $email) {
+            try {
+                Mail::raw($data['body'], function ($msg) use ($email, $data, $school) {
+                    $msg->to($email)->subject($data['subject']);
+                    if ($school?->email) $msg->replyTo($school->email);
+                });
+                $sent++;
+            } catch (\Throwable $e) {
+                Log::warning("Bulk email failed to {$email}: " . $e->getMessage());
+            }
+        }
+
+        if ($data['template_id'] ?? null) {
+            EmailTemplate::where('id', $data['template_id'])->increment('usage_count');
+        }
+
+        return back()->with('success', "{$sent} email(s) sent out of {$emails->count()}.");
     }
 }

@@ -154,6 +154,14 @@ class DisciplineController extends Controller {
         $record = DisciplineRecord::create($data);
         event(new DisciplineRecordCreated($record));
         $this->audit->log('discipline.record_created', $record);
+
+        if (in_array($data['severity'], ['serious', 'gross_misconduct'])) {
+            $student = \App\Models\Student::find($data['student_id']);
+            \App\Services\NotificationService::sendToSchoolAdmins('discipline_action', 'Discipline: ' . ucfirst(str_replace('_', ' ', $data['severity'])),
+                ($student?->full_name ?? 'A student') . ' has been reported for a ' . str_replace('_', ' ', $data['severity']) . ' offense.',
+                ['priority' => $data['severity'] === 'gross_misconduct' ? 'danger' : 'warning', 'module' => 'discipline', 'icon' => 'shield']);
+        }
+
         return back()->with('success', 'Incident logged successfully.');
     }
 
@@ -308,6 +316,111 @@ class DisciplineController extends Controller {
             'student', 'records', 'rewards', 'offenses',
             'isRepeatOffender', 'openCount', 'pendingSanctions'
         ));
+    }
+
+    // ── Export ────────────────────────────────────────────────────────────────
+
+    public function exportExcel(Request $request)
+    {
+        $this->authorize('view_discipline');
+
+        $records = DisciplineRecord::with(['student.class', 'offense', 'reportedBy'])
+            ->when($request->student_id, fn($q) => $q->where('student_id', $request->student_id))
+            ->when(!$request->student_id && $request->search, fn($q) => $q->whereHas('student', fn($s) => $s->where('full_name', 'like', "%{$request->search}%")))
+            ->when($request->severity, fn($q) => $q->where('severity', $request->severity))
+            ->when($request->status,   fn($q) => $q->where('status',   $request->status))
+            ->when($request->class_id, fn($q) => $q->whereHas('student', fn($s) => $s->where('class_id', $request->class_id)))
+            ->when($request->notified === 'yes', fn($q) => $q->where('parent_notified', true))
+            ->when($request->notified === 'no',  fn($q) => $q->where('parent_notified', false))
+            ->orderByDesc('incident_date')
+            ->limit(2000)
+            ->get();
+
+        $school = current_school();
+        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Discipline Records');
+        $sheet->setShowGridlines(false);
+
+        $lastCol = 'J';
+
+        // Row 1: School name banner
+        $sheet->mergeCells("A1:{$lastCol}1");
+        $sheet->setCellValue('A1', strtoupper($school->name ?? 'SCHOOL'));
+        $sheet->getStyle('A1')->applyFromArray([
+            'font' => ['bold' => true, 'size' => 14, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => '059669']],
+            'alignment' => ['horizontal' => 'center', 'vertical' => 'center'],
+        ]);
+        $sheet->getRowDimension(1)->setRowHeight(34);
+
+        // Row 2: Subtitle strip
+        $sheet->mergeCells("A2:{$lastCol}2");
+        $sheet->setCellValue('A2', 'Discipline Records Report     |     Generated: ' . now()->format('d M Y, H:i') . '     |     ' . $records->count() . ' records');
+        $sheet->getStyle('A2')->applyFromArray([
+            'font' => ['bold' => true, 'size' => 10, 'color' => ['rgb' => '065F46']],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => 'D1FAE5']],
+            'alignment' => ['horizontal' => 'center'],
+        ]);
+        $sheet->getRowDimension(2)->setRowHeight(22);
+
+        // Row 3: Spacer
+        $sheet->getRowDimension(3)->setRowHeight(8);
+
+        // Row 4: Headers
+        $headers = ['#', 'Incident Date', 'Student', 'Class', 'Offense', 'Severity', 'Status', 'Sanction', 'Parent Notified', 'Reported By'];
+        foreach ($headers as $i => $h) {
+            $sheet->setCellValue(chr(65 + $i) . '4', $h);
+        }
+        $sheet->getStyle("A4:{$lastCol}4")->applyFromArray([
+            'font' => ['bold' => true, 'size' => 9, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => '1F2937']],
+            'alignment' => ['horizontal' => 'center', 'vertical' => 'center'],
+        ]);
+        $sheet->getRowDimension(4)->setRowHeight(22);
+        $sheet->freezePane('B5');
+
+        // Column widths
+        $widths = [5, 14, 25, 15, 22, 16, 14, 18, 16, 20];
+        foreach ($widths as $i => $w) $sheet->getColumnDimension(chr(65 + $i))->setWidth($w);
+
+        // Data rows
+        $row = 5;
+        foreach ($records as $i => $r) {
+            $sheet->setCellValue("A{$row}", $i + 1);
+            $sheet->setCellValue("B{$row}", $r->incident_date?->format('d M Y'));
+            $sheet->setCellValue("C{$row}", $r->student?->full_name);
+            $sheet->setCellValue("D{$row}", $r->student?->class?->name);
+            $sheet->setCellValue("E{$row}", $r->offense?->name);
+            $sheet->setCellValue("F{$row}", ucfirst(str_replace('_', ' ', $r->severity ?? '')));
+            $sheet->setCellValue("G{$row}", ucfirst(str_replace('_', ' ', $r->status ?? 'open')));
+            $sheet->setCellValue("H{$row}", ucfirst(str_replace('_', ' ', $r->sanction_type ?? 'none')));
+            $sheet->setCellValue("I{$row}", $r->parent_notified ? 'Yes' : 'No');
+            $sheet->setCellValue("J{$row}", $r->reportedBy?->name);
+
+            if ($i % 2 === 1) {
+                $sheet->getStyle("A{$row}:{$lastCol}{$row}")->applyFromArray([
+                    'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => 'F0FDF4']],
+                ]);
+            }
+            $row++;
+        }
+
+        // Styling
+        $sheet->getStyle("A5:{$lastCol}" . max($row - 1, 5))->getFont()->setSize(9);
+        $sheet->getStyle("A4:{$lastCol}" . max($row - 1, 5))->applyFromArray([
+            'borders' => [
+                'allBorders' => ['borderStyle' => 'thin', 'color' => ['rgb' => 'E5E7EB']],
+                'outline'    => ['borderStyle' => 'medium', 'color' => ['rgb' => '059669']],
+            ],
+        ]);
+
+        $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+        return response()->streamDownload(
+            fn() => $writer->save('php://output'),
+            'discipline-records-' . now()->format('Y-m-d') . '.xlsx',
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+        );
     }
 
     // ── Analytics ─────────────────────────────────────────────────────────────

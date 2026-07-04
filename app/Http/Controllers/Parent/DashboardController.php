@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Parent;
 use App\Http\Controllers\Controller;
 use App\Models\{Guardian, Student, Document, DocumentType, Announcement,
                 Grade, Attendance, SchoolEvent, Term, HealthRecord, ReportCard,
-                FeeSchedule, FinancePayment};
+                FeeSchedule, FinancePayment, PtaMember, PtaMeeting, PtaMeetingAttendance, PtaDue, PtaProject};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{Auth, Session};
 
@@ -95,13 +95,37 @@ class DashboardController extends Controller
             ->whereIn('audience', ['all','students'])->where('published_at','<=',now())
             ->orderByDesc('published_at')->take(4)->get();
 
+        // Fee balance
+        $currency = $school->currency() ?? 'GHS';
+        $feeSchedules = FeeSchedule::where('school_id', $student->school_id)
+            ->where('class_id', $student->class_id)
+            ->when($activeTerm, fn($q) => $q->where('term_id', $activeTerm->id))
+            ->get();
+        $totalFees = $feeSchedules->sum('amount');
+        $totalPaid = FinancePayment::where('student_id', $student->id)
+            ->when($activeTerm, fn($q) => $q->where('term_id', $activeTerm->id))
+            ->whereNull('voided_at')
+            ->sum('amount');
+        $feeBalance = max(0, $totalFees - $totalPaid);
+
+        // Discipline summary
+        $disciplineCount = \App\Models\DisciplineRecord::where('student_id', $student->id)->count();
+        $recentDiscipline = \App\Models\DisciplineRecord::where('student_id', $student->id)
+            ->with('offense')->orderByDesc('incident_date')->take(3)->get();
+
+        // Attendance breakdown for chart
+        $absentDays = $attendanceSummary->get('absent', 0);
+        $lateDays = $attendanceSummary->get('late', 0);
+
         return view('parent.dashboard', compact(
             'allGuardians','guardian','student','school',
             'statusLabel','statusColor','step',
             'documentTypes','uploadedDocs','rejectedDocs','approvedCount','allApproved',
             'recentGrades','avgScore','activeTerm',
-            'attendanceSummary','totalDays','presentDays','attendancePct',
-            'upcomingEvents','notifications'
+            'attendanceSummary','totalDays','presentDays','attendancePct','absentDays','lateDays',
+            'upcomingEvents','notifications',
+            'currency','totalFees','totalPaid','feeBalance',
+            'disciplineCount','recentDiscipline'
         ));
     }
 
@@ -125,10 +149,14 @@ class DashboardController extends Controller
         $school       = $student->school;
 
         $health      = HealthRecord::where('student_id', $student->id)->first();
-        $sickBayVisits = \App\Models\SickBayVisit::where('student_id', $student->id)
-            ->orderByDesc('visit_date')->take(10)->get();
+        $sickBayVisits = \App\Models\HealthVisit::where('student_id', $student->id)
+            ->orderByDesc('visit_date')->take(20)->get();
+        $vaccinations = \App\Models\VaccinationRecord::where('student_id', $student->id)
+            ->orderByDesc('date_given')->get();
+        $incidents = \App\Models\HealthIncident::where('student_id', $student->id)
+            ->orderByDesc('incident_datetime')->take(10)->get();
 
-        return view('parent.health', compact('allGuardians','guardian','student','school','health','sickBayVisits'));
+        return view('parent.health', compact('allGuardians','guardian','student','school','health','sickBayVisits','vaccinations','incidents'));
     }
 
     // ── DOCUMENTS ─────────────────────────────────────────────────────────
@@ -258,9 +286,17 @@ class DashboardController extends Controller
             $totalPaid   = $payments->sum('amount');
         }
 
+        $gateway = $school?->getSetting('default_payment_gateway', 'paystack') ?? 'paystack';
+        $balance = max(0, $totalBilled - $totalPaid);
+
+        $feeBreakdown = ($selectedTerm && $student->class_id)
+            ? \App\Http\Controllers\Student\FeePaymentController::categoryBreakdown($student, $selectedTerm->id)
+            : ['items' => [], 'totalBilled' => 0, 'totalPaid' => 0, 'balance' => 0];
+
         return view('parent.fees', compact(
             'allGuardians', 'guardian', 'student', 'school',
-            'terms', 'selectedTerm', 'schedules', 'payments', 'totalBilled', 'totalPaid'
+            'terms', 'selectedTerm', 'schedules', 'payments', 'totalBilled', 'totalPaid',
+            'gateway', 'balance', 'feeBreakdown'
         ));
     }
 
@@ -313,5 +349,120 @@ class DashboardController extends Controller
             ->whereIn('audience', ['all','students'])->where('published_at','<=',now())
             ->orderByDesc('published_at')->paginate(config('school-erp.pagination', 20));
         return view('parent.notifications', compact('allGuardians','guardian','student','school','notifications'));
+    }
+
+    // ── PTA ──────────────────────────────────────────────────────────
+    public function pta()
+    {
+        [$allGuardians, $guardian] = $this->resolveGuardian();
+        $student = $guardian->student;
+        $user = Auth::guard('parent_portal')->user();
+
+        $member = PtaMember::where('user_id', $user->id)->first();
+        $duesBalance = $member ? PtaDue::where('member_id', $member->id)->whereIn('status', ['unpaid', 'partial'])->get() : collect();
+        $duesPaid = $member ? PtaDue::where('member_id', $member->id)->where('status', 'paid')->sum('paid_amount') : 0;
+
+        $nextMeeting = PtaMeeting::where('school_id', $student->school_id)
+            ->where('meeting_date', '>=', today())->where('status', 'scheduled')->orderBy('meeting_date')->first();
+
+        $rsvp = null;
+        if ($nextMeeting && $member) {
+            $rsvp = PtaMeetingAttendance::where('meeting_id', $nextMeeting->id)->where('member_id', $member->id)->first();
+        }
+
+        $recentMeetings = PtaMeeting::where('school_id', $student->school_id)
+            ->where('status', 'completed')->orderByDesc('meeting_date')->limit(5)->get();
+
+        $projects = PtaProject::where('school_id', $student->school_id)->whereIn('status', ['active', 'approved'])->get();
+
+        $totalIncome = PtaDue::where('school_id', $student->school_id)->sum('paid_amount');
+        $totalExpense = \App\Models\PtaExpense::where('school_id', $student->school_id)->sum('amount');
+
+        return view('parent.pta', compact('allGuardians', 'guardian', 'student', 'member', 'duesBalance', 'duesPaid', 'nextMeeting', 'rsvp', 'recentMeetings', 'projects', 'totalIncome', 'totalExpense'));
+    }
+
+    public function ptaRsvp(Request $request)
+    {
+        $user = Auth::guard('parent_portal')->user();
+        $member = PtaMember::where('user_id', $user->id)->first();
+        if (!$member) return back()->with('error', 'You are not a PTA member.');
+
+        $request->validate(['meeting_id' => 'required', 'response' => 'required|in:yes,no,maybe']);
+        PtaMeetingAttendance::where('meeting_id', $request->meeting_id)->where('member_id', $member->id)
+            ->update(['rsvp_status' => $request->response, 'rsvp_responded_at' => now()]);
+        return back()->with('success', 'RSVP updated.');
+    }
+
+    // ── Library ────────────────────────────────────────────────────────────
+
+    public function library()
+    {
+        $allGuardians = $this->getAllGuardians();
+        $guardian = $this->getActiveGuardian();
+        $student = $guardian->student;
+
+        $currentBooks = \App\Models\BookBorrowing::where('student_id', $student->id)
+            ->whereNull('returned_date')->with('book')->orderBy('due_date')->get();
+
+        $history = \App\Models\BookBorrowing::where('student_id', $student->id)
+            ->with('book')->orderByDesc('borrowed_date')->limit(20)->get();
+
+        $unpaidFines = \App\Models\BookBorrowing::where('student_id', $student->id)
+            ->where('fine_amount', '>', 0)->where('fine_paid', false)->where('fine_waived', false)
+            ->sum('fine_amount');
+
+        return view('parent.library', compact('allGuardians', 'guardian', 'student', 'currentBooks', 'history', 'unpaidFines'));
+    }
+
+    // ── Exeat ─────────────────────────────────────────────────────────────
+
+    public function exeatIndex()
+    {
+        $allGuardians = $this->getAllGuardians();
+        $guardian = $this->getActiveGuardian();
+        $student = $guardian->student;
+
+        $exeats = \App\Models\ExeatRequest::where('student_id', $student->id)
+            ->orderByDesc('created_at')->get();
+
+        return view('parent.exeat', compact('allGuardians', 'guardian', 'student', 'exeats'));
+    }
+
+    public function exeatStore(Request $request)
+    {
+        $guardian = $this->getActiveGuardian();
+        $student = $guardian->student;
+
+        if (strtolower($student->status) !== 'boarding') {
+            return back()->with('error', 'Exeat is only for boarding students.');
+        }
+
+        $data = $request->validate([
+            'reason' => 'required|string|max:1000',
+            'category' => 'required|in:medical,family,religious,personal,school_event',
+            'urgency' => 'required|in:normal,urgent,emergency',
+            'destination' => 'required|string|max:300',
+            'guardian_contact' => 'required|string|max:20',
+            'guardian_name' => 'nullable|string|max:200',
+            'depart_date' => 'required|date|after_or_equal:today',
+            'return_date' => 'required|date|after_or_equal:depart_date',
+        ]);
+
+        $service = new \App\Services\ExeatService();
+        $user = Auth::guard('parent_portal')->user();
+        $service->createRequest($data, $student, $user, 'parent_portal');
+
+        return back()->with('success', 'Exeat request submitted on behalf of your ward.');
+    }
+
+    public function exeatShow(\App\Models\ExeatRequest $exeat)
+    {
+        $guardian = $this->getActiveGuardian();
+        if ($exeat->student_id !== $guardian->student_id) abort(403);
+
+        $allGuardians = $this->getAllGuardians();
+        $student = $guardian->student;
+
+        return view('parent.exeat-detail', compact('allGuardians', 'guardian', 'student', 'exeat'));
     }
 }

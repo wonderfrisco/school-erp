@@ -205,6 +205,7 @@
 </head>
 
 <body>
+@include('partials.pdf-watermark')
     {{-- Page border (double line) --}}
     @if($showBorder ?? true)
     <div class="border-frame"></div>

@@ -1,4 +1,5 @@
 @extends('layouts.app')
+@include('admin.settings._styles')
 @section('page_title', 'Admission Settings')
 
 @section('breadcrumb')
@@ -12,6 +13,7 @@
 @endpush
 
 @section('content')
+@include('admin.settings._nav')
 
 <div x-data="admissionSettings()" class="space-y-0">
 

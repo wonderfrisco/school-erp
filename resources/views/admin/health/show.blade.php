@@ -30,13 +30,18 @@
             </div>
         </div>
         <div class="flex items-center gap-2 flex-shrink-0">
-            <a href="{{ route('admin.health.index') }}" class="text-sm text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">← Back</a>
+            <a href="{{ route('admin.health.health-card', $student) }}" target="_blank"
+               class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl border border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-emerald-400 hover:text-emerald-600 transition-colors">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+                Health Card PDF
+            </a>
             @can('manage_health')
             <button onclick="openRecordDrawer()" class="inline-flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-xl text-white" style="background:linear-gradient(135deg,#10b981,#059669)">
                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-                Edit Health Record
+                Edit Record
             </button>
             @endcan
+            <a href="{{ route('admin.health.records') }}" class="text-xs text-gray-400 hover:text-gray-600">← Records</a>
         </div>
     </div>
 
@@ -52,16 +57,33 @@
     @endif
 </div>
 
+{{-- Quick stats --}}
+<div class="grid grid-cols-3 gap-3">
+    <div class="card p-3 text-center">
+        <p class="text-xl font-extrabold text-blue-600">{{ $visitCount }}</p>
+        <p class="text-[10px] text-gray-400">Total Visits</p>
+    </div>
+    <div class="card p-3 text-center">
+        <p class="text-xl font-extrabold text-orange-500">{{ $admissionCount }}</p>
+        <p class="text-[10px] text-gray-400">Sick Bay Admissions</p>
+    </div>
+    <div class="card p-3 text-center">
+        <p class="text-xl font-extrabold text-red-500">{{ $referralCount }}</p>
+        <p class="text-[10px] text-gray-400">Hospital Referrals</p>
+    </div>
+</div>
+
 {{-- Tabs --}}
 <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm"
      x-data="{ tab: 'record' }">
 
-    <nav class="flex items-center gap-1 px-4 pt-3 pb-0 border-b border-gray-100 dark:border-gray-700">
+    <nav class="flex items-center gap-1 px-4 pt-3 pb-0 border-b border-gray-100 dark:border-gray-700 overflow-x-auto">
         @php
             $stabs = [
                 ['key'=>'record',       'label'=>'Health Record', 'path'=>'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'],
-                ['key'=>'visits',       'label'=>'Visit History ('.$visits->total().')', 'path'=>'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2'],
+                ['key'=>'visits',       'label'=>'Visits ('.$visits->total().')', 'path'=>'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2'],
                 ['key'=>'vaccinations', 'label'=>'Vaccinations ('.$vaccinations->count().')', 'path'=>'M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z'],
+                ['key'=>'incidents',    'label'=>'Incidents ('.$incidents->count().')', 'path'=>'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z'],
             ];
         @endphp
         @foreach($stabs as $st)
@@ -202,8 +224,15 @@
                             <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium {{ $v->statusBadgeClass() }}">{{ $v->statusLabel() }}</span>
                         </td>
                         <td class="tbl-td text-right">
-                            <a href="{{ route('admin.health.sick-note', $v) }}" target="_blank"
-                               class="text-xs text-emerald-600 hover:text-emerald-700 font-medium">Note</a>
+                            <div class="flex items-center gap-2 justify-end">
+                                @if($v->dispensedMedications->isNotEmpty())
+                                <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400" title="{{ $v->dispensedMedications->map(fn($dm) => $dm->medication?->name . ' x' . $dm->quantity_dispensed)->implode(', ') }}">
+                                    {{ $v->dispensedMedications->count() }} meds
+                                </span>
+                                @endif
+                                <a href="{{ route('admin.health.sick-note', $v) }}" target="_blank"
+                                   class="text-xs text-emerald-600 hover:text-emerald-700 font-medium">Note</a>
+                            </div>
                         </td>
                     </tr>
                     @endforeach
@@ -291,12 +320,37 @@
         @endif
     </div>
 
+    {{-- Incidents tab --}}
+    <div x-show="tab==='incidents'" x-cloak class="p-5">
+        @if($incidents->isEmpty())
+        <p class="text-center text-sm text-gray-400 py-8">No incidents reported for this student.</p>
+        @else
+        <div class="space-y-3">
+            @foreach($incidents as $inc)
+            @php $sc = $inc->severityColor(); $stc = $inc->statusColor(); @endphp
+            <a href="{{ route('admin.health.incidents.show', $inc) }}" class="block rounded-xl border border-gray-100 dark:border-gray-700 p-4 hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
+                <div class="flex items-center justify-between mb-1">
+                    <div class="flex items-center gap-2">
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-{{ $sc }}-50 text-{{ $sc }}-700 dark:bg-{{ $sc }}-900/20 dark:text-{{ $sc }}-400">{{ $inc->severityLabel() }}</span>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-{{ $stc }}-50 text-{{ $stc }}-700 dark:bg-{{ $stc }}-900/20 dark:text-{{ $stc }}-400">{{ $inc->statusLabel() }}</span>
+                        <span class="text-xs text-gray-400">{{ $inc->incidentTypeLabel() }}</span>
+                    </div>
+                    <span class="text-[10px] text-gray-400">{{ $inc->incident_datetime->format('d M Y, H:i') }}</span>
+                </div>
+                <p class="text-sm text-gray-700 dark:text-gray-300">{{ Str::limit($inc->description, 120) }}</p>
+                <p class="text-[10px] text-gray-400 mt-1">{{ $inc->location }}</p>
+            </a>
+            @endforeach
+        </div>
+        @endif
+    </div>
+
 </div>
 
 {{-- ── Log Visit Form (quick inline, student pre-set) ── --}}
 <div id="student-visit-form-wrap" class="hidden bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm p-5">
     <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100 mb-4">Log Clinic Visit — {{ $student->full_name }}</h3>
-    <form method="POST" action="{{ route('admin.health.visit.store', $student) }}" class="grid grid-cols-2 gap-4">
+    <form method="POST" action="{{ route('admin.health.visit.store', $student) }}" enctype="multipart/form-data" class="grid grid-cols-2 gap-4">
         @csrf
         <div><label class="form-label">Visit Date <span class="text-red-500">*</span></label><input type="date" name="visit_date" value="{{ today()->toDateString() }}" required class="form-input w-full"></div>
         <div><label class="form-label">Visit Time</label><input type="time" name="visit_time" class="form-input w-full"></div>
@@ -312,7 +366,17 @@
         <div><label class="form-label">Diagnosis</label><textarea name="diagnosis" rows="2" class="form-input w-full resize-none"></textarea></div>
         <div><label class="form-label">Treatment Given</label><textarea name="treatment_given" rows="2" class="form-input w-full resize-none"></textarea></div>
         <div><label class="form-label">Medication</label><input type="text" name="medication" class="form-input w-full"></div>
-        <div><label class="form-label">Attended By</label><input type="text" name="attended_by_name" class="form-input w-full"></div>
+        <div>
+            <label class="form-label">Attended By</label>
+            <select name="attending_staff_id" class="form-select w-full">
+                <option value="">Select staff...</option>
+                @foreach($staffList as $staff)
+                <option value="{{ $staff->id }}">{{ $staff->full_name }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div><label class="form-label">Follow-up Date</label><input type="date" name="follow_up_date" class="form-input w-full"></div>
+        <div><label class="form-label">Attachment</label><input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png" class="form-input w-full text-sm"></div>
         <div class="col-span-2 flex items-center gap-6">
             <label class="flex items-center gap-2 cursor-pointer"><input type="hidden" name="admitted_to_sick_bay" value="0"><input type="checkbox" name="admitted_to_sick_bay" value="1" class="h-4 w-4 rounded border-gray-300 text-emerald-500"><span class="text-sm text-gray-700 dark:text-gray-300">Admit to Sick Bay</span></label>
             <label class="flex items-center gap-2 cursor-pointer"><input type="hidden" name="referred_to_hospital" value="0"><input type="checkbox" name="referred_to_hospital" value="1" class="h-4 w-4 rounded border-gray-300 text-red-500"><span class="text-sm text-gray-700 dark:text-gray-300">Referred to Hospital</span></label>

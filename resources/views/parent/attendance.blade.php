@@ -25,10 +25,10 @@
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
         @php $present=$summary->get('present',0);$absent=$summary->get('absent',0);$late=$summary->get('late',0); @endphp
         @foreach([
-            ['Attendance Rate', $pct.'%',   'bg-emerald-50 text-emerald-700'],
-            ['Present',         $present,   'bg-blue-50 text-blue-700'],
-            ['Absent',          $absent,    'bg-red-50 text-red-700'],
-            ['Late',            $late,      'bg-amber-50 text-amber-700'],
+            ['Attendance Rate', $pct.'%',   'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700'],
+            ['Present',         $present,   'bg-blue-50 dark:bg-blue-900/20 text-blue-700'],
+            ['Absent',          $absent,    'bg-red-50 dark:bg-red-900/20 text-red-700'],
+            ['Late',            $late,      'bg-amber-50 dark:bg-amber-900/20 text-amber-700'],
         ] as [$l,$v,$c])
         <div class="{{ $c }} rounded-2xl p-4 text-center">
             <p class="text-2xl font-extrabold">{{ $v }}</p>
@@ -38,7 +38,7 @@
     </div>
 
     {{-- Progress bar --}}
-    <div class="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm">
+    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-100 p-4 shadow-sm">
         <div class="flex items-center justify-between mb-2">
             <p class="text-xs font-semibold text-slate-500">Attendance Rate</p>
             <p class="text-sm font-bold {{ $pct>=90?'text-emerald-600':($pct>=75?'text-amber-600':'text-red-600') }}">{{ $pct }}%</p>
@@ -60,7 +60,7 @@
             'notes'  => $r->notes ?? '',
         ])->values()->all();
     @endphp
-    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden"
+    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-100 shadow-sm overflow-hidden"
          x-data="{ filter: '', records: @js($parentLog),
              get filtered() { return this.records.filter(r => !this.filter || r.status === this.filter); }
          }">
@@ -89,7 +89,7 @@
                               'bg-emerald-100 text-emerald-700': rec.status==='present',
                               'bg-red-100 text-red-700':         rec.status==='absent',
                               'bg-amber-100 text-amber-700':     rec.status==='late',
-                              'bg-gray-100 text-gray-500':       rec.status==='excused',
+                              'bg-gray-100 dark:bg-slate-700/50 text-gray-500 dark:text-slate-400':       rec.status==='excused',
                           }"
                           x-text="rec.status"></span>
                 </div>
@@ -98,13 +98,13 @@
         <div class="px-5 py-2 border-t border-slate-50 text-[10px] text-slate-400" x-text="`${filtered.length} of ${records.length} records`"></div>
     </div>
     @else
-    <div class="bg-white rounded-2xl border border-slate-100 px-6 py-14 text-center shadow-sm">
+    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-100 px-6 py-14 text-center shadow-sm">
         <p class="text-sm font-semibold text-slate-400">No attendance records for this term</p>
     </div>
     @endif
 
     {{-- Excuse submission --}}
-    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden"
+    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-100 shadow-sm overflow-hidden"
          x-data="{ open: false }">
         <button @click="open=!open" type="button"
                 class="w-full px-5 py-4 flex items-center justify-between gap-3 text-left">
@@ -126,7 +126,7 @@
 
         <div x-show="open" x-collapse class="border-t border-slate-50">
             @if(session('excuse_sent'))
-            <div class="px-5 py-3 bg-emerald-50 text-emerald-700 text-sm font-medium flex items-center gap-2">
+            <div class="px-5 py-3 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 text-sm font-medium flex items-center gap-2">
                 <svg class="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                 {{ session('excuse_sent') }}
             </div>

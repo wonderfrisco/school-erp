@@ -12,6 +12,30 @@ class SmsService {
         }
         if (!$school) return false;
 
+        // Check quiet hours
+        if ($school->getSetting('sms_quiet_hours_enabled', 'false') === 'true') {
+            $now   = now()->format('H:i');
+            $start = $school->getSetting('sms_quiet_start', '21:00');
+            $end   = $school->getSetting('sms_quiet_end', '06:00');
+            $inQuiet = $start > $end
+                ? ($now >= $start || $now < $end)
+                : ($now >= $start && $now < $end);
+            if ($inQuiet) {
+                try {
+                    SmsLog::create([
+                        'school_id'      => $school->id,
+                        'recipient_phone' => $phone,
+                        'message'        => $message,
+                        'gateway'        => 'arkesel',
+                        'status'         => 'failed',
+                        'sent_at'        => now(),
+                        'gateway_response' => 'Deferred — quiet hours',
+                    ]);
+                } catch (\Throwable) {}
+                return false;
+            }
+        }
+
         $provider = $school->sms_gateway ?? $school->sms_provider ?? config('sms.default_provider', 'arkesel');
         $success = match ($provider) {
             'arkesel' => $this->sendArkesel($phone, $message, $school),
@@ -94,13 +118,13 @@ class SmsService {
     private function logSms(int $schoolId, string $phone, string $message, string $provider, bool $success): void {
         try {
             SmsLog::create([
-                'school_id' => $schoolId,
-                'recipient' => $phone,
-                'message'   => $message,
-                'provider'  => $provider,
-                'status'    => $success ? 'sent' : 'failed',
-                'sent_at'   => now(),
-                'sent_by'   => auth()->id(),
+                'school_id'       => $schoolId,
+                'recipient_phone' => $phone,
+                'message'         => $message,
+                'gateway'         => in_array($provider, ['arkesel', 'hubtel', 'mnotify']) ? $provider : 'arkesel',
+                'status'          => $success ? 'sent' : 'failed',
+                'sender_id'       => \Illuminate\Support\Facades\Auth::id(),
+                'sent_at'         => now(),
             ]);
         } catch (\Throwable) {}
     }

@@ -32,8 +32,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <meta name="color-scheme" content="{{ $isDark ? 'dark' : 'light' }}" id="colorSchemeMeta">
 <meta name="csrf-token" content="{{ csrf_token() }}">
+<meta name="theme-color" content="#059669">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="alternate icon" href="/favicon.ico">
+<link rel="manifest" href="/manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="School ERP">
 <title>@yield('page_title','Dashboard') — {{ current_school()?->name ?? config('app.name') }}</title>
 {{-- Vite handles Tailwind v4 compilation, Alpine, and all assets.
      The dark class on <html> is rendered server-side by PHP so dark mode
@@ -43,6 +48,131 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
 
+@php $pc = school_primary_color(); @endphp
+<style>
+    :root, html {
+        --primary: {{ $pc }};
+        --primary-light: color-mix(in srgb, {{ $pc }} 10%, white);
+        --primary-soft: color-mix(in srgb, {{ $pc }} 12%, #fff);
+        --primary-ring: color-mix(in srgb, {{ $pc }} 15%, #fff);
+    }
+
+    /* ── Sidebar collapse (inline to prevent Tailwind from stripping parent selectors) ── */
+    .sidebar-collapsed .nav-section,
+    .sidebar-collapsed .nav-item-text,
+    .sidebar-collapsed .nav-badge,
+    .sidebar-collapsed .nav-chevron { display: none !important; }
+    .sidebar-collapsed [x-show] { display: none !important; }
+    .sidebar-collapsed .nav-item { justify-content:center !important;padding:7px !important;gap:0 !important; }
+    .sidebar-collapsed .nav-sub-group { display: none !important; }
+    .sidebar-collapsed .nav-pin-btn { display: none !important; }
+    .sidebar-collapsed #navPinnedSection { display: none !important; }
+
+    /* ── Buttons ── */
+    .btn-primary { background: var(--primary) !important; border-color: var(--primary) !important; }
+    .btn-primary:hover { filter: brightness(0.9); }
+
+    /* ── Sidebar nav ── */
+    .nav-item.active { background: var(--primary-soft) !important; color: var(--primary) !important; }
+    .nav-item.active .nav-icon { background: var(--primary-soft) !important; color: var(--primary) !important; }
+    .nav-sub-item.active { color: var(--primary) !important; }
+    .nav-sub-item.active::before { background: var(--primary) !important; }
+    .nav-item:hover:not(.active) { color: var(--primary) !important; background: var(--primary-soft) !important; }
+    .nav-item:hover:not(.active) .nav-icon { color: var(--primary) !important; }
+    .nav-sub-item:hover:not(.active) { color: var(--primary) !important; }
+
+    /* ── Inputs ── */
+    input:focus, select:focus, textarea:focus,
+    .form-input:focus { border-color: var(--primary) !important; box-shadow: 0 0 0 3px var(--primary-ring) !important; }
+    input[type="checkbox"]:checked, input[type="radio"]:checked { accent-color: var(--primary) !important; }
+    input[type="checkbox"] { accent-color: var(--primary); }
+
+    /* ── Tab bars ── */
+    [class*="border-emerald-500"] { border-color: var(--primary) !important; }
+    [class*="text-emerald-600"] { color: var(--primary) !important; }
+    [class*="text-emerald-400"] { color: color-mix(in srgb, var(--primary) 80%, white) !important; }
+
+    /* ── Links ── */
+    a:not(.btn-primary):not(.nav-item):not(.nav-sub-item):not([class*="text-red"]):not([class*="text-amber"]):not([class*="text-blue"]):not([class*="text-gray"]):not([class*="text-white"]):hover { color: var(--primary); }
+
+    /* ── Page load bar ── */
+    #pageLoadBar { background: var(--primary) !important; }
+
+    /* ── Stat card accent bars ── */
+    .card > .h-1:first-child,
+    [class*="rounded-2xl"] > .h-1:first-child { background: var(--primary) !important; }
+
+    /* ── Toast success ── */
+    .bg-emerald-600 { background-color: var(--primary) !important; }
+    .bg-emerald-700 { background-color: color-mix(in srgb, var(--primary) 85%, black) !important; }
+    .text-emerald-600 { color: var(--primary) !important; }
+    .text-emerald-500 { color: var(--primary) !important; }
+    .border-emerald-600 { border-color: var(--primary) !important; }
+    .border-emerald-100 { border-color: color-mix(in srgb, var(--primary) 15%, white) !important; }
+
+    /* ── Progress bars ── */
+    .bg-emerald-500 { background-color: var(--primary) !important; }
+    .bg-emerald-400 { background-color: color-mix(in srgb, var(--primary) 80%, white) !important; }
+
+    /* ── Badges — only the "active/success" ones ── */
+    .bg-emerald-50 { background-color: color-mix(in srgb, var(--primary) 8%, white) !important; }
+    .text-emerald-700 { color: var(--primary) !important; }
+    .bg-emerald-100 { background-color: color-mix(in srgb, var(--primary) 15%, white) !important; }
+    .border-emerald-500 { border-color: var(--primary) !important; }
+    .border-emerald-300 { border-color: color-mix(in srgb, var(--primary) 40%, white) !important; }
+    .border-emerald-200 { border-color: color-mix(in srgb, var(--primary) 25%, white) !important; }
+
+    /* ── Dark mode badge variants ── */
+    .dark .dark\:text-emerald-400 { color: color-mix(in srgb, var(--primary) 70%, white) !important; }
+    .dark .dark\:bg-emerald-900\/20 { background-color: color-mix(in srgb, var(--primary) 15%, transparent) !important; }
+    .dark .dark\:border-emerald-500\/30 { border-color: color-mix(in srgb, var(--primary) 30%, transparent) !important; }
+
+    /* ── Module header gradients ── */
+    [style*="background:linear-gradient(135deg,#10b981,#059669)"],
+    [style*="background:linear-gradient(135deg,#059669,#047857)"],
+    [style*="background:linear-gradient(90deg,#059669,#10b981)"] {
+        background: linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 80%, black)) !important;
+    }
+
+    /* ── Chart accent (CSS only — Chart.js needs JS) ── */
+    .bg-emerald-50\/50 { background-color: color-mix(in srgb, var(--primary) 5%, transparent) !important; }
+
+    /* ── Mobile bottom bar ── */
+    .mbb-item.active { color: var(--primary) !important; }
+    .mbb-item.active svg { color: var(--primary) !important; }
+    .mbb-item.active::after { background: var(--primary) !important; }
+
+    /* ── Gradient avatars ── */
+    .from-emerald-500 { --tw-gradient-from: var(--primary) !important; }
+    .to-emerald-700 { --tw-gradient-to: color-mix(in srgb, var(--primary) 70%, black) !important; }
+    .from-emerald-600 { --tw-gradient-from: var(--primary) !important; }
+    .to-emerald-800 { --tw-gradient-to: color-mix(in srgb, var(--primary) 60%, black) !important; }
+
+    /* ── Misc accents ── */
+    .text-primary-600, .text-primary-700 { color: var(--primary) !important; }
+    .bg-primary-500 { background-color: var(--primary) !important; }
+    .ring-emerald-500 { --tw-ring-color: var(--primary) !important; }
+    .ring-emerald-400 { --tw-ring-color: color-mix(in srgb, var(--primary) 70%, white) !important; }
+    .ring-emerald-300 { --tw-ring-color: color-mix(in srgb, var(--primary) 50%, white) !important; }
+    .focus\:ring-emerald-500:focus { --tw-ring-color: var(--primary) !important; }
+    .dark .dark\:ring-emerald-600 { --tw-ring-color: var(--primary) !important; }
+    .hover\:border-emerald-400:hover { border-color: color-mix(in srgb, var(--primary) 60%, white) !important; }
+    .hover\:text-emerald-600:hover { color: var(--primary) !important; }
+    .hover\:bg-emerald-100:hover { background-color: color-mix(in srgb, var(--primary) 15%, white) !important; }
+    .hover\:text-emerald-600:hover { color: var(--primary) !important; }
+    .hover\:text-emerald-900:hover { color: color-mix(in srgb, var(--primary) 90%, black) !important; }
+    .hover\:text-emerald-700:hover { color: var(--primary) !important; }
+    .hover\:bg-emerald-50:hover { background-color: color-mix(in srgb, var(--primary) 8%, white) !important; }
+    .hover\:bg-emerald-400:hover { background-color: color-mix(in srgb, var(--primary) 80%, white) !important; }
+    .hover\:bg-emerald-500:hover { background-color: color-mix(in srgb, var(--primary) 90%, black) !important; }
+    .hover\:bg-emerald-600:hover { background-color: color-mix(in srgb, var(--primary) 85%, black) !important; }
+    .hover\:bg-emerald-700:hover { background-color: color-mix(in srgb, var(--primary) 75%, black) !important; }
+    .hover\:border-emerald-400:hover { border-color: color-mix(in srgb, var(--primary) 60%, white) !important; }
+    .hover\:border-emerald-300:hover { border-color: color-mix(in srgb, var(--primary) 40%, white) !important; }
+    .dark .dark\:hover\:bg-emerald-500\/10:hover { background-color: color-mix(in srgb, var(--primary) 10%, transparent) !important; }
+    .dark .dark\:hover\:text-emerald-400:hover { color: color-mix(in srgb, var(--primary) 70%, white) !important; }
+    .dark .dark\:hover\:text-emerald-100:hover { color: color-mix(in srgb, var(--primary) 20%, white) !important; }
+</style>
 @stack('styles')
 </head>
 <body class="bg-slate-50 h-screen overflow-hidden antialiased">
@@ -178,6 +308,16 @@
         </div>
 
         <div class="flex items-center gap-1.5">
+            {{-- Global Search Trigger --}}
+            @can('use_global_search')
+            <button onclick="document.getElementById('cmdPalette').classList.add('open');setTimeout(function(){document.getElementById('cmdInput').focus()},50)"
+                    class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs text-gray-400 bg-gray-100 dark:bg-white/5 hover:bg-gray-200 dark:hover:bg-white/10 transition-all cursor-pointer border border-transparent hover:border-gray-200 dark:hover:border-white/10" style="min-width:180px">
+                <svg class="w-3.5 h-3.5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                <span class="flex-1 text-left">Search...</span>
+                <kbd class="text-[9px] font-semibold text-gray-300 dark:text-gray-600 border border-gray-200 dark:border-gray-700 rounded px-1.5 py-0.5 font-mono">/</kbd>
+            </button>
+            @endcan
+
             @php $activeTerm=\App\Models\Term::where('is_active',true)->first();$activeYear=\App\Models\AcademicYear::current(); @endphp
             @if($activeYear)
             <div class="hidden md:flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full border
@@ -201,36 +341,53 @@
                 <svg x-show="darkMode" x-cloak class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
             </button>
 
-            {{-- Notification bell — only for roles with view_letters --}}
-            @can('view_letters')
-            <div class="relative" x-data="{open:false}">
-                @php $nc=cache()->remember('notif_'.auth()->id(),60,fn()=>\App\Models\Letter::whereIn('status',['received','under_review'])->count()); @endphp
-                <button @click="open=!open" class="relative p-2 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-white/5 dark:hover:text-gray-200 transition-all">
+            {{-- Notification Bell --}}
+            <div class="relative" x-data="notifBell()" x-init="fetchNotifs()">
+                <button @click="toggle()" class="relative p-2 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-white/5 dark:hover:text-gray-200 transition-all">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
-                    @if($nc>0)<span class="absolute top-1.5 right-1.5 w-1.5 h-1.5 bg-red-500 rounded-full"></span>@endif
+                    <span x-show="unread>0" x-cloak class="absolute top-1 right-1 min-w-[16px] h-4 flex items-center justify-center rounded-full bg-red-500 text-white text-[9px] font-bold px-1 border-2 border-white dark:border-slate-900" x-text="unread>9?'9+':unread"></span>
                 </button>
-                <div x-show="open" @click.outside="open=false" x-cloak
-                     class="absolute right-0 top-full mt-2 w-72 bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-white/8 shadow-2xl overflow-hidden z-50">
+                <div x-show="open" @click.outside="open=false" x-cloak x-transition
+                     class="absolute right-0 top-full mt-2 w-80 bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-white/8 shadow-2xl overflow-hidden z-50">
                     <div class="px-4 py-3 border-b border-gray-100 dark:border-white/5 flex items-center justify-between">
                         <span class="text-sm font-semibold text-gray-900 dark:text-white">Notifications</span>
-                        @if($nc>0)<span class="badge badge-red text-xs">{{ $nc }} pending</span>@endif
+                        <div class="flex items-center gap-2">
+                            <button x-show="unread>0" @click.stop="markAllRead()" class="text-[10px] font-medium text-blue-600 hover:text-blue-800">Mark all read</button>
+                            <span x-show="unread>0" x-cloak class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-red-100 text-red-600" x-text="unread"></span>
+                        </div>
                     </div>
-                    @if($nc>0)
-                    <a href="{{ route('admin.letters.index') }}" class="flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors">
-                        <div class="w-8 h-8 rounded-full bg-orange-100 flex items-center justify-center flex-shrink-0">
-                            <svg class="w-4 h-4 text-orange-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8"/></svg>
+                    <div class="max-h-80 overflow-y-auto" style="scrollbar-width:thin">
+                        <template x-for="n in items" :key="n.id">
+                            <a :href="n.action_url || '{{ route('admin.notifications.index') }}'" class="flex items-start gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors border-b border-gray-50 dark:border-white/3"
+                               :class="!n.read ? 'bg-blue-50/50 dark:bg-blue-500/5' : ''" @click="markRead(n.id)">
+                                <div class="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"
+                                     :class="n.priority==='danger'?'bg-red-100 text-red-600':n.priority==='warning'?'bg-amber-100 text-amber-600':n.priority==='success'?'bg-emerald-100 text-emerald-600':'bg-blue-100 text-blue-600'">
+                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <template x-if="n.priority==='danger'"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z"/></template>
+                                        <template x-if="n.priority==='warning'"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></template>
+                                        <template x-if="n.priority==='success'"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></template>
+                                        <template x-if="n.priority==='info'"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></template>
+                                    </svg>
+                                </div>
+                                <div class="flex-1 min-w-0">
+                                    <p class="text-xs font-semibold text-gray-900 dark:text-white truncate" x-text="n.title"></p>
+                                    <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2" x-text="n.message"></p>
+                                    <div class="flex items-center gap-2 mt-1">
+                                        <span x-show="n.module" class="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/10 text-gray-500 uppercase" x-text="n.module"></span>
+                                        <span class="text-[10px] text-gray-400" x-text="n.time"></span>
+                                    </div>
+                                </div>
+                                <span x-show="!n.read" class="w-2 h-2 rounded-full bg-blue-500 flex-shrink-0 mt-2"></span>
+                            </a>
+                        </template>
+                        <div x-show="items.length===0" class="px-4 py-10 text-center">
+                            <svg class="w-8 h-8 text-gray-200 mx-auto mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+                            <p class="text-xs text-gray-400">All caught up!</p>
                         </div>
-                        <div>
-                            <p class="text-xs font-medium text-gray-900 dark:text-white">{{ $nc }} letters await review</p>
-                            <p class="text-xs text-gray-400 mt-0.5">View letters →</p>
-                        </div>
-                    </a>
-                    @else
-                    <div class="px-4 py-8 text-center text-xs text-gray-400">No new notifications</div>
-                    @endif
+                    </div>
+                    <a href="{{ route('admin.notifications.index') }}" class="block px-4 py-2.5 text-center text-xs font-semibold text-blue-600 hover:bg-gray-50 dark:hover:bg-white/5 border-t border-gray-100 dark:border-white/5">View all notifications</a>
                 </div>
             </div>
-            @endcan
 
             {{-- User menu --}}
             <div class="relative" x-data="{open:false}">
@@ -418,15 +575,25 @@
         $paletteLinks[]=(['label'=>'Finance','url'=>route('admin.finance.index'),'sec'=>'Finance']);
         $paletteLinks[]=(['label'=>'Finance Categories','url'=>route('admin.finance.categories'),'sec'=>'Finance']);
         $paletteLinks[]=(['label'=>'Finance Reports','url'=>route('admin.finance.reports'),'sec'=>'Finance']);
+        $paletteLinks[]=(['label'=>'Finance Activity Log','url'=>route('admin.finance.activity-log'),'sec'=>'Finance']);
     }
     if($authu2->can('view_discipline')) $paletteLinks[]=(['label'=>'Discipline','url'=>route('admin.discipline.index'),'sec'=>'Administration']);
-    if($authu2->can('view_health')) $paletteLinks[]=(['label'=>'Health & Clinic','url'=>route('admin.health.index'),'sec'=>'Administration']);
+    if($authu2->can('view_health')){
+        $paletteLinks[]=(['label'=>'Health & Clinic','url'=>route('admin.health.index'),'sec'=>'Health']);
+        $paletteLinks[]=(['label'=>'Medical Records','url'=>route('admin.health.records'),'sec'=>'Health']);
+        $paletteLinks[]=(['label'=>'Medication Stock','url'=>route('admin.health.stock'),'sec'=>'Health']);
+        $paletteLinks[]=(['label'=>'Incident Reports','url'=>route('admin.health.incidents'),'sec'=>'Health']);
+        $paletteLinks[]=(['label'=>'Health Screenings','url'=>route('admin.health.screenings'),'sec'=>'Health']);
+        $paletteLinks[]=(['label'=>'Health Analytics','url'=>route('admin.health.analytics'),'sec'=>'Health']);
+    }
     if($authu2->can('view_transport')) $paletteLinks[]=(['label'=>'Transport','url'=>route('admin.transport.index'),'sec'=>'Administration']);
     if($authu2->can('view_letters')) $paletteLinks[]=(['label'=>'Letters','url'=>route('admin.letters.index'),'sec'=>'Administration']);
     if($authu2->can('send_announcements')) $paletteLinks[]=(['label'=>'Communication','url'=>route('admin.communication.index'),'sec'=>'Administration']);
     if($authu2->can('view_events')) $paletteLinks[]=(['label'=>'Events','url'=>route('admin.events.index'),'sec'=>'Administration']);
     if($authu2->can('manage_elections')) $paletteLinks[]=(['label'=>'Elections','url'=>route('admin.elections.index'),'sec'=>'Administration']);
     if($authu2->can('view_alumni')) $paletteLinks[]=(['label'=>'Alumni','url'=>route('admin.alumni.index'),'sec'=>'Administration']);
+    $paletteLinks[]=(['label'=>'Exeat','url'=>route('admin.exeat.index'),'sec'=>'Administration']);
+    $paletteLinks[]=(['label'=>'New Exeat Request','url'=>route('admin.exeat.create'),'sec'=>'Administration']);
     if($authu2->can('view_inventory')) $paletteLinks[]=(['label'=>'Inventory','url'=>route('admin.inventory.index'),'sec'=>'Resources']);
     if($authu2->can('view_library')) $paletteLinks[]=(['label'=>'Library','url'=>route('admin.library.index'),'sec'=>'Resources']);
     if($authu2->can('generate_certificates')){
@@ -589,7 +756,7 @@ var CMD_LINKS = @json($paletteLinks);
         renderList('');
         setTimeout(function(){ input.focus(); }, 40);
     }
-    function closePalette(){ palette.classList.remove('open'); }
+    function closePalette(){ palette.classList.remove('open'); var a = document.getElementById('cmdAjaxResults'); if(a) a.innerHTML=''; }
 
     function renderList(q){
         var term = q.toLowerCase().trim();
@@ -628,7 +795,12 @@ var CMD_LINKS = @json($paletteLinks);
         renderList(input.value);
     });
 
-    function getItems(){ return list.querySelectorAll('.cmd-item'); }
+    function getItems(){
+        var items = Array.from(list.querySelectorAll('.cmd-item'));
+        var ajax = document.getElementById('cmdAjaxResults');
+        if (ajax) items = items.concat(Array.from(ajax.querySelectorAll('.cmd-item')));
+        return items;
+    }
 
     function moveSel(dir){
         var items = getItems();
@@ -639,7 +811,73 @@ var CMD_LINKS = @json($paletteLinks);
         items[selIdx].scrollIntoView({block:'nearest'});
     }
 
-    input.addEventListener('input', function(){ renderList(this.value); });
+    var _ajaxTimer = null, _abortCtrl = null;
+    function ajaxSearch(q) {
+        if (_abortCtrl) _abortCtrl.abort();
+        _abortCtrl = new AbortController();
+        fetch('{{ route("admin.search") }}?q=' + encodeURIComponent(q), {
+            signal: _abortCtrl.signal,
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        })
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+            var container = document.getElementById('cmdAjaxResults');
+            if (!container) {
+                container = document.createElement('div');
+                container.id = 'cmdAjaxResults';
+                list.parentNode.insertBefore(container, list.nextSibling);
+            }
+            if (!d.sections || !d.sections.length) { container.innerHTML = d.results && d.results.length === 0 && q.length >= 2 ? '<div style="padding:16px;text-align:center;font-size:11px;color:#9ca3af;border-top:1px solid rgba(0,0,0,.06)">No results for "'+q+'"</div>' : ''; return; }
+            var typeColors = {
+                student:'background:#ecfdf5;color:#059669', staff:'background:#eff6ff;color:#3b82f6',
+                user:'background:#faf5ff;color:#8b5cf6', class:'background:#fff7ed;color:#f97316',
+                payment:'background:#ecfdf5;color:#059669', book:'background:#eef2ff;color:#6366f1',
+                inventory:'background:#fff7ed;color:#f97316', exeat:'background:#faf5ff;color:#8b5cf6',
+                discipline:'background:#fef2f2;color:#ef4444', course:'background:#eff6ff;color:#3b82f6',
+                event:'background:#fdf2f8;color:#ec4899'
+            };
+            var typeIcons = {
+                student:'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z',
+                staff:'M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z',
+                user:'M5.121 17.804A13.937 13.937 0 0112 16c2.5 0 4.847.655 6.879 1.804M15 10a3 3 0 11-6 0 3 3 0 016 0zm6 2a9 9 0 11-18 0 9 9 0 0118 0z',
+                payment:'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
+                book:'M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253',
+                inventory:'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4',
+                exeat:'M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1',
+                discipline:'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z',
+                course:'M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z',
+                event:'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z',
+                'class':'M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4'
+            };
+            var html = '<div style="border-top:1px solid rgba(0,0,0,.06);margin-top:4px"></div>';
+            d.sections.forEach(function(sec){
+                html += '<div class="cmd-group-label" style="padding-top:8px;display:flex;align-items:center;gap:6px">';
+                if (typeIcons[sec.icon]) html += '<svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color:#9ca3af"><path stroke-linecap="round" stroke-linejoin="round" d="'+typeIcons[sec.icon]+'"/></svg>';
+                html += sec.title + ' <span style="font-size:9px;color:#d1d5db;font-weight:400">('+sec.items.length+')</span></div>';
+                sec.items.forEach(function(r){
+                    var cs = typeColors[r.type] || 'background:#f3f4f6;color:#6b7280';
+                    var icon = typeIcons[r.type] || typeIcons['class'];
+                    html += '<a href="'+r.url+'" class="cmd-item" style="gap:10px">';
+                    html += '<div style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;'+cs+'"><svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="'+icon+'"/></svg></div>';
+                    html += '<div style="flex:1;min-width:0"><span class="cmd-item-label" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+r.label+'</span><span style="font-size:10px;color:#9ca3af;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+r.sub+'</span></div>';
+                    html += '<span style="font-size:7px;font-weight:700;text-transform:uppercase;padding:2px 5px;border-radius:4px;flex-shrink:0;letter-spacing:.3px;'+cs+'">'+r.type+'</span>';
+                    html += '</a>';
+                });
+            });
+            if (d.total) html += '<div style="padding:8px 10px;font-size:9px;color:#d1d5db;text-align:center;border-top:1px solid rgba(0,0,0,.04)">'+d.total+' result'+(d.total!==1?'s':'')+' found</div>';
+            container.innerHTML = html;
+        })
+        .catch(function(e){ if (e.name !== 'AbortError') {} });
+    }
+
+    input.addEventListener('input', function(){
+        renderList(this.value);
+        clearTimeout(_ajaxTimer);
+        var q = this.value.trim();
+        var ajaxEl = document.getElementById('cmdAjaxResults');
+        if (q.length < 2) { if (ajaxEl) ajaxEl.innerHTML = ''; return; }
+        _ajaxTimer = setTimeout(function(){ ajaxSearch(q); }, 250);
+    });
     input.addEventListener('keydown', function(e){
         if(e.key==='ArrowDown'){ e.preventDefault(); moveSel(1); }
         else if(e.key==='ArrowUp'){ e.preventDefault(); moveSel(-1); }
@@ -692,6 +930,7 @@ var CMD_LINKS = @json($paletteLinks);
         }, 180);
     }
     document.addEventListener('click', function(e){
+        if(!(e.target instanceof Element)) return;
         var a = e.target.closest('a[href]');
         if(!a || !a.href || a.href === window.location.href || a.href.startsWith(window.location.origin+'#') ||
            a.target === '_blank' || e.ctrlKey || e.metaKey || e.shiftKey || a.hasAttribute('download')) return;
@@ -926,7 +1165,7 @@ var CMD_LINKS = @json($paletteLinks);
     var dot = document.getElementById('hamburgerBadge');
     if(!dot) return;
     var total = 0;
-    document.querySelectorAll('.nav-badge').forEach(function(b){
+    document.querySelectorAll('.nav-item-text .nav-badge').forEach(function(b){
         total += parseInt(b.textContent) || 1;
     });
     if(total > 0){
@@ -985,6 +1224,7 @@ var CMD_LINKS = @json($paletteLinks);
     }
 
     document.addEventListener('mouseover', function(e) {
+        if (!(e.target instanceof Element)) return;
         if (!isCollapsed()) { if (panel) { panel.remove(); panel = null; } return; }
         var item = e.target.closest('[data-flyout]');
         if (item) { show(item); return; }
@@ -992,11 +1232,82 @@ var CMD_LINKS = @json($paletteLinks);
     });
 
     document.addEventListener('mouseleave', function(e) {
+        if (!(e.target instanceof Element)) return;
         if (!e.target.closest('.nav-flyout-panel') && !e.target.closest('[data-flyout]')) hide();
+    });
+})();
+</script>
+<script>
+/* global search uses existing cmdPalette */
+function notifBell() {
+    return {
+        open: false, items: [], unread: 0, _interval: null,
+        toggle() { this.open = !this.open; if (this.open) this.fetchNotifs(); },
+        fetchNotifs() {
+            fetch('{{ route("admin.notifications.latest") }}', { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(r => r.json()).then(d => { this.items = d.items; this.unread = d.unread; }).catch(() => {});
+        },
+        markRead(id) {
+            fetch('/admin/notifications/' + id + '/read', { method: 'POST', headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Accept': 'application/json' } })
+                .then(() => { const n = this.items.find(i => i.id === id); if (n && !n.read) { n.read = true; this.unread = Math.max(0, this.unread - 1); } });
+        },
+        markAllRead() {
+            fetch('{{ route("admin.notifications.mark-all") }}', { method: 'POST', headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Accept': 'application/json' } })
+                .then(() => { this.items.forEach(n => n.read = true); this.unread = 0; });
+        },
+        init() { this._interval = setInterval(() => this.fetchNotifs(), 60000); },
+        destroy() { clearInterval(this._interval); }
+    };
+}
+
+// ── Push Notification Subscription ──
+(function(){
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+
+    navigator.serviceWorker.ready.then(function(reg) {
+        reg.pushManager.getSubscription().then(function(existing) {
+            if (existing) return; // already subscribed
+
+            Notification.requestPermission().then(function(perm) {
+                if (perm !== 'granted') return;
+
+                // Fetch the VAPID public key first
+                fetch('/admin/push/vapid-key', { headers: { 'Accept': 'application/json' } })
+                    .then(function(r) { return r.json(); })
+                    .then(function(data) {
+                        if (!data.key) return; // VAPID not configured — bail silently
+
+                        var key = data.key.replace(/-/g,'+').replace(/_/g,'/');
+                        var raw = atob(key);
+                        var arr = new Uint8Array(raw.length);
+                        for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+
+                        return reg.pushManager.subscribe({
+                            userVisibleOnly: true,
+                            applicationServerKey: arr
+                        });
+                    })
+                    .then(function(sub) {
+                        if (!sub) return;
+                        var json = sub.toJSON();
+                        fetch('/admin/push/subscribe', {
+                            method: 'POST',
+                            headers: {
+                                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json'
+                            },
+                            body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys })
+                        });
+                    })
+                    .catch(function() {}); // ignore — non-critical feature
+            });
+        });
     });
 })();
 </script>
 @stack('scripts')
 @include('partials.session-timeout')
+<script>if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});</script>
 </body>
 </html>

@@ -151,7 +151,7 @@ class AdmissionFormController extends Controller
             'g2_occupation'     => 'required|string|max:100',
             'g2_hometown'       => 'required|string|max:100',
             'g2_address'        => 'required|string|max:255',
-            'photo'             => 'nullable|image|mimes:jpg,jpeg,png|max:5120', // multipart cropped photo
+            'photo'             => 'nullable|image|mimes:jpg,jpeg,png|max:' . (school_setting('photo_max_size_kb', 5120)),
             'photo_data'        => 'nullable|string', // legacy base64 fallback
         ], [
             'place_of_birth.required'    => 'Place of birth is required.',

@@ -15,6 +15,7 @@ class InventoryItem extends Model
     public function category(): BelongsTo   { return $this->belongsTo(InventoryCategory::class, 'inventory_category_id'); }
     public function batches(): HasMany      { return $this->hasMany(InventoryBatch::class); }
     public function issuances(): HasMany    { return $this->hasMany(InventoryIssuance::class); }
+    public function reorderRequests(): HasMany { return $this->hasMany(InventoryReorderRequest::class); }
 
     public function activeBatches(): HasMany {
         return $this->hasMany(InventoryBatch::class)->where('quantity_remaining', '>', 0);
