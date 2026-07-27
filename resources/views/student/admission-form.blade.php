@@ -1332,14 +1332,15 @@
                             <div class="info-cell-label">Contact</div>
                             <div class="info-cell-val">{{ $student->contact ?? '—' }}</div>
                         </div>
+                        @php $isPendingBoarder = $student->status === 'Boarding' && $student->is_full; @endphp
                         <div class="info-cell">
                             <div class="info-cell-label">Status</div>
-                            <div class="info-cell-val">{{ $student->status ?? '—' }}</div>
+                            <div class="info-cell-val">{{ $student->status ?? '—' }}{{ $isPendingBoarder ? ' (Pending)' : '' }}</div>
                         </div>
                         @if ($autoAssignHouses && $student->house)
                             <div class="info-cell">
                                 <div class="info-cell-label">House</div>
-                                <div class="info-cell-val">{{ $student->house->name }}</div>
+                                <div class="info-cell-val">{{ $student->house->name }}{{ $isPendingBoarder ? ' (Pending)' : '' }}</div>
                             </div>
                         @endif
                         <div class="info-cell">

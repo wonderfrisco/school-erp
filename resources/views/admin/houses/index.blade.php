@@ -268,7 +268,7 @@
                 {{-- View students --}}
                 <a href="{{ route('admin.houses.show', $house) }}"
                    title="View Students"
-                   class="p-2 rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 transition-colors">
+                   class="p-2 rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shadow-sm hover:bg-emerald-100 dark:hover:bg-emerald-500/20 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm transition-all duration-150 cursor-pointer">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
                     </svg>
@@ -277,7 +277,7 @@
                 <div class="relative" x-data="{ open: false }">
                     <button @click="open=!open" @click.outside="open=false"
                             title="Download list"
-                            class="p-2 rounded-xl border border-violet-200 dark:border-violet-500/30 bg-violet-50 dark:bg-violet-500/10 text-violet-600 dark:text-violet-400 hover:bg-violet-100 dark:hover:bg-violet-500/20 transition-colors">
+                            class="p-2 rounded-xl border border-violet-200 dark:border-violet-500/30 bg-violet-50 dark:bg-violet-500/10 text-violet-600 dark:text-violet-400 shadow-sm hover:bg-violet-100 dark:hover:bg-violet-500/20 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm transition-all duration-150 cursor-pointer">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                         </svg>
@@ -300,7 +300,7 @@
                 {{-- Edit --}}
                 <a href="{{ route('admin.houses.edit', $house) }}"
                    title="Edit House"
-                   class="p-2 rounded-xl border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-500/20 transition-colors">
+                   class="p-2 rounded-xl border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 shadow-sm hover:bg-blue-100 dark:hover:bg-blue-500/20 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm transition-all duration-150 cursor-pointer">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
                     </svg>
@@ -311,7 +311,7 @@
                     <button type="button"
                             title="{{ $house->is_closed ? 'Re-open House' : 'Close House' }}"
                             onclick="_showModal({title:'{{ $house->is_closed ? 'Re-open' : 'Close' }} house?',text:'{{ addslashes($house->name) }} will be marked as {{ $house->is_closed ? 'open' : 'closed' }}.',confirmText:'{{ $house->is_closed ? 'Yes, re-open' : 'Yes, close it' }}',danger:{{ $house->is_closed ? 'false' : 'true' }}}).then(ok=>ok&&document.getElementById('toggle-closed-{{ $house->id }}').submit())"
-                            class="p-2 rounded-xl border transition-colors
+                            class="p-2 rounded-xl border shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm transition-all duration-150 cursor-pointer
                                 {{ $house->is_closed
                                     ? 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-500/20'
                                     : 'border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-500 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20' }}">
@@ -326,18 +326,20 @@
                         @endif
                     </button>
                 </form>
-                {{-- Delete --}}
+                {{-- Delete — hidden while the house still has students assigned --}}
+                @if($house->students_count === 0)
                 <form method="POST" action="{{ route('admin.houses.destroy', $house) }}" id="del-grid-{{ $house->id }}">
                     @csrf @method('DELETE')
                     <button type="button"
                             title="Delete House"
-                            onclick="_showModal({title:'Delete {{ addslashes($house->name) }}?',text:'This is permanent. The house must have no active students.',confirmText:'Yes, delete',danger:true}).then(ok=>ok&&document.getElementById('del-grid-{{ $house->id }}').submit())"
-                            class="p-2 rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-500 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20 transition-colors">
+                            onclick="_showModal({title:'Delete {{ addslashes($house->name) }}?',text:'This is permanent.',confirmText:'Yes, delete',danger:true}).then(ok=>ok&&document.getElementById('del-grid-{{ $house->id }}').submit())"
+                            class="p-2 rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-500 dark:text-red-400 shadow-sm hover:bg-red-100 dark:hover:bg-red-500/20 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm transition-all duration-150 cursor-pointer">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
                         </svg>
                     </button>
                 </form>
+                @endif
                 @endcan
             </div>
         </div>
@@ -413,7 +415,7 @@
                         <div class="flex items-center justify-end gap-1.5">
                             <a href="{{ route('admin.houses.show', $house) }}"
                                title="View Students"
-                               class="p-1.5 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 transition-colors">
+                               class="p-1.5 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shadow-sm hover:bg-emerald-100 dark:hover:bg-emerald-500/20 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm transition-all duration-150 cursor-pointer">
                                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
                                 </svg>
@@ -421,7 +423,7 @@
                             @can('manage_houses')
                             <a href="{{ route('admin.houses.edit', $house) }}"
                                title="Edit House"
-                               class="p-1.5 rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-500/20 transition-colors">
+                               class="p-1.5 rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 shadow-sm hover:bg-blue-100 dark:hover:bg-blue-500/20 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm transition-all duration-150 cursor-pointer">
                                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
                                 </svg>
@@ -431,7 +433,7 @@
                                 <button type="button"
                                         title="{{ $house->is_closed ? 'Re-open House' : 'Close House' }}"
                                         onclick="_showModal({title:'{{ $house->is_closed ? 'Re-open' : 'Close' }} house?',text:'{{ addslashes($house->name) }} will be marked as {{ $house->is_closed ? 'open' : 'closed' }}.',confirmText:'{{ $house->is_closed ? 'Yes, re-open' : 'Yes, close it' }}',danger:{{ $house->is_closed ? 'false' : 'true' }}}).then(ok=>ok&&document.getElementById('toggle-closed-list-{{ $house->id }}').submit())"
-                                        class="p-1.5 rounded-lg border transition-colors
+                                        class="p-1.5 rounded-lg border shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm transition-all duration-150 cursor-pointer
                                             {{ $house->is_closed
                                                 ? 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-500/20'
                                                 : 'border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-500 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20' }}">
@@ -448,29 +450,32 @@
                             </form>
                             <a href="{{ route('admin.houses.download', ['house' => $house, 'fmt' => 'excel']) }}"
                                title="Download Excel"
-                               class="p-1.5 rounded-lg border border-violet-200 dark:border-violet-500/30 bg-violet-50 dark:bg-violet-500/10 text-violet-600 dark:text-violet-400 hover:bg-violet-100 dark:hover:bg-violet-500/20 transition-colors">
+                               class="p-1.5 rounded-lg border border-violet-200 dark:border-violet-500/30 bg-violet-50 dark:bg-violet-500/10 text-violet-600 dark:text-violet-400 shadow-sm hover:bg-violet-100 dark:hover:bg-violet-500/20 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm transition-all duration-150 cursor-pointer">
                                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                                 </svg>
                             </a>
                             <a href="{{ route('admin.houses.download', ['house' => $house, 'fmt' => 'pdf']) }}"
                                title="Download PDF"
-                               class="p-1.5 rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-500 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20 transition-colors">
+                               class="p-1.5 rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-500 dark:text-red-400 shadow-sm hover:bg-red-100 dark:hover:bg-red-500/20 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm transition-all duration-150 cursor-pointer">
                                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
                                 </svg>
                             </a>
+                            {{-- Delete — hidden while the house still has students assigned --}}
+                            @if($house->students_count === 0)
                             <form method="POST" action="{{ route('admin.houses.destroy', $house) }}" id="del-list-{{ $house->id }}">
                                 @csrf @method('DELETE')
                                 <button type="button"
                                         title="Delete House"
-                                        onclick="_showModal({title:'Delete {{ addslashes($house->name) }}?',text:'This is permanent. The house must have no active students.',confirmText:'Yes, delete',danger:true}).then(ok=>ok&&document.getElementById('del-list-{{ $house->id }}').submit())"
-                                        class="p-1.5 rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-500 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20 transition-colors">
+                                        onclick="_showModal({title:'Delete {{ addslashes($house->name) }}?',text:'This is permanent.',confirmText:'Yes, delete',danger:true}).then(ok=>ok&&document.getElementById('del-list-{{ $house->id }}').submit())"
+                                        class="p-1.5 rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-500 dark:text-red-400 shadow-sm hover:bg-red-100 dark:hover:bg-red-500/20 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm transition-all duration-150 cursor-pointer">
                                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
                                     </svg>
                                 </button>
                             </form>
+                            @endif
                             @endcan
                         </div>
                     </td>

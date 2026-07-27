@@ -5,13 +5,14 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 class RolesPermissionsSeeder extends Seeder
 {
     public function run(): void
     {
         // Reset cached roles and permissions
-        app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
 
         $permissions = [
             // Students
@@ -76,6 +77,8 @@ class RolesPermissionsSeeder extends Seeder
             // Academic Setup
             'manage_programs', 'manage_academic_years', 'manage_terms',
             'manage_subjects', 'manage_classes',
+            // Academic Planning (schemes of work & lesson plans)
+            'view_planning', 'manage_planning', 'approve_lesson_plans',
             // Timetable
             'view_timetable', 'manage_timetable', 'manage_timetable_periods',
             'manage_timetable_rooms', 'manage_timetable_requirements',
@@ -138,6 +141,7 @@ class RolesPermissionsSeeder extends Seeder
                 'manage_users', 'manage_roles', 'assign_roles', 'view_users',
                 'manage_settings', 'view_audit_logs',
                 'manage_programs', 'manage_academic_years', 'manage_terms', 'manage_subjects', 'manage_classes',
+                'view_planning', 'manage_planning', 'approve_lesson_plans',
                 'view_timetable', 'manage_timetable', 'manage_timetable_periods',
                 'manage_timetable_rooms', 'manage_timetable_requirements',
                 'generate_timetable', 'manage_substitutions',
@@ -175,6 +179,7 @@ class RolesPermissionsSeeder extends Seeder
                 'manage_letters', 'view_letters', 'respond_letters',
                 'view_users', 'view_audit_logs',
                 'manage_programs',
+                'view_planning', 'manage_planning', 'approve_lesson_plans',
                 'view_timetable', 'manage_timetable', 'manage_timetable_periods',
                 'manage_timetable_rooms', 'manage_timetable_requirements',
                 'generate_timetable', 'manage_substitutions',
@@ -209,6 +214,7 @@ class RolesPermissionsSeeder extends Seeder
                 'view_exeat', 'manage_exeat', 'approve_exeat',
                 'manage_calendar',
                 'view_lms', 'view_pta',
+                'view_planning', 'approve_lesson_plans',
                 'apply_leave',
             ],
 
@@ -224,6 +230,7 @@ class RolesPermissionsSeeder extends Seeder
                 'vote_in_elections', 'view_election_results',
                 'view_timetable', 'manage_timetable_requirements', 'view_teaching_load',
                 'view_lms', 'create_courses',
+                'view_planning', 'manage_planning', 'approve_lesson_plans',
                 'apply_leave',
             ],
 
@@ -236,6 +243,7 @@ class RolesPermissionsSeeder extends Seeder
                 'vote_in_elections', 'view_election_results',
                 'view_timetable',
                 'view_lms', 'create_courses',
+                'view_planning', 'manage_planning',
                 'apply_leave',
             ],
 
@@ -252,6 +260,7 @@ class RolesPermissionsSeeder extends Seeder
                 'vote_in_elections', 'view_election_results',
                 'view_timetable',
                 'view_lms', 'create_courses',
+                'view_planning', 'manage_planning',
                 'apply_leave',
             ],
 
@@ -263,12 +272,25 @@ class RolesPermissionsSeeder extends Seeder
                 'vote_in_elections', 'view_election_results',
                 'view_timetable', 'view_teaching_load',
                 'view_lms', 'create_courses',
+                'view_planning', 'manage_planning',
                 'apply_leave',
             ],
 
             'librarian' => [
                 'manage_library', 'view_library', 'view_students', 'view_staff',
                 'manage_books', 'issue_books', 'manage_fines',
+            ],
+
+            'health_clinic' => [
+                'manage_health', 'view_health',
+                'view_students',
+                'view_events',
+                'apply_leave',
+            ],
+
+            'pta' => [
+                'manage_pta', 'view_pta',
+                'view_events',
             ],
 
             'storekeeper' => [
@@ -326,6 +348,6 @@ class RolesPermissionsSeeder extends Seeder
             $role->syncPermissions($permsToSync);
         }
 
-        $this->command->info('Roles and permissions seeded: ' . count($rolesConfig) . ' roles, ' . count($permissions) . ' permissions.');
+        $this->command->info('Roles and permissions seeded: '.count($rolesConfig).' roles, '.count($permissions).' permissions.');
     }
 }

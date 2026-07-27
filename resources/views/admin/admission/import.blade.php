@@ -8,169 +8,66 @@
 @endsection
 
 @push('styles')
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
-/* ═══════════════════════════════════════════════
-   IMPORT PAGE — DESIGN SYSTEM
-═══════════════════════════════════════════════ */
-
 :root {
-  --c-bg:        #f8f9fc;
-  --c-surface:   #ffffff;
-  --c-border:    #e4e7ef;
-  --c-muted:     #6b7280;
-  --c-text:      #111827;
-  --c-accent:    #4f46e5;
-  --c-accent-lt: #eef2ff;
-  --c-success:   #059669;
-  --c-warn:      #d97706;
-  --c-danger:    #dc2626;
-  --mono: 'JetBrains Mono', 'Fira Code', monospace;
-  --radius: 14px;
-  --shadow-sm: 0 1px 3px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04);
-  --shadow-md: 0 4px 16px rgba(0,0,0,.08), 0 2px 6px rgba(0,0,0,.04);
+  --ip-border: #e5e7eb;
+  --ip-muted:  #9ca3af;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
-
 .dark {
-  --c-bg:      #0d1117;
-  --c-surface: #161b22;
-  --c-border:  rgba(255,255,255,.08);
-  --c-muted:   #8b949e;
-  --c-text:    #f0f6fc;
-  --c-accent-lt: rgba(79,70,229,.18);
+  --ip-border: rgba(255,255,255,.08);
 }
 
-body { background: var(--c-bg); }
+[x-cloak] { display: none !important; }
 
-/* ── Surface / Panel ── */
-.ip-panel {
-  background: var(--c-surface);
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-sm);
+/* ── Drop zone ── */
+.dropzone {
+  border: 2px dashed var(--ip-border); border-radius: 14px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 44px 24px; cursor: pointer;
+  transition: border-color .2s, background .2s;
+  background: transparent; position: relative;
+}
+.dropzone:hover, .dropzone.is-over {
+  border-color: var(--primary, #10b981);
+  background: var(--primary-soft, rgba(16,185,129,.06));
+}
+.dropzone.has-file {
+  border-style: solid; border-color: #10b981;
+  background: rgba(16,185,129,.05);
 }
 
-/* ── Type selector ── */
-.type-btn {
-  position: relative;
-  display: flex; flex-direction: column;
-  padding: 20px; border-radius: 12px; cursor: pointer;
-  border: 1.5px solid var(--c-border);
-  background: var(--c-surface);
-  transition: border-color .15s, box-shadow .15s, background .15s;
-  text-align: left; width: 100%;
-}
-.type-btn:hover {
-  border-color: #a5b4fc;
-  box-shadow: 0 0 0 3px rgba(99,102,241,.08);
-}
-.type-btn.is-active {
-  border-color: var(--c-accent);
-  background: var(--c-accent-lt);
-  box-shadow: 0 0 0 4px rgba(99,102,241,.12);
-}
-.type-btn.is-recommended {
-  border-color: #a5b4fc;
-}
-.type-btn .badge-dot {
-  position: absolute; top: 14px; right: 14px;
-  width: 20px; height: 20px; border-radius: 50%;
-  background: var(--c-accent); display: none;
-  align-items: center; justify-content: center;
-}
-.type-btn.is-active .badge-dot { display: flex; }
-.type-icon {
-  width: 44px; height: 44px; border-radius: 10px;
-  display: flex; align-items: center; justify-content: center;
-  margin-bottom: 14px; flex-shrink: 0;
-}
-.type-label { font-size: 14px; font-weight: 600; color: var(--c-text); margin-bottom: 5px; }
-.type-desc  { font-size: 12px; color: var(--c-muted); line-height: 1.5; flex: 1; }
+/* ── Progress ring ── */
+.ring-wrap { position: relative; width: 88px; height: 88px; }
+.ring-svg { transform: rotate(-90deg); }
+.ring-track { stroke: var(--ip-border); stroke-width: 6; fill: none; }
+.ring-fill  { stroke: var(--primary, #10b981); stroke-width: 6; fill: none; stroke-linecap: round;
+              stroke-dasharray: 251.2; transition: stroke-dashoffset .5s ease; }
+.ring-fill.warn { stroke: #d97706; }
 
-/* ── Recommended badge ── */
-.badge-recommended {
-  display: inline-flex; align-items: center; gap: 3px;
-  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
-  padding: 2px 7px; border-radius: 99px;
-  background: #dbeafe; color: #1d4ed8;
-  margin-bottom: 10px; width: fit-content;
-}
-.dark .badge-recommended { background: rgba(37,99,235,.2); color: #93c5fd; }
+/* ── Progress bar ── */
+.prog-bar { height: 5px; background: var(--ip-border); border-radius: 99px; overflow: hidden; }
+.prog-fill { height: 100%; border-radius: 99px; transition: width .5s ease;
+             background: linear-gradient(90deg, #059669, #34d399); }
 
 /* ── Column chips ── */
 .col-chip {
   display: inline-flex; align-items: center;
   padding: 3px 8px; border-radius: 6px; gap: 3px;
   font-family: var(--mono); font-size: 11px; font-weight: 500;
-  white-space: nowrap; border: 1px solid transparent;
-  background: #f3f4f6; color: #374151; border-color: #e5e7eb;
+  white-space: nowrap; border: 1px solid #e5e7eb;
+  background: #f3f4f6; color: #374151;
 }
 .dark .col-chip { background: rgba(255,255,255,.06); color: #d1d5db; border-color: rgba(255,255,255,.1); }
 .col-chip.req { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
 .dark .col-chip.req { background: rgba(220,38,38,.12); color: #fca5a5; border-color: rgba(220,38,38,.25); }
 
-/* ── Drop zone ── */
-.dropzone {
-  border: 2px dashed var(--c-border); border-radius: 12px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding: 48px 24px; cursor: pointer;
-  transition: border-color .2s, background .2s;
-  background: transparent; position: relative;
-}
-.dropzone:hover, .dropzone.is-over {
-  border-color: var(--c-accent);
-  background: var(--c-accent-lt);
-}
-.dropzone.has-file {
-  border-style: solid; border-color: var(--c-success);
-  background: rgba(5,150,105,.04);
-}
-
-/* ── Progress ring ── */
-.ring-wrap { position: relative; width: 88px; height: 88px; }
-.ring-svg { transform: rotate(-90deg); }
-.ring-track { stroke: var(--c-border); stroke-width: 6; fill: none; }
-.ring-fill  { stroke: var(--c-accent); stroke-width: 6; fill: none; stroke-linecap: round;
-              stroke-dasharray: 251.2; transition: stroke-dashoffset .5s ease; }
-.ring-fill.done { stroke: var(--c-success); }
-.ring-fill.warn { stroke: var(--c-warn); }
-.ring-label {
-  position: absolute; inset: 0; display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  font-weight: 700; font-size: 15px; color: var(--c-text);
-}
-
-/* ── Progress bar ── */
-.prog-bar { height: 5px; background: var(--c-border); border-radius: 99px; overflow: hidden; }
-.prog-fill { height: 100%; border-radius: 99px; transition: width .5s ease;
-             background: linear-gradient(90deg, #4f46e5, #7c3aed); }
-.prog-fill.done { background: linear-gradient(90deg, #059669, #10b981); }
-
-/* ── Step rail ── */
-.step-rail { display: flex; align-items: center; gap: 0; }
-.step-node {
-  width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 12px; font-weight: 700; border: 2px solid var(--c-border);
-  color: var(--c-muted); background: var(--c-surface);
-  transition: all .2s;
-}
-.step-node.active { border-color: var(--c-accent); background: var(--c-accent); color: #fff; }
-.step-node.done   { border-color: var(--c-success); background: var(--c-success); color: #fff; }
-.step-line { flex: 1; height: 2px; background: var(--c-border); transition: background .3s; }
-.step-line.done { background: var(--c-success); }
-.step-meta { font-size: 11.5px; font-weight: 500; margin-top: 6px; color: var(--c-muted); text-align: center; }
-.step-meta.active { color: var(--c-accent); }
-.step-meta.done   { color: var(--c-success); }
-
-/* ── Stat card ── */
-.stat-box {
-  padding: 16px; border-radius: 10px; border: 1px solid var(--c-border);
-  background: var(--c-surface); text-align: center;
-}
-.stat-box .stat-num { font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
-.stat-box .stat-lbl { font-size: 11px; color: var(--c-muted); margin-top: 2px; font-weight: 500; text-transform: uppercase; letter-spacing: .05em; }
+/* ── Ref rows ── */
+.ref-row { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--ip-border); }
+.ref-row:last-child { border-bottom: none; }
+.ref-key { font-family: var(--mono); font-size: 11px; color: #047857; background: rgba(16,185,129,.1); border-radius: 5px; padding: 2px 7px; flex-shrink: 0; }
+.dark .ref-key { color: #6ee7b7; background: rgba(16,185,129,.15); }
+.ref-val { font-size: 11.5px; color: var(--ip-muted); }
 
 /* ── Error log ── */
 .error-log {
@@ -182,90 +79,54 @@ body { background: var(--c-bg); }
 .error-log p { font-family: var(--mono); font-size: 11px; color: #b91c1c; line-height: 1.6; }
 .dark .error-log p { color: #fca5a5; }
 
-/* ── Tip row ── */
-.tip-card {
-  display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px;
-  border-radius: 10px; background: var(--c-bg);
-  border: 1px solid var(--c-border);
-}
-.tip-icon { width: 28px; height: 28px; border-radius: 7px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-
-/* ── Transitions ── */
-[x-cloak] { display: none !important; }
-.slide-fade-enter { opacity: 0; transform: translateX(12px); }
-.slide-fade-leave { opacity: 0; transform: translateX(-12px); }
-
-/* ── Ref table ── */
-.ref-row { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--c-border); }
-.ref-row:last-child { border-bottom: none; }
-.ref-key { font-family: var(--mono); font-size: 11.5px; color: #4338ca; background: #eef2ff; border-radius: 5px; padding: 2px 7px; flex-shrink: 0; }
-.dark .ref-key { color: #a5b4fc; background: rgba(99,102,241,.15); }
-.ref-val { font-size: 12px; color: var(--c-muted); }
-
 /* ── Preview table ── */
 .preview-wrap {
-  border: 1px solid var(--c-border);
-  border-radius: 10px;
+  border: 1px solid var(--ip-border);
+  border-radius: 12px;
   overflow: hidden;
   margin-top: 14px;
 }
 .preview-header {
   display: flex; align-items: center; justify-content: space-between;
   padding: 10px 16px;
-  background: var(--c-bg);
-  border-bottom: 1px solid var(--c-border);
+  background: #f9fafb;
+  border-bottom: 1px solid var(--ip-border);
 }
-.preview-scroll { overflow-x: auto; max-height: 280px; overflow-y: auto; }
+.dark .preview-header { background: rgba(255,255,255,.03); }
+.preview-scroll { overflow-x: auto; max-height: 300px; overflow-y: auto; }
 .preview-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .preview-table thead tr {
   position: sticky; top: 0; z-index: 2;
-  background: #f8f9fc; border-bottom: 2px solid var(--c-border);
+  background: #f9fafb; border-bottom: 2px solid var(--ip-border);
 }
-.dark .preview-table thead tr { background: #1a2230; }
+.dark .preview-table thead tr { background: #1f2937; }
 .preview-table th {
   padding: 8px 12px; text-align: left; font-size: 10.5px; font-weight: 700;
-  text-transform: uppercase; letter-spacing: .06em; color: var(--c-muted);
+  text-transform: uppercase; letter-spacing: .06em; color: var(--ip-muted);
   white-space: nowrap; font-family: var(--mono);
 }
 .preview-table th.is-required { color: #b91c1c; }
 .dark .preview-table th.is-required { color: #fca5a5; }
 .preview-table td {
-  padding: 7px 12px; color: var(--c-text); white-space: nowrap;
-  border-bottom: 1px solid var(--c-border); max-width: 180px;
+  padding: 7px 12px; color: inherit; white-space: nowrap;
+  border-bottom: 1px solid var(--ip-border); max-width: 180px;
   overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 11.5px;
 }
 .preview-table tbody tr:last-child td { border-bottom: none; }
-.preview-table tbody tr:hover td { background: rgba(99,102,241,.03); }
+.preview-table tbody tr:hover td { background: rgba(16,185,129,.04); }
 .preview-table td.is-empty { color: #d1d5db; font-style: italic; }
 .dark .preview-table td.is-empty { color: #4b5563; }
 .preview-table td.is-error { background: #fef2f2; color: #dc2626; }
 .dark .preview-table td.is-error { background: rgba(220,38,38,.08); }
-.preview-table .row-num { color: var(--c-muted); font-size: 10.5px; text-align: right; padding-right: 8px; min-width: 36px; }
+.preview-table .row-num { color: var(--ip-muted); font-size: 10.5px; text-align: right; padding-right: 8px; min-width: 36px; }
 .v-ok  { color: #059669; }
 .v-err { color: #dc2626; font-weight: 600; }
-.v-warn { color: #d97706; }
 .more-rows {
   padding: 8px 16px; text-align: center;
-  font-size: 11.5px; color: var(--c-muted);
-  background: var(--c-bg); border-top: 1px solid var(--c-border);
+  font-size: 11.5px; color: var(--ip-muted);
+  background: #f9fafb; border-top: 1px solid var(--ip-border);
 }
-
-/* ── Import history ── */
-.history-row {
-  display: flex; align-items: center; gap: 14px;
-  padding: 11px 20px; border-bottom: 1px solid var(--c-border);
-  transition: background .15s;
-}
-.history-row:last-child { border-bottom: none; }
-.history-row:hover { background: rgba(99,102,241,.03); }
-.history-badge {
-  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
-  padding: 2px 8px; border-radius: 99px; flex-shrink: 0;
-}
-.history-badge.ges      { background: #dbeafe; color: #1d4ed8; }
-.history-badge.protocol { background: #fef3c7; color: #92400e; }
-.history-badge.full     { background: #dcfce7; color: #14532d; }
-.history-badge.failed   { background: #fee2e2; color: #991b1b; }
+.dark .more-rows { background: rgba(255,255,255,.03); }
 
 @keyframes fadeSlide {
   from { opacity:0; transform: translateY(6px); }
@@ -276,561 +137,603 @@ body { background: var(--c-bg); }
 @endpush
 
 @section('content')
-<div x-data="importApp()" class="max-w-4xl mx-auto space-y-5">
+<div x-data="importApp()" class="space-y-5">
 
-  {{-- ═══ HEADER ═══ --}}
-  <div class="flex items-start justify-between gap-4">
+  {{-- ═══ HEADER + STEP INDICATOR ═══ --}}
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
     <div>
-      <h1 style="font-size:22px;font-weight:800;letter-spacing:-.025em;color:var(--c-text)">
-        Student Import
-      </h1>
-      <p style="font-size:13px;color:var(--c-muted);margin-top:4px">
+      <h1 class="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Student Import</h1>
+      <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">
         Bulk-import students from Excel or CSV &mdash; GES placement, protocol list, or full data migration.
       </p>
     </div>
-  </div>
 
-  {{-- ═══ STEP RAIL ═══ --}}
-  <div class="ip-panel p-5">
-    <div class="flex items-start">
-      {{-- step 1 --}}
-      <div class="flex flex-col items-center w-24 flex-shrink-0">
-        <div class="step-node" :class="step===1?'active':step>1?'done':''">
-          <template x-if="step>1"><svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg></template>
-          <span x-show="step<=1">1</span>
-        </div>
-        <span class="step-meta" :class="step===1?'active':step>1?'done':''">Import Type</span>
-      </div>
-      <div class="step-line mt-3.5 mx-1" :class="step>1?'done':''"></div>
-      {{-- step 2 --}}
-      <div class="flex flex-col items-center w-24 flex-shrink-0">
-        <div class="step-node" :class="step===2?'active':step>2?'done':''">
-          <template x-if="step>2"><svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg></template>
-          <span x-show="step<=2">2</span>
-        </div>
-        <span class="step-meta" :class="step===2?'active':step>2?'done':''">Upload &amp; Validate</span>
-      </div>
-      <div class="step-line mt-3.5 mx-1" :class="step>2?'done':''"></div>
-      {{-- step 3 --}}
-      <div class="flex flex-col items-center w-24 flex-shrink-0">
-        <div class="step-node" :class="step===3?'active':done?'done':''">
-          <template x-if="done"><svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg></template>
-          <span x-show="!done">3</span>
-        </div>
-        <span class="step-meta" :class="step===3?'active':''">Review &amp; Confirm</span>
-      </div>
-    </div>
-  </div>
-
-  {{-- ═══ STEP 1: CHOOSE TYPE ═══ --}}
-  <div x-show="step===1" x-cloak class="space-y-4">
-    <div class="ip-panel p-5">
-      <p style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--c-muted);margin-bottom:14px">
-        Select Import Mode
-      </p>
-      <div class="grid grid-cols-3 gap-3">
-
-        {{-- GES (Recommended) --}}
-        <button type="button" class="type-btn is-recommended" :class="type==='ges'?'is-active':''" @click="type='ges'">
-          <div class="badge-dot">
-            <svg class="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
-          </div>
-          <div class="badge-recommended">
-            <svg style="width:9px;height:9px" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
-            Recommended
-          </div>
-          <div class="type-icon" style="background:#eff6ff">
-            <svg class="w-5 h-5" style="color:#2563eb" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-          </div>
-          <div class="type-label">GES / CSSPS</div>
-          <div class="type-desc">Standard GES/CSSPS placement file with index numbers, names, gender and programme. Use this for new student admissions from CSSPS.</div>
-          <div style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap">
-            <span style="font-size:10.5px;font-weight:600;background:#dbeafe;color:#1d4ed8;padding:2px 7px;border-radius:4px">14 columns</span>
-            <span style="font-size:10.5px;font-weight:600;background:#f0fdf4;color:#166534;padding:2px 7px;border-radius:4px">.xlsx / .csv</span>
-          </div>
-        </button>
-
-        {{-- Protocol --}}
-        <button type="button" class="type-btn" :class="type==='protocol'?'is-active':''" @click="type='protocol'">
-          <div class="badge-dot">
-            <svg class="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
-          </div>
-          <div class="type-icon" style="background:#fffbeb">
-            <svg class="w-5 h-5" style="color:#d97706" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
-          </div>
-          <div class="type-label">Protocol List</div>
-          <div class="type-desc">Headmaster's nominated list — same format as GES but marks these students as headmaster-nominated (protocol admissions).</div>
-          <div style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap">
-            <span style="font-size:10.5px;font-weight:600;background:#fef3c7;color:#92400e;padding:2px 7px;border-radius:4px">14 columns</span>
-            <span style="font-size:10.5px;font-weight:600;background:#fef3c7;color:#92400e;padding:2px 7px;border-radius:4px">.xlsx / .csv</span>
-            <span style="font-size:10.5px;font-weight:600;background:#fef3c7;color:#92400e;padding:2px 7px;border-radius:4px">⭐ Protocol</span>
-          </div>
-        </button>
-
-        {{-- Full --}}
-        <button type="button" class="type-btn" :class="type==='full'?'is-active':''" @click="type='full'">
-          <div class="badge-dot">
-            <svg class="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
-          </div>
-          <div class="type-icon" style="background:#f0fdf4">
-            <svg class="w-5 h-5" style="color:#059669" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/></svg>
-          </div>
-          <div class="type-label">Full Migration</div>
-          <div class="type-desc">Complete records including class, house, guardians, NHIS, and all profile fields. Use this when migrating from another system.</div>
-          <div style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap">
-            <span style="font-size:10.5px;font-weight:600;background:#dcfce7;color:#14532d;padding:2px 7px;border-radius:4px">28 columns</span>
-            <span style="font-size:10.5px;font-weight:600;background:#dcfce7;color:#14532d;padding:2px 7px;border-radius:4px">.xlsx / .csv</span>
-            <span style="font-size:10.5px;font-weight:600;background:#dcfce7;color:#14532d;padding:2px 7px;border-radius:4px">All fields</span>
-          </div>
-        </button>
-      </div>
-    </div>
-
-    {{-- Academic Year selector — Full Migration only, shown in Step 1 --}}
-    <template x-if="type === 'full'">
-      <div style="padding:16px 20px;border-radius:12px;background:linear-gradient(135deg,#f0fdf4,#ecfdf5);border:1.5px solid #86efac">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
-          <div style="width:30px;height:30px;border-radius:8px;background:#dcfce7;display:flex;align-items:center;justify-content:center;flex-shrink:0">
-            <svg style="width:15px;height:15px;color:#16a34a" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-            </svg>
-          </div>
-          <div>
-            <p style="font-size:12.5px;font-weight:700;color:#14532d;line-height:1.2">Academic Year</p>
-            <p style="font-size:11.5px;color:#166534;margin-top:2px">Imported students will be enrolled in this year</p>
-          </div>
-        </div>
-        <select x-model="academicYearId"
-                class="bg-white dark:bg-slate-800 dark:text-gray-200 dark:border-emerald-500/40"
-                style="width:100%;padding:9px 12px;border-radius:8px;border:1.5px solid #86efac;font-size:13px;font-weight:500;outline:none;cursor:pointer"
-                @focus="$el.style.borderColor='#22c55e'" @blur="$el.style.borderColor='#86efac'">
-          <option value="">— No specific year (active year used) —</option>
-          @foreach($academicYears as $ay)
-          <option value="{{ $ay->id }}" {{ $ay->is_active ? 'selected' : '' }}>
-            {{ $ay->name }}{{ $ay->is_active ? ' ✓ current' : '' }}
-          </option>
-          @endforeach
-        </select>
-        <p style="font-size:11.5px;color:#166534;margin-top:8px;line-height:1.5">
-          ⓘ To import a previous year's data without affecting current-year records, choose that year here.
-          The template download will also be labelled with the selected year.
-        </p>
-      </div>
-    </template>
-
-    {{-- Column reference --}}
-    <div class="ip-panel">
-      <div style="padding:16px 20px;border-bottom:1px solid var(--c-border);display:flex;align-items:center;justify-content:space-between">
-        <div>
-          <span style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--c-muted)">Column Reference</span>
-          <span x-text="' — ' + cols[type].length + ' columns'" style="font-size:12px;color:var(--c-muted)"></span>
-        </div>
-        <div style="display:flex;gap:10px;font-size:11.5px">
-          <span style="display:flex;align-items:center;gap:4px;color:var(--c-muted)">
-            <span class="col-chip req">red</span> = required
-          </span>
-          <span style="display:flex;align-items:center;gap:4px;color:var(--c-muted)">
-            <span class="col-chip">gray</span> = optional
-          </span>
-        </div>
-      </div>
-      <div style="padding:16px 20px;display:flex;flex-wrap:wrap;gap:6px">
-        <template x-for="c in cols[type]" :key="c">
-          <span class="col-chip" :class="required.includes(c) ? 'req' : ''" x-text="c"></span>
-        </template>
-      </div>
-    </div>
-
-    {{-- Actions row: template download + continue --}}
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-      <a :href="currentTemplateUrl"
-         class="btn-secondary gap-2 flex-shrink-0 text-sm flex items-center">
-        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-        <span x-text="'Download ' + typeNames[type] + ' Template'"></span>
-      </a>
-      <button @click="step=2" class="btn-primary flex items-center">
-        Continue to Upload
-        <svg class="w-4 h-4 ml-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+    {{-- Compact step rail --}}
+    <div class="flex items-center gap-2 flex-shrink-0">
+      {{-- Step 1 --}}
+      <button type="button" @click="!done && (step = 1)" :disabled="done"
+              class="flex items-center gap-1.5 group" :class="done ? 'cursor-default' : 'cursor-pointer'">
+        <span class="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold border-2 transition-colors"
+              :class="step === 1 ? 'bg-emerald-500 border-emerald-500 text-white'
+                     : 'bg-emerald-50 dark:bg-emerald-900/30 border-emerald-300 dark:border-emerald-500/40 text-emerald-600 dark:text-emerald-400'">
+          <template x-if="step > 1"><svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></template>
+          <span x-show="step <= 1">1</span>
+        </span>
+        <span class="text-[11px] font-semibold hidden md:inline"
+              :class="step === 1 ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400'">Type</span>
       </button>
+      <span class="w-6 h-0.5 rounded-full transition-colors" :class="step > 1 ? 'bg-emerald-400' : 'bg-gray-200 dark:bg-gray-700'"></span>
+      {{-- Step 2 --}}
+      <button type="button" @click="!done && step > 2 && (step = 2)" :disabled="done || step < 2"
+              class="flex items-center gap-1.5" :class="(done || step < 2) ? 'cursor-default' : 'cursor-pointer'">
+        <span class="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold border-2 transition-colors"
+              :class="step === 2 ? 'bg-emerald-500 border-emerald-500 text-white'
+                     : step > 2 ? 'bg-emerald-50 dark:bg-emerald-900/30 border-emerald-300 dark:border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+                     : 'border-gray-200 dark:border-gray-600 text-gray-400 bg-white dark:bg-gray-800'">
+          <template x-if="step > 2"><svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></template>
+          <span x-show="step <= 2">2</span>
+        </span>
+        <span class="text-[11px] font-semibold hidden md:inline"
+              :class="step === 2 ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400'">Upload</span>
+      </button>
+      <span class="w-6 h-0.5 rounded-full transition-colors" :class="step > 2 ? 'bg-emerald-400' : 'bg-gray-200 dark:bg-gray-700'"></span>
+      {{-- Step 3 --}}
+      <div class="flex items-center gap-1.5">
+        <span class="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold border-2 transition-colors"
+              :class="done ? 'bg-emerald-500 border-emerald-500 text-white'
+                     : step === 3 ? 'bg-emerald-500 border-emerald-500 text-white'
+                     : 'border-gray-200 dark:border-gray-600 text-gray-400 bg-white dark:bg-gray-800'">
+          <template x-if="done"><svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></template>
+          <span x-show="!done">3</span>
+        </span>
+        <span class="text-[11px] font-semibold hidden md:inline"
+              :class="step === 3 ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400'">Confirm</span>
+      </div>
     </div>
   </div>
 
-  {{-- ═══ STEP 2: UPLOAD ═══ --}}
-  <div x-show="step===2" x-cloak class="space-y-4">
-    <div class="ip-panel p-5">
+  {{-- ═══ MAIN GRID: wizard (left) + reference rail (right) ═══ --}}
+  <div class="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
 
-      {{-- Type badge --}}
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px">
-        <span style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--c-muted)">Upload &amp; Validate</span>
-        <div style="display:flex;align-items:center;gap:8px">
-          <span x-text="typeNames[type]"
-                style="font-size:12px;font-weight:600;padding:3px 10px;border-radius:20px;border:1px solid"
-                :style="type==='ges' ? 'background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe' : type==='protocol' ? 'background:#fffbeb;color:#92400e;border-color:#fde68a' : 'background:#f0fdf4;color:#14532d;border-color:#bbf7d0'"></span>
-          <button @click="step=1" style="font-size:12px;color:var(--c-muted);text-decoration:underline;background:none;border:none;cursor:pointer">Change</button>
-        </div>
-      </div>
+    {{-- ── LEFT: WIZARD ── --}}
+    <div class="xl:col-span-2 space-y-4">
 
-      {{-- Academic Year chip — Full Migration only, read-only confirmation of Step 1 choice --}}
-      <template x-if="type === 'full'">
-        <div style="margin-bottom:18px;padding:9px 14px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;display:flex;align-items:center;gap:10px">
-          <svg style="width:14px;height:14px;color:#16a34a;flex-shrink:0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-          </svg>
-          <span style="font-size:12px;font-weight:600;color:#14532d">
-            Importing into:&nbsp;
-            <span style="font-weight:700" x-text="academicYearLabel || 'active year'"></span>
-          </span>
-          <button @click="step=1" style="margin-left:auto;font-size:11.5px;color:#166534;text-decoration:underline;background:none;border:none;cursor:pointer;white-space:nowrap">
-            ← Change
-          </button>
-        </div>
-      </template>
+      {{-- ═══ STEP 1: CHOOSE TYPE ═══ --}}
+      <div x-show="step===1" x-cloak class="space-y-4">
+        <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-white/[0.06] shadow-sm p-5">
+          <h3 class="text-sm font-bold text-gray-900 dark:text-white mb-4">Select Import Mode</h3>
 
-      {{-- Dropzone --}}
-      <div class="dropzone"
-           :class="dragging?'is-over':file?'has-file':''"
-           @dragover.prevent="dragging=true"
-           @dragleave="dragging=false"
-           @drop.prevent="dragging=false;handleFile($event.dataTransfer.files[0])"
-           @click="$refs.fi.click()">
-        <input type="file" x-ref="fi" accept=".xlsx,.xls,.csv" class="hidden" @change="handleFile($event.target.files[0])">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
 
-        <template x-if="!file">
-          <div style="text-align:center">
-            <div style="width:52px;height:52px;border-radius:14px;background:var(--c-accent-lt);display:flex;align-items:center;justify-content:center;margin:0 auto 14px">
-              <svg style="width:26px;height:26px;color:var(--c-accent)" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
-              </svg>
-            </div>
-            <p style="font-size:14px;font-weight:600;color:var(--c-text);margin-bottom:6px">
-              Drop your file here or <span style="color:var(--c-accent)">click to browse</span>
-            </p>
-            <p style="font-size:12px;color:var(--c-muted)">Supports .xlsx &middot; .xls &middot; .csv &mdash; max 10 MB</p>
-          </div>
-        </template>
+            {{-- GES (Recommended) --}}
+            <button type="button" @click="type='ges'"
+                    :class="type==='ges'
+                        ? 'border-emerald-400 dark:border-emerald-500/60 ring-2 ring-emerald-100 dark:ring-emerald-500/20 bg-emerald-50/60 dark:bg-emerald-900/10'
+                        : 'border-gray-200 dark:border-white/10 hover:border-emerald-300 dark:hover:border-emerald-500/40'"
+                    class="relative rounded-xl border p-4 text-left transition-all">
+              <span class="absolute top-3 right-3 w-5 h-5 rounded-full bg-emerald-500 items-center justify-center"
+                    :class="type==='ges' ? 'flex' : 'hidden'">
+                <svg class="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+              </span>
+              <span class="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300 mb-2.5">
+                <svg class="w-2 h-2" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+                Recommended
+              </span>
+              <div class="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center mb-2.5">
+                <svg class="w-4.5 h-4.5 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+              </div>
+              <p class="text-sm font-bold text-gray-900 dark:text-white mb-1">GES / CSSPS</p>
+              <p class="text-[11px] text-gray-400 leading-relaxed">Standard CSSPS placement file — index numbers, names, gender, programme.</p>
+            </button>
 
-        <template x-if="file">
-          <div style="display:flex;align-items:center;gap:16px">
-            <div style="width:48px;height:48px;border-radius:12px;background:#f0fdf4;border:1px solid #bbf7d0;display:flex;align-items:center;justify-content:center;flex-shrink:0">
-              <svg style="width:22px;height:22px;color:#059669" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-              </svg>
-            </div>
-            <div style="flex:1;min-width:0">
-              <p style="font-size:13px;font-weight:600;color:var(--c-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" x-text="file.name"></p>
-              <p style="font-size:12px;color:var(--c-muted);margin-top:2px" x-text="fmtSize(file.size)"></p>
-            </div>
-            <button @click.stop="file=null;$refs.fi.value='';preview=[];allRows=[];headers=[];totalRows=0;unknownHeaders=[];missingRequired=[];duplicateSet=[];"
-                    style="width:28px;height:28px;border-radius:50%;background:#fee2e2;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0"
-                    title="Remove file">
-              <svg style="width:12px;height:12px;color:#dc2626" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+            {{-- Protocol --}}
+            <button type="button" @click="type='protocol'"
+                    :class="type==='protocol'
+                        ? 'border-emerald-400 dark:border-emerald-500/60 ring-2 ring-emerald-100 dark:ring-emerald-500/20 bg-emerald-50/60 dark:bg-emerald-900/10'
+                        : 'border-gray-200 dark:border-white/10 hover:border-emerald-300 dark:hover:border-emerald-500/40'"
+                    class="relative rounded-xl border p-4 text-left transition-all">
+              <span class="absolute top-3 right-3 w-5 h-5 rounded-full bg-emerald-500 items-center justify-center"
+                    :class="type==='protocol' ? 'flex' : 'hidden'">
+                <svg class="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+              </span>
+              <span class="inline-block text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300 mb-2.5">Nominated</span>
+              <div class="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-900/20 flex items-center justify-center mb-2.5">
+                <svg class="w-4.5 h-4.5 text-amber-600 dark:text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
+              </div>
+              <p class="text-sm font-bold text-gray-900 dark:text-white mb-1">Protocol List</p>
+              <p class="text-[11px] text-gray-400 leading-relaxed">Headmaster's nominated list — same format as GES, flagged as protocol admissions.</p>
+            </button>
+
+            {{-- Full --}}
+            <button type="button" @click="type='full'"
+                    :class="type==='full'
+                        ? 'border-emerald-400 dark:border-emerald-500/60 ring-2 ring-emerald-100 dark:ring-emerald-500/20 bg-emerald-50/60 dark:bg-emerald-900/10'
+                        : 'border-gray-200 dark:border-white/10 hover:border-emerald-300 dark:hover:border-emerald-500/40'"
+                    class="relative rounded-xl border p-4 text-left transition-all">
+              <span class="absolute top-3 right-3 w-5 h-5 rounded-full bg-emerald-500 items-center justify-center"
+                    :class="type==='full' ? 'flex' : 'hidden'">
+                <svg class="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+              </span>
+              <span class="inline-block text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 mb-2.5">All Fields</span>
+              <div class="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 flex items-center justify-center mb-2.5">
+                <svg class="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/></svg>
+              </div>
+              <p class="text-sm font-bold text-gray-900 dark:text-white mb-1">Full Migration</p>
+              <p class="text-[11px] text-gray-400 leading-relaxed">Complete records — class, house, guardians, NHIS. For migrating from another system.</p>
             </button>
           </div>
-        </template>
-      </div>
 
-      {{-- Tip row --}}
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px">
-        <div class="tip-card">
-          <div class="tip-icon" style="background:#eef2ff">
-            <svg style="width:14px;height:14px;color:#4f46e5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14"/></svg>
-          </div>
-          <p style="font-size:11.5px;color:var(--c-muted);line-height:1.5">Row 1 must be exact column headers — download the template</p>
-        </div>
-        <div class="tip-card">
-          <div class="tip-icon" style="background:#f0fdf4">
-            <svg style="width:14px;height:14px;color:#059669" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-          </div>
-          <p style="font-size:11.5px;color:var(--c-muted);line-height:1.5">Duplicates are safely updated — no double records created</p>
-        </div>
-        <div class="tip-card">
-          <div class="tip-icon" style="background:#fef3c7">
-            <svg style="width:14px;height:14px;color:#d97706" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-          </div>
-          <p style="font-size:11.5px;color:var(--c-muted);line-height:1.5">Runs in background — safe to navigate away after upload</p>
-        </div>
-      </div>
-
-      {{-- ── PREVIEW ── --}}
-      <template x-if="preview.length > 0">
-        <div class="preview-animate">
-          <div class="preview-wrap">
-            {{-- Summary bar --}}
-            <div style="display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--c-border)">
-              <div style="padding:12px 16px;display:flex;align-items:center;gap:10px;border-right:1px solid var(--c-border);background:#f0fdf4">
-                <div style="width:32px;height:32px;border-radius:8px;background:#dcfce7;display:flex;align-items:center;justify-content:center;flex-shrink:0">
-                  <svg style="width:16px;height:16px;color:#16a34a" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+          {{-- Academic Year selector — Full Migration only --}}
+          <template x-if="type === 'full'">
+            <div class="mt-4 rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-900/10 p-4">
+              <div class="flex items-center gap-2.5 mb-3">
+                <div class="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 flex items-center justify-center flex-shrink-0">
+                  <svg class="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                  </svg>
                 </div>
                 <div>
-                  <p style="font-size:18px;font-weight:800;color:#16a34a;line-height:1" x-text="checkingDuplicates ? '…' : validRows"></p>
-                  <p style="font-size:11px;color:#166534;font-weight:600;margin-top:2px">will be imported</p>
+                  <p class="text-xs font-bold text-emerald-900 dark:text-emerald-200 leading-tight">Academic Year</p>
+                  <p class="text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5">Imported students will be enrolled in this year</p>
                 </div>
               </div>
-              <div style="padding:12px 16px;display:flex;align-items:center;gap:10px;background:#faf5ff">
-                <div style="width:32px;height:32px;border-radius:8px;background:#ede9fe;display:flex;align-items:center;justify-content:circle;flex-shrink:0;display:flex;align-items:center;justify-content:center">
-                  <svg style="width:16px;height:16px;color:#7c3aed" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
+              <select x-model="academicYearId"
+                      class="w-full text-sm rounded-lg border border-emerald-300 dark:border-emerald-500/40 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-400 cursor-pointer">
+                <option value="">— No specific year (active year used) —</option>
+                @foreach($academicYears as $ay)
+                <option value="{{ $ay->id }}" {{ $ay->is_active ? 'selected' : '' }}>
+                  {{ $ay->name }}{{ $ay->is_active ? ' ✓ current' : '' }}
+                </option>
+                @endforeach
+              </select>
+              <p class="text-[11px] text-emerald-700 dark:text-emerald-400 mt-2 leading-relaxed">
+                ⓘ To import a previous year's data without affecting current-year records, choose that year here.
+                The template download will also be labelled with the selected year.
+              </p>
+            </div>
+          </template>
+
+          {{-- Actions --}}
+          <div class="flex items-center justify-between gap-3 mt-5">
+            <a :href="currentTemplateUrl" class="btn-secondary gap-2 flex-shrink-0 text-sm flex items-center">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+              <span x-text="'Download ' + typeNames[type] + ' Template'"></span>
+            </a>
+            <button @click="step=2" class="btn-primary flex items-center">
+              Continue to Upload
+              <svg class="w-4 h-4 ml-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {{-- ═══ STEP 2: UPLOAD ═══ --}}
+      <div x-show="step===2" x-cloak class="space-y-4">
+        <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-white/[0.06] shadow-sm p-5">
+
+          {{-- Header row: label + type pill --}}
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-sm font-bold text-gray-900 dark:text-white">Upload &amp; Validate</h3>
+            <div class="flex items-center gap-2">
+              <span x-text="typeNames[type]"
+                    class="text-[11px] font-semibold px-2.5 py-1 rounded-full border"
+                    :class="type==='ges' ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30'
+                          : type==='protocol' ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'"></span>
+              <button @click="step=1" class="text-[11px] text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 underline">Change</button>
+            </div>
+          </div>
+
+          {{-- Academic Year chip — Full Migration only --}}
+          <template x-if="type === 'full'">
+            <div class="mb-4 flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-900/15 border border-emerald-200 dark:border-emerald-500/30">
+              <svg class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+              </svg>
+              <span class="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+                Importing into: <span class="font-bold" x-text="academicYearLabel || 'active year'"></span>
+              </span>
+              <button @click="step=1" class="ml-auto text-[11px] text-emerald-700 dark:text-emerald-400 underline whitespace-nowrap">← Change</button>
+            </div>
+          </template>
+
+          {{-- Dropzone --}}
+          <div class="dropzone"
+               :class="dragging?'is-over':file?'has-file':''"
+               @dragover.prevent="dragging=true"
+               @dragleave="dragging=false"
+               @drop.prevent="dragging=false;handleFile($event.dataTransfer.files[0])"
+               @click="$refs.fi.click()">
+            <input type="file" x-ref="fi" accept=".xlsx,.xls,.csv" class="hidden" @change="handleFile($event.target.files[0])">
+
+            <template x-if="!file">
+              <div class="text-center">
+                <div class="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-900/25 flex items-center justify-center mx-auto mb-3.5">
+                  <svg class="w-6 h-6 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                  </svg>
                 </div>
-                <div>
-                  <p style="font-size:18px;font-weight:800;color:#7c3aed;line-height:1" x-text="checkingDuplicates ? '…' : duplicateRows"></p>
-                  <p style="font-size:11px;color:#6d28d9;font-weight:600;margin-top:2px">will not be imported — duplicate</p>
+                <p class="text-sm font-semibold text-gray-900 dark:text-white mb-1.5">
+                  Drop your file here or <span class="text-emerald-600 dark:text-emerald-400">click to browse</span>
+                </p>
+                <p class="text-xs text-gray-400 mb-3">Supports .xlsx &middot; .xls &middot; .csv &mdash; max 10 MB</p>
+                <a :href="currentTemplateUrl" @click.stop
+                   class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">
+                  <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                  Don't have the file? Download the <span x-text="typeNames[type]"></span> template
+                </a>
+              </div>
+            </template>
+
+            <template x-if="file">
+              <div class="flex items-center gap-4 w-full max-w-md">
+                <div class="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-900/25 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center flex-shrink-0">
+                  <svg class="w-5 h-5 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                  </svg>
                 </div>
-              </div>
-            </div>
-
-            {{-- Sub-header row --}}
-            <div class="preview-header">
-              <div style="display:flex;align-items:center;gap:10px">
-                <div style="width:6px;height:6px;border-radius:50%;background:#059669;flex-shrink:0"></div>
-                <span style="font-size:12px;font-weight:600;color:var(--c-text)">Data Preview</span>
-                <span style="font-size:11.5px;color:var(--c-muted)" x-text="'Showing ' + preview.length + ' of ' + totalRows + ' rows'"></span>
-              </div>
-              <div style="display:flex;align-items:center;gap:12px">
-                <span x-show="checkingDuplicates" style="font-size:11.5px;color:var(--c-muted);font-style:italic">Checking duplicates…</span>
-                <span x-show="errorRows > 0" style="font-size:11.5px;color:#dc2626;font-weight:600">
-                  ⚠ <span x-text="errorRows"></span> missing required fields
-                </span>
-              </div>
-            </div>
-
-            <div class="preview-scroll">
-              <table class="preview-table">
-                <thead>
-                  <tr>
-                    <th class="row-num">#</th>
-                    <template x-for="h in headers" :key="h">
-                      <th :class="required.includes(h) ? 'is-required' : ''"
-                          :style="required.includes(h) ? 'background:rgba(219,234,254,.5)' : ''"
-                          x-text="h"></th>
-                    </template>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <template x-for="(row, i) in preview" :key="i">
-                    <tr>
-                      <td class="row-num" x-text="i + 2"></td>
-                      <template x-for="h in headers" :key="h">
-                        <td :class="{
-                              'is-empty': !row[h],
-                              'is-error': required.includes(h) && !row[h]
-                            }"
-                            :style="required.includes(h) ? 'background:rgba(219,234,254,.25)' : ''"
-                            x-text="row[h] || '—'"></td>
-                      </template>
-                      <td>
-                        <span x-show="isDuplicate(row)" style="font-size:11px;font-weight:600;color:#7c3aed">↻ Duplicate</span>
-                        <span x-show="!isDuplicate(row) && rowOk(row)" class="v-ok" style="font-size:11px;font-weight:600">✓ New</span>
-                        <span x-show="!isDuplicate(row) && !rowOk(row)" class="v-err" style="font-size:11px">✗ Missing fields</span>
-                      </td>
-                    </tr>
-                  </template>
-                </tbody>
-              </table>
-            </div>
-
-            <template x-if="totalRows > preview.length">
-              <div class="more-rows">
-                + <span x-text="totalRows - preview.length"></span> more rows not shown — all will be imported
+                <div class="flex-1 min-w-0">
+                  <p class="text-[13px] font-semibold text-gray-900 dark:text-white truncate" x-text="file.name"></p>
+                  <p class="text-xs text-gray-400 mt-0.5" x-text="fmtSize(file.size)"></p>
+                </div>
+                <button @click.stop="file=null;$refs.fi.value='';preview=[];allRows=[];headers=[];totalRows=0;unknownHeaders=[];missingRequired=[];duplicateSet=[];"
+                        class="w-7 h-7 rounded-full bg-red-100 dark:bg-red-500/15 flex items-center justify-center flex-shrink-0 hover:bg-red-200 dark:hover:bg-red-500/25 transition-colors"
+                        title="Remove file">
+                  <svg class="w-3 h-3 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
               </div>
             </template>
           </div>
 
-          {{-- Header mismatch warning --}}
-          <div x-show="unknownHeaders.length > 0"
-               style="margin-top:10px;padding:10px 14px;border-radius:8px;background:#fffbeb;border:1px solid #fde68a;display:flex;align-items:flex-start;gap:10px">
-            <svg style="width:16px;height:16px;color:#d97706;flex-shrink:0;margin-top:1px" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 16.5c-.77.833.192 2.5 1.732 2.5z"/>
-            </svg>
-            <div>
-              <p style="font-size:12px;font-weight:600;color:#92400e;margin-bottom:3px">Unrecognised columns detected</p>
-              <p style="font-size:11.5px;color:#b45309">
-                These columns won't be imported:
-                <template x-for="u in unknownHeaders" :key="u">
-                  <span style="font-family:var(--mono);background:#fef3c7;border-radius:3px;padding:0 5px;margin-left:4px" x-text="u"></span>
+          {{-- Compact tips row --}}
+          <div class="flex flex-wrap gap-x-5 gap-y-1.5 mt-3 px-1">
+            <span class="inline-flex items-center gap-1.5 text-[11px] text-gray-400">
+              <span class="w-1 h-1 rounded-full bg-emerald-400 flex-shrink-0"></span>
+              Row 1 must match the template headers
+            </span>
+            <span class="inline-flex items-center gap-1.5 text-[11px] text-gray-400">
+              <span class="w-1 h-1 rounded-full bg-violet-400 flex-shrink-0"></span>
+              Duplicates are updated, never doubled
+            </span>
+            <span class="inline-flex items-center gap-1.5 text-[11px] text-gray-400">
+              <span class="w-1 h-1 rounded-full bg-amber-400 flex-shrink-0"></span>
+              Runs in background — safe to navigate away
+            </span>
+          </div>
+
+          {{-- ── PREVIEW ── --}}
+          <template x-if="preview.length > 0">
+            <div class="preview-animate">
+              <div class="preview-wrap">
+                {{-- Summary bar --}}
+                <div class="grid grid-cols-2 border-b border-gray-100 dark:border-white/[0.06]">
+                  <div class="px-4 py-3 flex items-center gap-2.5 border-r border-gray-100 dark:border-white/[0.06] bg-emerald-50/60 dark:bg-emerald-900/10">
+                    <div class="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 flex items-center justify-center flex-shrink-0">
+                      <svg class="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                    </div>
+                    <div>
+                      <p class="text-lg font-extrabold text-emerald-600 dark:text-emerald-400 leading-none" x-text="checkingDuplicates ? '…' : validRows"></p>
+                      <p class="text-[11px] font-semibold text-emerald-800 dark:text-emerald-500 mt-0.5">will be imported</p>
+                    </div>
+                  </div>
+                  <div class="px-4 py-3 flex items-center gap-2.5 bg-violet-50/60 dark:bg-violet-900/10">
+                    <div class="w-8 h-8 rounded-lg bg-violet-100 dark:bg-violet-500/20 flex items-center justify-center flex-shrink-0">
+                      <svg class="w-4 h-4 text-violet-600 dark:text-violet-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
+                    </div>
+                    <div>
+                      <p class="text-lg font-extrabold text-violet-600 dark:text-violet-400 leading-none" x-text="checkingDuplicates ? '…' : duplicateRows"></p>
+                      <p class="text-[11px] font-semibold text-violet-800 dark:text-violet-500 mt-0.5">will be updated</p>
+                    </div>
+                  </div>
+                </div>
+
+                {{-- What an update does / doesn't touch --}}
+                <div x-show="duplicateRows > 0" class="px-4 py-2 border-b border-gray-100 dark:border-white/[0.06] bg-gray-50/60 dark:bg-white/[0.02]">
+                  <p class="text-[10px] text-gray-400 leading-relaxed">
+                    Existing students keep their admission stage, Day/Boarding status and programme — other fields are refreshed from the file.
+                  </p>
+                </div>
+
+                {{-- Sub-header row --}}
+                <div class="preview-header">
+                  <div class="flex items-center gap-2.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 flex-shrink-0"></span>
+                    <span class="text-xs font-semibold text-gray-900 dark:text-white">Data Preview</span>
+                    <span class="text-[11px] text-gray-400" x-text="'Showing ' + preview.length + ' of ' + totalRows + ' rows'"></span>
+                  </div>
+                  <div class="flex items-center gap-3">
+                    <span x-show="checkingDuplicates" class="text-[11px] text-gray-400 italic">Checking duplicates…</span>
+                    <span x-show="errorRows > 0" class="text-[11px] text-red-600 dark:text-red-400 font-semibold">
+                      ⚠ <span x-text="errorRows"></span> missing required fields
+                    </span>
+                  </div>
+                </div>
+
+                <div class="preview-scroll">
+                  <table class="preview-table text-gray-800 dark:text-gray-200">
+                    <thead>
+                      <tr>
+                        <th class="row-num">#</th>
+                        <template x-for="h in headers" :key="h">
+                          <th :class="isRequired(h) ? 'is-required' : ''"
+                              :style="isRequired(h) ? 'background:rgba(16,185,129,.07)' : ''"
+                              x-text="h"></th>
+                        </template>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template x-for="(row, i) in preview" :key="i">
+                        <tr>
+                          <td class="row-num" x-text="i + 2"></td>
+                          <template x-for="h in headers" :key="h">
+                            <td :class="{
+                                  'is-empty': !row[h],
+                                  'is-error': isRequired(h) && !row[h]
+                                }"
+                                :style="isRequired(h) ? 'background:rgba(16,185,129,.04)' : ''"
+                                x-text="row[h] || '—'"></td>
+                          </template>
+                          <td>
+                            <span x-show="isDuplicate(row)" class="text-[11px] font-semibold text-violet-600 dark:text-violet-400">↻ Update</span>
+                            <span x-show="!isDuplicate(row) && rowOk(row)" class="v-ok text-[11px] font-semibold">✓ New</span>
+                            <span x-show="!isDuplicate(row) && !rowOk(row)" class="v-err text-[11px]">✗ Missing fields</span>
+                          </td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </table>
+                </div>
+
+                <template x-if="totalRows > preview.length">
+                  <div class="more-rows">
+                    + <span x-text="totalRows - preview.length"></span> more rows not shown — all will be imported
+                  </div>
                 </template>
-              </p>
+              </div>
+
+              {{-- Header mismatch warning --}}
+              <div x-show="unknownHeaders.length > 0"
+                   class="mt-2.5 px-3.5 py-2.5 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 flex items-start gap-2.5">
+                <svg class="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 16.5c-.77.833.192 2.5 1.732 2.5z"/>
+                </svg>
+                <div>
+                  <p class="text-xs font-semibold text-amber-800 dark:text-amber-300 mb-0.5">Unrecognised columns detected</p>
+                  <p class="text-[11px] text-amber-700 dark:text-amber-400">
+                    These columns won't be imported:
+                    <template x-for="u in unknownHeaders" :key="u">
+                      <span class="font-mono bg-amber-100 dark:bg-amber-500/15 rounded px-1 ml-1" x-text="u"></span>
+                    </template>
+                  </p>
+                </div>
+              </div>
+
+              {{-- Missing required columns warning --}}
+              <div x-show="missingRequired.length > 0"
+                   class="mt-2.5 px-3.5 py-2.5 rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/25 flex items-start gap-2.5">
+                <svg class="w-4 h-4 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                <div>
+                  <p class="text-xs font-semibold text-red-800 dark:text-red-300 mb-0.5">Missing required columns</p>
+                  <p class="text-[11px] text-red-700 dark:text-red-400">
+                    Your file is missing:
+                    <template x-for="m in missingRequired" :key="m">
+                      <span class="font-mono bg-red-100 dark:bg-red-500/15 rounded px-1 ml-1" x-text="m"></span>
+                    </template>
+                  </p>
+                </div>
+              </div>
             </div>
-          </div>
-
-          {{-- Missing required columns warning --}}
-          <div x-show="missingRequired.length > 0"
-               style="margin-top:10px;padding:10px 14px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;display:flex;align-items:flex-start;gap:10px">
-            <svg style="width:16px;height:16px;color:#dc2626;flex-shrink:0;margin-top:1px" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"/>
-            </svg>
-            <div>
-              <p style="font-size:12px;font-weight:600;color:#991b1b;margin-bottom:3px">Missing required columns</p>
-              <p style="font-size:11.5px;color:#b91c1c">
-                Your file is missing:
-                <template x-for="m in missingRequired" :key="m">
-                  <span style="font-family:var(--mono);background:#fee2e2;border-radius:3px;padding:0 5px;margin-left:4px" x-text="m"></span>
-                </template>
-              </p>
-            </div>
-          </div>
-        </div>
-      </template>
-    </div>
-
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <button @click="step=1" class="btn-secondary flex items-center">
-        <svg class="w-4 h-4 mr-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
-        Back
-      </button>
-      <button @click="doImport()"
-              :disabled="!file||missingRequired.length>0"
-              :class="(!file||missingRequired.length>0)?'opacity-50 cursor-not-allowed':''"
-              class="btn-primary flex items-center">
-        <svg class="w-4 h-4 mr-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-        Begin Import
-      </button>
-    </div>
-  </div>
-
-  {{-- ═══ STEP 3: REVIEW & CONFIRM ═══ --}}
-  <div x-show="step===3" x-cloak>
-    <div class="ip-panel p-8">
-      <div style="max-width:380px;margin:0 auto;text-align:center">
-
-        {{-- Ring --}}
-        <div class="ring-wrap" style="margin:0 auto 22px">
-          <svg class="ring-svg" width="88" height="88" viewBox="0 0 88 88">
-            <circle class="ring-track" cx="44" cy="44" r="40"/>
-            <circle class="ring-fill" cx="44" cy="44" r="40"
-                    :class="done?(hasErrors?'warn':'done'):''"
-                    :style="'stroke-dashoffset:' + (251.2 - 251.2*(progress/100))"/>
-          </svg>
-          <div class="ring-label">
-            <span x-text="Math.round(progress)+'%'"></span>
-            <span style="font-size:9px;font-weight:500;color:var(--c-muted);letter-spacing:.05em;text-transform:uppercase">done</span>
-          </div>
-        </div>
-
-        <h3 style="font-size:16px;font-weight:700;color:var(--c-text);margin-bottom:6px" x-text="statusMsg"></h3>
-        <p style="font-size:13px;color:var(--c-muted);margin-bottom:20px" x-text="subMsg"></p>
-
-        {{-- Progress bar --}}
-        <div class="prog-bar" style="margin-bottom:24px">
-          <div class="prog-fill" :class="done&&!hasErrors?'done':''" :style="'width:'+progress+'%'"></div>
-        </div>
-
-        {{-- Stats (shown when done) --}}
-        <div x-show="result" style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:18px">
-          <div class="stat-box">
-            <div class="stat-num" style="color:#059669" x-text="result?.created??result?.saved??0"></div>
-            <div class="stat-lbl">New</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-num" style="color:#7c3aed" x-text="result?.updated??0"></div>
-            <div class="stat-lbl">Updated</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-num" style="color:var(--c-text)" x-text="result?.total??0"></div>
-            <div class="stat-lbl">Total Rows</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-num" :style="(result?.errors?.length??0)>0?'color:#dc2626':'color:var(--c-muted)'"
-                 x-text="result?.errors?.length??0"></div>
-            <div class="stat-lbl">Errors</div>
-          </div>
-        </div>
-
-        {{-- Error log --}}
-        <div x-show="result?.errors?.length>0" class="error-log" style="margin-bottom:18px;text-align:left">
-          <p style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#b91c1c;margin-bottom:6px">Row Errors</p>
-          <template x-for="e in (result?.errors??[])">
-            <p x-text="e"></p>
           </template>
         </div>
 
-        {{-- Actions --}}
-        <div x-show="done" style="display:flex;justify-content:center;gap:10px">
-          <button @click="reset()" class="btn-secondary">Import Another</button>
-          <a href="{{ route('admin.admission.index') }}" class="btn-primary">View Students →</a>
+        <div class="flex justify-between items-center">
+          <button @click="step=1" class="btn-secondary flex items-center">
+            <svg class="w-4 h-4 mr-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+            Back
+          </button>
+          <button @click="doImport()"
+                  :disabled="!file||missingRequired.length>0"
+                  :class="(!file||missingRequired.length>0)?'opacity-50 cursor-not-allowed':''"
+                  class="btn-primary flex items-center">
+            <svg class="w-4 h-4 mr-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            Begin Import
+          </button>
         </div>
       </div>
+
+      {{-- ═══ STEP 3: REVIEW & CONFIRM ═══ --}}
+      <div x-show="step===3" x-cloak>
+        <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-white/[0.06] shadow-sm p-8">
+          <div class="max-w-sm mx-auto text-center">
+
+            {{-- Ring --}}
+            <div class="ring-wrap mx-auto mb-5">
+              <svg class="ring-svg" width="88" height="88" viewBox="0 0 88 88">
+                <circle class="ring-track" cx="44" cy="44" r="40"/>
+                <circle class="ring-fill" cx="44" cy="44" r="40"
+                        :class="done && hasErrors ? 'warn' : ''"
+                        :style="'stroke-dashoffset:' + (251.2 - 251.2*(progress/100))"/>
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center">
+                <span class="text-[15px] font-bold text-gray-900 dark:text-white" x-text="Math.round(progress)+'%'"></span>
+                <span class="text-[9px] font-medium text-gray-400 uppercase tracking-wider">done</span>
+              </div>
+            </div>
+
+            <h3 class="text-base font-bold text-gray-900 dark:text-white mb-1.5" x-text="statusMsg"></h3>
+            <p class="text-[13px] text-gray-400 mb-5" x-text="subMsg"></p>
+
+            {{-- Progress bar --}}
+            <div class="prog-bar mb-6">
+              <div class="prog-fill" :style="'width:'+progress+'%'"></div>
+            </div>
+
+            {{-- Stats (shown when done) --}}
+            <div x-show="result" class="grid grid-cols-2 gap-2.5 mb-4">
+              <div class="rounded-xl border border-gray-100 dark:border-white/[0.06] p-3.5 text-center">
+                <p class="text-2xl font-black text-emerald-600 dark:text-emerald-400" x-text="result?.created??result?.saved??0"></p>
+                <p class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mt-0.5">New</p>
+              </div>
+              <div class="rounded-xl border border-gray-100 dark:border-white/[0.06] p-3.5 text-center">
+                <p class="text-2xl font-black text-violet-600 dark:text-violet-400" x-text="result?.updated??0"></p>
+                <p class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mt-0.5">Updated</p>
+              </div>
+              <div class="rounded-xl border border-gray-100 dark:border-white/[0.06] p-3.5 text-center">
+                <p class="text-2xl font-black text-gray-900 dark:text-white" x-text="result?.total??0"></p>
+                <p class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mt-0.5">Total Rows</p>
+              </div>
+              <div class="rounded-xl border border-gray-100 dark:border-white/[0.06] p-3.5 text-center">
+                <p class="text-2xl font-black" :class="(result?.errors?.length??0)>0 ? 'text-red-600 dark:text-red-400' : 'text-gray-300 dark:text-gray-600'"
+                   x-text="result?.errors?.length??0"></p>
+                <p class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mt-0.5">Errors</p>
+              </div>
+            </div>
+
+            {{-- Error log --}}
+            <div x-show="result?.errors?.length>0" class="error-log mb-4 text-left">
+              <p class="!text-[10.5px] !font-bold uppercase tracking-wider mb-1.5" style="font-family:inherit">Row Errors</p>
+              <template x-for="e in (result?.errors??[])">
+                <p x-text="e"></p>
+              </template>
+            </div>
+
+            {{-- Actions --}}
+            <div x-show="done" class="flex justify-center gap-2.5">
+              <button @click="reset()" class="btn-secondary">Import Another</button>
+              <a href="{{ route('admin.admission.index') }}" class="btn-primary">View Students →</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {{-- ── RIGHT RAIL ── --}}
+    <div class="space-y-4">
+
+      {{-- Template download --}}
+      <div x-show="step<3" x-cloak class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-white/[0.06] shadow-sm p-4">
+        <div class="flex items-center gap-2.5 mb-2">
+          <div class="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-900/25 flex items-center justify-center flex-shrink-0">
+            <svg class="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          </div>
+          <div>
+            <h3 class="text-xs font-bold text-gray-900 dark:text-white">Template</h3>
+            <p class="text-[11px] text-gray-400" x-text="typeNames[type] + ' · ' + cols[type].length + ' columns · .xlsx'"></p>
+          </div>
+        </div>
+        <a :href="currentTemplateUrl" class="btn-primary w-full justify-center text-sm flex items-center gap-2 mt-3">
+          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          Download Template
+        </a>
+        <p class="text-[10px] text-gray-400 mt-2 leading-relaxed">Fill the template and upload it unchanged — headers in row 1 must stay as-is.</p>
+      </div>
+
+      {{-- Column reference (collapsible) --}}
+      <div x-show="step<3" x-cloak x-data="{ open: false }"
+           class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-white/[0.06] shadow-sm overflow-hidden">
+        <button @click="open=!open" class="w-full flex items-center justify-between px-4 py-3.5 text-left">
+          <span class="text-xs font-bold text-gray-900 dark:text-white">
+            Column Reference
+            <span class="font-semibold text-gray-400 ml-1" x-text="'(' + cols[type].length + ')'"></span>
+          </span>
+          <svg class="w-3.5 h-3.5 text-gray-400 transition-transform" :class="open ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <div x-show="open" x-collapse x-cloak class="px-4 pb-4">
+          <div class="flex items-center gap-3 mb-2.5 text-[10px] text-gray-400">
+            <span class="flex items-center gap-1"><span class="col-chip req" style="font-size:9px;padding:1px 5px">red</span> required</span>
+            <span class="flex items-center gap-1"><span class="col-chip" style="font-size:9px;padding:1px 5px">gray</span> optional</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <template x-for="c in cols[type]" :key="c">
+              <span class="col-chip" :class="isRequired(c) ? 'req' : ''" x-text="colLabel(c)"></span>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      {{-- Format reference (collapsible) --}}
+      <div x-show="step<3" x-cloak x-data="{ open: false }"
+           class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-white/[0.06] shadow-sm overflow-hidden">
+        <button @click="open=!open" class="w-full flex items-center justify-between px-4 py-3.5 text-left">
+          <span class="text-xs font-bold text-gray-900 dark:text-white">Format Reference</span>
+          <svg class="w-3.5 h-3.5 text-gray-400 transition-transform" :class="open ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <div x-show="open" x-collapse x-cloak class="px-4 pb-4 space-y-4">
+          <div>
+            <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Gender</p>
+            <div class="ref-row"><span class="ref-key">male</span><span class="ref-val">Male student</span></div>
+            <div class="ref-row"><span class="ref-key">female</span><span class="ref-val">Female student</span></div>
+          </div>
+          <div>
+            <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Status</p>
+            <div class="ref-row"><span class="ref-key">Day</span><span class="ref-val">Day student</span></div>
+            <div class="ref-row"><span class="ref-key">Boarding</span><span class="ref-val">Boarding student</span></div>
+          </div>
+          <div>
+            <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Dates &amp; Flags</p>
+            <div class="ref-row"><span class="ref-key">YYYY-MM-DD</span><span class="ref-val">e.g. 2007-03-15</span></div>
+            <div class="ref-row"><span class="ref-key">admission_status</span><span class="ref-val">admitted / imported</span></div>
+            <div class="ref-row"><span class="ref-key">is_active / is_protocol</span><span class="ref-val">yes / no</span></div>
+          </div>
+        </div>
+      </div>
+
+      {{-- Recent imports (collapsible) --}}
+      @if($recentImports->isNotEmpty())
+      <div x-data="{ open: false }"
+           class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-white/[0.06] shadow-sm overflow-hidden">
+        <button @click="open=!open" class="w-full flex items-center justify-between px-4 py-3.5 text-left">
+          <span class="text-xs font-bold text-gray-900 dark:text-white">
+            Recent Imports
+            <span class="font-semibold text-gray-400 ml-1">({{ $recentImports->count() }})</span>
+          </span>
+          <svg class="w-3.5 h-3.5 text-gray-400 transition-transform" :class="open ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <div x-show="open" x-collapse x-cloak>
+          @foreach($recentImports as $log)
+          <div class="px-4 py-2.5 border-t border-gray-50 dark:border-white/[0.03]">
+            <div class="flex items-center gap-2">
+              @php
+                $badgeClass = match(true) {
+                    $log->status === 'failed'  => 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400',
+                    $log->type === 'ges'       => 'bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300',
+                    $log->type === 'protocol'  => 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+                    default                    => 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+                };
+              @endphp
+              <span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full flex-shrink-0 {{ $badgeClass }}">
+                {{ $log->status === 'failed' ? 'Failed' : $log->getTypeLabel() }}
+              </span>
+              <p class="flex-1 min-w-0 text-xs font-semibold text-gray-900 dark:text-white truncate">{{ $log->filename ?? 'Unknown file' }}</p>
+              @if($log->status === 'completed' && $log->file_path)
+              <a href="{{ route('admin.admission.import.download', $log) }}"
+                 class="w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0 text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors"
+                 title="Download source file">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+              </a>
+              @endif
+            </div>
+            <div class="flex items-center justify-between mt-1 pl-0.5">
+              <p class="text-[10px] text-gray-400">
+                by {{ $log->user?->name ?? '—' }} · {{ $log->created_at->diffForHumans() }}
+              </p>
+              <p class="text-[10px] font-semibold flex-shrink-0">
+                <span class="text-emerald-600 dark:text-emerald-400">{{ number_format($log->saved_rows) }}</span><span class="text-gray-400">/{{ number_format($log->total_rows) }}</span>
+                @if($log->error_count > 0)
+                <span class="text-red-500 ml-1.5">{{ number_format($log->error_count) }} err</span>
+                @endif
+              </p>
+            </div>
+          </div>
+          @endforeach
+        </div>
+      </div>
+      @endif
     </div>
   </div>
-
-  {{-- ═══ QUICK REFERENCE ═══ --}}
-  <div x-show="step<3" x-cloak class="ip-panel">
-    <div style="padding:14px 20px;border-bottom:1px solid var(--c-border)">
-      <span style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--c-muted)">Format Reference</span>
-    </div>
-    <div style="padding:16px 20px;display:grid;grid-template-columns:repeat(3,1fr);gap:24px">
-      <div>
-        <p style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--c-muted);margin-bottom:10px">Gender</p>
-        <div style="display:flex;flex-direction:column;gap:0">
-          <div class="ref-row"><span class="ref-key">male</span><span class="ref-val">Male student</span></div>
-          <div class="ref-row"><span class="ref-key">female</span><span class="ref-val">Female student</span></div>
-        </div>
-      </div>
-      <div>
-        <p style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--c-muted);margin-bottom:10px">Status</p>
-        <div style="display:flex;flex-direction:column;gap:0">
-          <div class="ref-row"><span class="ref-key">Day</span><span class="ref-val">Day student</span></div>
-          <div class="ref-row"><span class="ref-key">Boarding</span><span class="ref-val">Boarding student</span></div>
-        </div>
-      </div>
-      <div>
-        <p style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--c-muted);margin-bottom:10px">Date Format</p>
-        <div style="display:flex;flex-direction:column;gap:0">
-          <div class="ref-row"><span class="ref-key">YYYY-MM-DD</span><span class="ref-val">e.g. 2007-03-15</span></div>
-          <div class="ref-row"><span class="ref-key">admission_status</span><span class="ref-val">admitted / imported</span></div>
-          <div class="ref-row"><span class="ref-key">is_active / is_protocol</span><span class="ref-val">yes / no</span></div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  {{-- ═══ RECENT IMPORTS ═══ --}}
-  @if($recentImports->isNotEmpty())
-  <div class="ip-panel">
-    <div style="padding:14px 20px;border-bottom:1px solid var(--c-border);display:flex;align-items:center;justify-content:space-between">
-      <span style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--c-muted)">Recent Imports</span>
-      <span style="font-size:11.5px;color:var(--c-muted)">Last {{ $recentImports->count() }} runs</span>
-    </div>
-    @foreach($recentImports as $log)
-    <div class="history-row">
-      {{-- Type badge --}}
-      <span class="history-badge {{ $log->status === 'failed' ? 'failed' : $log->type }}">
-        {{ $log->status === 'failed' ? 'Failed' : $log->getTypeLabel() }}
-      </span>
-      {{-- Filename --}}
-      <div style="flex:1;min-width:0">
-        <p style="font-size:12.5px;font-weight:500;color:var(--c-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-          {{ $log->filename ?? 'Unknown file' }}
-        </p>
-        <p style="font-size:11.5px;color:var(--c-muted);margin-top:1px">
-          by {{ $log->user?->name ?? '—' }}
-        </p>
-      </div>
-      {{-- Stats --}}
-      <div style="display:flex;gap:18px;flex-shrink:0;text-align:right">
-        <div>
-          <p style="font-size:13px;font-weight:700;color:#059669">{{ number_format($log->saved_rows) }}</p>
-          <p style="font-size:10.5px;color:var(--c-muted);text-transform:uppercase;letter-spacing:.04em">Saved</p>
-        </div>
-        <div>
-          <p style="font-size:13px;font-weight:700;color:var(--c-text)">{{ number_format($log->total_rows) }}</p>
-          <p style="font-size:10.5px;color:var(--c-muted);text-transform:uppercase;letter-spacing:.04em">Total</p>
-        </div>
-        @if($log->error_count > 0)
-        <div>
-          <p style="font-size:13px;font-weight:700;color:#dc2626">{{ number_format($log->error_count) }}</p>
-          <p style="font-size:10.5px;color:var(--c-muted);text-transform:uppercase;letter-spacing:.04em">Errors</p>
-        </div>
-        @endif
-      </div>
-      {{-- Time --}}
-      <div style="flex-shrink:0;text-align:right;min-width:90px">
-        <p style="font-size:11.5px;color:var(--c-muted)">{{ $log->created_at->diffForHumans() }}</p>
-      </div>
-    </div>
-    @endforeach
-  </div>
-  @endif
-
 </div>
 @endsection
 
@@ -843,6 +746,7 @@ $academicYearsJs = $academicYears->map(fn($ay) => [
 @endphp
 
 @push('scripts')
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 function importApp() {
   return {
@@ -898,7 +802,7 @@ function importApp() {
 
     cols: {
       ges:      ['Index number','Exam year','Name','Gender','Date of birth','Phone Number','Basic School','Region','District','Aggregate','Raw score','Placed School','Placed Program','Placed Residence Type'],
-      protocol: ['index_number','full_name','gender','date_of_birth','contact','status','program','nationality'],
+      protocol: ['sn','index_number','full_name','gender','date_of_birth','contact','status','program','basic_school','exam_year','aggregate','raw_score','region','district','nationality'],
       full:     [
         'sn','index_number','full_name','gender','date_of_birth','place_of_birth',
         'contact','email','status','program','nationality','religion','region','district',
@@ -954,7 +858,23 @@ function importApp() {
       'blood group':'blood_group','blood type':'blood_group',
     },
 
-    required: ['Index number','Name','Gender','Date of birth'],
+    // Canonical keys (post-alias) that must be present in every import type
+    requiredKeys: ['index_number','full_name','gender','date_of_birth'],
+
+    /** Canonical form of any column name: lower-cased, then mapped through colAliases. */
+    canon(h) {
+      const lc = (h || '').toLowerCase().trim();
+      return this.colAliases[lc] ?? lc;
+    },
+
+    isRequired(h) { return this.requiredKeys.includes(this.canon(h)); },
+
+    /** Human-readable label for a column key: "index_number" → "Index Number". */
+    colLabel(c) {
+      const lc = (c || '').toLowerCase().trim();
+      if (lc === 'sn' || lc === 's/n') return 'S/N';
+      return c.replace(/_/g, ' ').trim().replace(/\b\w/g, ch => ch.toUpperCase());
+    },
 
     get hasErrors() { return (this.result?.errors?.length ?? 0) > 0; },
 
@@ -987,13 +907,11 @@ function importApp() {
     },
 
     rowOk(row) {
-      const norm = h => this.normalise(h);
-      return this.required
-        .filter(r => this.headers.some(h => norm(h) === norm(r)))
-        .every(r => {
-          const matchedHeader = this.headers.find(h => norm(h) === norm(r));
-          return !!row[matchedHeader];
-        });
+      // Only enforce required keys whose column actually exists in the file
+      return this.requiredKeys
+        .map(k => this.headers.find(h => this.canon(h) === k))
+        .filter(Boolean)
+        .every(h => !!row[h]);
     },
 
     handleFile(f) {
@@ -1096,15 +1014,16 @@ function importApp() {
 
           const expectedCols = self.cols[self.type];
 
-          // Normalise each header through colAliases before checking recognition.
-          // This lets files that use "Learning Area", "Parent/Guardian Name", etc.
+          // Normalise BOTH the file headers and the expected column list through
+          // colAliases so files using "Learning Area", "Parent/Guardian Name", etc.
           // pass validation without flooding the "Unrecognised columns" warning.
-          const normalize = h => { const lc = h.toLowerCase().trim(); return self.colAliases[lc] ?? lc; };
-          const normHeaders = self.headers.map(normalize);
+          const normHeaders   = self.headers.map(h => self.canon(h));
+          const canonExpected = expectedCols.map(c => self.canon(c));
 
-          const reqCols = self.required.filter(r => expectedCols.includes(r));
-          self.missingRequired = reqCols.filter(r => !normHeaders.includes(r));
-          self.unknownHeaders  = self.headers.filter((h, i) => !expectedCols.includes(normHeaders[i]));
+          self.missingRequired = self.requiredKeys
+            .filter(k => canonExpected.includes(k) && !normHeaders.includes(k))
+            .map(k => self.colLabel(k));
+          self.unknownHeaders  = self.headers.filter((h, i) => !canonExpected.includes(normHeaders[i]));
 
           // Check duplicates against database
           self.checkDuplicates(rows);

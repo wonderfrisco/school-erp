@@ -2,18 +2,13 @@
 
 namespace App\Http\Controllers\Student;
 
-use App\Http\Controllers\Controller;
-use App\Models\{Book, BookBorrowing, Student};
+use App\Models\Book;
+use App\Models\BookBorrowing;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
-class LibraryController extends Controller
+class LibraryController extends BaseStudentPortalController
 {
-    private function getStudent(): Student
-    {
-        return Student::where('user_id', auth('student_portal')->id())->firstOrFail();
-    }
-
     public function index(): View
     {
         $student = $this->getStudent();
@@ -50,8 +45,8 @@ class LibraryController extends Controller
         $student = $this->getStudent();
 
         $books = Book::where('school_id', $student->school_id)
-            ->when($request->search, fn($q) => $q->where('title', 'like', "%{$request->search}%")->orWhere('author', 'like', "%{$request->search}%")->orWhere('category', 'like', "%{$request->search}%"))
-            ->when($request->category, fn($q) => $q->where('category', $request->category))
+            ->when($request->search, fn ($q) => $q->where('title', 'like', "%{$request->search}%")->orWhere('author', 'like', "%{$request->search}%")->orWhere('category', 'like', "%{$request->search}%"))
+            ->when($request->category, fn ($q) => $q->where('category', $request->category))
             ->withCount('activeBorrowings')
             ->orderBy('title')
             ->paginate(20)->withQueryString();

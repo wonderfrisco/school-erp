@@ -11,6 +11,7 @@ class SmsTemplate extends Model
     use HasSchoolTenant;
 
     protected $guarded = ['id'];
+
     protected $casts = ['placeholders' => 'array', 'is_active' => 'boolean'];
 
     public const CATEGORIES = [
@@ -36,14 +37,23 @@ class SmsTemplate extends Model
         '{score}' => 'Score/grade',
     ];
 
-    public function creator(): BelongsTo { return $this->belongsTo(User::class, 'created_by'); }
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
 
     public function render(array $data = []): string
     {
-        $body = $this->body;
+        return self::renderRaw($this->body, $data);
+    }
+
+    /** Substitute {placeholder} tokens in any raw template string. */
+    public static function renderRaw(string $body, array $data): string
+    {
         foreach ($data as $key => $value) {
-            $body = str_replace('{' . $key . '}', (string) $value, $body);
+            $body = str_replace('{'.$key.'}', (string) $value, $body);
         }
+
         return $body;
     }
 

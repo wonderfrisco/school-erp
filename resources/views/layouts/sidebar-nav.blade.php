@@ -38,7 +38,7 @@
         'sb_lib_fi_' . $schoolId, 300,
         fn() => (int) \App\Models\BookBorrowing::where('fine_amount', '>', 0)->where('fine_paid', false)->where('fine_waived', false)->count()
     );
-    $pendingDocs = cache()->remember(
+    $pendingDocs = (int) cache()->remember(
         'sb_d_' . $schoolId,
         60,
         fn() => \App\Models\Document::where('status', 'pending')->count(),
@@ -101,7 +101,12 @@ $f = function (string $title, array $links): string {
                         d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
                 </svg>
             </div>
-            <span class="nav-item-text">Admissions</span>
+            <span class="nav-item-text">
+                Admissions
+                @if ($pendingDocs > 0)
+                    <span class="nav-badge">{{ $pendingDocs }}</span>
+                @endif
+            </span>
             <svg :class="{ 'rotate-90': open }" class="nav-chevron" width="14" height="14" fill="none"
                 viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
@@ -148,8 +153,23 @@ $f = function (string $title, array $links): string {
 @endcan
 
 {{-- ── ACADEMICS ── --}}
-@canany(['manage_academic_years', 'manage_classes', 'manage_subjects', 'promote_students', 'view_grades', 'enter_grades', 'generate_reports', 'view_attendance'])
-<div class="nav-section">Academics &amp; Curriculum</div>
+@php
+    // Union of every permission checked by the sub-sections below (Academic, Curriculum,
+    // Planning, Timetable, Attendance, LMS, Grade Entry, Results & Analytics, Documents).
+    // Keep in sync with those blocks' own @can/@canany conditions.
+    $academicsPerms = [
+        'manage_academic_years', 'manage_classes', 'promote_students', 'graduate_students', 'manage_subjects',
+        'view_planning', 'manage_planning',
+        'manage_timetable', 'view_timetable', 'generate_timetable', 'manage_timetable_rooms',
+        'manage_timetable_requirements', 'manage_substitutions', 'manage_exam_timetable', 'manage_timetable_periods',
+        'view_attendance', 'manage_lms', 'view_lms',
+        'enter_grades', 'view_entry_status', 'view_subject_progress', 'view_dept_progress', 'lock_grades',
+        'view_grades', 'view_class_results', 'view_subject_results', 'view_dept_results', 'view_grade_analytics',
+        'generate_certificates', 'generate_reports', 'generate_id_cards',
+    ];
+@endphp
+@canany($academicsPerms)
+<div class="nav-section">Academics</div>
 @endcanany
 
 {{-- ── ACADEMIC: Calendar & Structure ──────────────────────────────── --}}
@@ -224,6 +244,148 @@ $f = function (string $title, array $links): string {
                 class="nav-sub-item {{ $route === 'admin.academic.subjects' ? 'active' : '' }}">Subjects</a>
             <a href="{{ route('admin.departments.index') }}"
                 class="nav-sub-item {{ $is('admin.departments') ? 'active' : '' }}">Departments</a>
+        </div>
+    </div>
+@endcanany
+
+{{-- ── ACADEMIC PLANNING: Schemes & Lesson Plans ─────────────────── --}}
+@canany(['view_planning', 'manage_planning'])
+<div x-data="{ open: {{ $is('admin.academic.schemes') || $is('admin.academic.lesson-plans') ? 'true' : 'false' }} }">
+    <button @click="open=!open"
+        class="nav-item {{ $is('admin.academic.schemes') || $is('admin.academic.lesson-plans') ? 'active' : '' }}"
+        data-flyout="{{ $f('Planning', ['Schemes of Work' => route('admin.academic.schemes.index'), 'Lesson Plans' => route('admin.academic.lesson-plans.index')]) }}">
+        <div class="nav-icon {{ $ic['indigo'] }}">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
+            </svg>
+        </div>
+        <span class="nav-item-text">Planning</span>
+        <svg :class="{ 'rotate-90': open }" class="nav-chevron" width="14" height="14" fill="none"
+            viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+        </svg>
+    </button>
+    <div x-show="open" x-collapse class="nav-sub-group mt-0.5 space-y-0.5">
+        <a href="{{ route('admin.academic.schemes.index') }}"
+            class="nav-sub-item {{ $is('admin.academic.schemes') ? 'active' : '' }}">Schemes of Work</a>
+        <a href="{{ route('admin.academic.lesson-plans.index') }}"
+            class="nav-sub-item {{ $is('admin.academic.lesson-plans') ? 'active' : '' }}">Lesson Plans</a>
+    </div>
+</div>
+@endcanany
+
+{{-- ── TIMETABLE ── --}}
+@canany(['manage_timetable', 'view_timetable', 'generate_timetable', 'manage_timetable_rooms', 'manage_timetable_requirements', 'manage_substitutions', 'manage_exam_timetable', 'manage_timetable_periods'])
+    <div x-data="{ open: {{ $is('admin.timetable') ? 'true' : 'false' }} }">
+        @php
+            $ttFlyout = $f('Timetable', [
+                'Class Timetable' => route('admin.timetable.index'),
+                'Teacher View'    => route('admin.timetable.teacher'),
+                'Analytics'       => route('admin.timetable.analytics'),
+            ]);
+        @endphp
+        <button @click="open=!open" class="nav-item {{ $is('admin.timetable') ? 'active' : '' }}"
+            data-flyout="{{ $ttFlyout }}">
+            <div class="nav-icon {{ $ic['sky'] }}">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+            </div>
+            <span class="nav-item-text">Timetable</span>
+            <svg :class="{ 'rotate-90': open }" class="nav-chevron" width="14" height="14" fill="none"
+                viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+            </svg>
+        </button>
+        <div x-show="open" x-collapse class="nav-sub-group mt-0.5 space-y-0.5">
+            @canany(['view_timetable', 'manage_timetable'])
+            <a href="{{ route('admin.timetable.index') }}"
+                class="nav-sub-item {{ $route === 'admin.timetable.index' ? 'active' : '' }}">Class Timetable</a>
+            @endcanany
+            @can('generate_timetable')
+            <a href="{{ route('admin.timetable.generate') }}"
+                class="nav-sub-item {{ $is('admin.timetable.generate') ? 'active' : '' }}">Generate</a>
+            @endcan
+            @canany(['view_timetable', 'manage_timetable'])
+            <a href="{{ route('admin.timetable.teacher') }}"
+                class="nav-sub-item {{ $is('admin.timetable.teacher') ? 'active' : '' }}">Teacher View</a>
+            @endcanany
+            @can('manage_timetable_rooms')
+            <a href="{{ route('admin.timetable.rooms') }}"
+                class="nav-sub-item {{ $is('admin.timetable.rooms') ? 'active' : '' }}">Rooms</a>
+            @endcan
+            @can('manage_timetable_requirements')
+            <a href="{{ route('admin.timetable.requirements') }}"
+                class="nav-sub-item {{ $is('admin.timetable.requirements') ? 'active' : '' }}">Requirements</a>
+            @endcan
+            @can('view_teaching_load')
+            <a href="{{ route('admin.timetable.teacher-assignments') }}"
+                class="nav-sub-item {{ $is('admin.timetable.teacher-assignments') ? 'active' : '' }}">Teacher Load</a>
+            @endcan
+            @can('manage_substitutions')
+            <a href="{{ route('admin.timetable.substitutions') }}"
+                class="nav-sub-item {{ $is('admin.timetable.substitutions') ? 'active' : '' }}">Substitutions</a>
+            @endcan
+            @can('manage_exam_timetable')
+            <a href="{{ route('admin.timetable.exams') }}"
+                class="nav-sub-item {{ $is('admin.timetable.exams') ? 'active' : '' }}">Exam Timetable</a>
+            @endcan
+            @canany(['view_timetable', 'manage_timetable'])
+            <a href="{{ route('admin.timetable.analytics') }}"
+                class="nav-sub-item {{ $is('admin.timetable.analytics') ? 'active' : '' }}">Analytics</a>
+            <a href="{{ route('admin.timetable.clash-report') }}"
+                class="nav-sub-item {{ $is('admin.timetable.clash-report') ? 'active' : '' }}">Health Check</a>
+            <a href="{{ route('admin.timetable.bulk-print') }}"
+                class="nav-sub-item {{ $is('admin.timetable.bulk-print') ? 'active' : '' }}">Bulk Print</a>
+            <a href="{{ route('admin.timetable.compare') }}"
+                class="nav-sub-item {{ $is('admin.timetable.compare') ? 'active' : '' }}">Compare</a>
+            @endcanany
+            @can('manage_timetable_periods')
+            <a href="{{ route('admin.timetable.periods') }}"
+                class="nav-sub-item {{ $is('admin.timetable.periods') ? 'active' : '' }}">Periods</a>
+            @endcan
+        </div>
+    </div>
+@endcanany
+
+@can('view_attendance')
+    <a href="{{ route('admin.attendance.index') }}" class="nav-item {{ $is('admin.attendance') ? 'active' : '' }}"
+        data-flyout="{{ $f('Attendance', ['Mark Attendance' => route('admin.attendance.index'), 'Overview' => route('admin.attendance.index')]) }}">
+        <div class="nav-icon {{ $ic['teal'] }}">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+            </svg>
+        </div>
+        <span class="nav-item-text">Attendance</span>
+    </a>
+@endcan
+
+{{-- ── LMS ── --}}
+@canany(['manage_lms', 'view_lms'])
+@php $lmsOpen = str_starts_with($route, 'admin.lms'); @endphp
+    <div class="nav-item-wrap" x-data="{ open: {{ $lmsOpen ? 'true' : 'false' }} }">
+        <button @click="open=!open" class="nav-item {{ $lmsOpen ? 'active' : '' }}"
+            data-flyout="{{ $f('LMS', ['Dashboard' => route('admin.lms.index'), 'New Course' => route('admin.lms.create')]) }}">
+            <div class="nav-icon {{ $ic['blue'] ?? '' }}">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>
+                </svg>
+            </div>
+            <span class="nav-item-text">LMS</span>
+            <svg :class="{ 'rotate-90': open }" class="nav-chevron" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+            </svg>
+        </button>
+        <div x-show="open" x-collapse class="nav-sub-group mt-0.5 space-y-0.5">
+            <a href="{{ route('admin.lms.index') }}" class="nav-sub-item {{ $route === 'admin.lms.index' ? 'active' : '' }}">Courses</a>
+            <a href="{{ route('admin.lms.create') }}" class="nav-sub-item {{ $is('admin.lms.create') ? 'active' : '' }}">New Course</a>
+            <a href="{{ route('admin.lms.calendar') }}" class="nav-sub-item {{ $is('admin.lms.calendar') ? 'active' : '' }}">Calendar</a>
+            <a href="{{ route('admin.lms.resources') }}" class="nav-sub-item {{ $is('admin.lms.resources') ? 'active' : '' }}">Resources</a>
+            <a href="{{ route('admin.lms.templates') }}" class="nav-sub-item {{ $is('admin.lms.templates') ? 'active' : '' }}">Templates</a>
+            <a href="{{ route('admin.lms.analytics') }}" class="nav-sub-item {{ $is('admin.lms.analytics') ? 'active' : '' }}">Analytics</a>
         </div>
     </div>
 @endcanany
@@ -321,11 +483,7 @@ $f = function (string $title, array $links): string {
     </div>
 @endcanany
 
-{{-- ── DOCUMENTS ── --}}
-@canany(['generate_certificates', 'generate_reports'])
-<div class="nav-section">Documents</div>
-@endcanany
-
+{{-- ── DOCUMENTS (report cards / certificates / ID cards) ── --}}
 @canany(['generate_certificates', 'generate_reports'])
     <div x-data="{ open: {{ $is('admin.certificates') || $is('admin.idcards') || $is('admin.reports') ? 'true' : 'false' }} }">
         @php
@@ -366,181 +524,9 @@ $f = function (string $title, array $links): string {
     </div>
 @endcanany
 
-@can('view_attendance')
-    <a href="{{ route('admin.attendance.index') }}" class="nav-item {{ $is('admin.attendance') ? 'active' : '' }}"
-        data-flyout="{{ $f('Attendance', ['Mark Attendance' => route('admin.attendance.index'), 'Overview' => route('admin.attendance.index')]) }}">
-        <div class="nav-icon {{ $ic['teal'] }}">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-            </svg>
-        </div>
-        <span class="nav-item-text">Attendance</span>
-    </a>
-@endcan
-
-@can('manage_calendar')
-    <a href="{{ route('admin.calendar.index') }}" class="nav-item {{ $is('admin.calendar') ? 'active' : '' }}"
-        data-flyout="{{ $f('Calendar', ['Calendar' => route('admin.calendar.index')]) }}">
-        <div class="nav-icon {{ $ic['pink'] ?? 'bg-pink-100 text-pink-600' }}">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
-        </div>
-        <span class="nav-item-text">Calendar</span>
-    </a>
-@endcan
-
-@can('promote_students')
-    <a href="{{ route('admin.promotion.index') }}" class="nav-item {{ $is('admin.promotion') ? 'active' : '' }}"
-        data-flyout="{{ $f('Promotion', ['Promotion' => route('admin.promotion.index')]) }}">
-        <div class="nav-icon {{ $ic['indigo'] ?? 'bg-indigo-100 text-indigo-600' }}">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-            </svg>
-        </div>
-        <span class="nav-item-text">Promotion</span>
-    </a>
-@endcan
-
-@canany(['manage_timetable', 'view_timetable', 'generate_timetable', 'manage_timetable_rooms', 'manage_timetable_requirements', 'manage_substitutions', 'manage_exam_timetable', 'manage_timetable_periods'])
-    <div x-data="{ open: {{ $is('admin.timetable') ? 'true' : 'false' }} }">
-        @php
-            $ttFlyout = $f('Timetable', [
-                'Class Timetable' => route('admin.timetable.index'),
-                'Teacher View'    => route('admin.timetable.teacher'),
-                'Analytics'       => route('admin.timetable.analytics'),
-            ]);
-        @endphp
-        <button @click="open=!open" class="nav-item {{ $is('admin.timetable') ? 'active' : '' }}"
-            data-flyout="{{ $ttFlyout }}">
-            <div class="nav-icon {{ $ic['sky'] }}">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                </svg>
-            </div>
-            <span class="nav-item-text">Timetable</span>
-            <svg :class="{ 'rotate-90': open }" class="nav-chevron" width="14" height="14" fill="none"
-                viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-            </svg>
-        </button>
-        <div x-show="open" x-collapse class="nav-sub-group mt-0.5 space-y-0.5">
-            @canany(['view_timetable', 'manage_timetable'])
-            <a href="{{ route('admin.timetable.index') }}"
-                class="nav-sub-item {{ $route === 'admin.timetable.index' ? 'active' : '' }}">Class Timetable</a>
-            @endcanany
-            @can('generate_timetable')
-            <a href="{{ route('admin.timetable.generate') }}"
-                class="nav-sub-item {{ $is('admin.timetable.generate') ? 'active' : '' }}">Generate</a>
-            @endcan
-            @canany(['view_timetable', 'manage_timetable'])
-            <a href="{{ route('admin.timetable.teacher') }}"
-                class="nav-sub-item {{ $is('admin.timetable.teacher') ? 'active' : '' }}">Teacher View</a>
-            @endcanany
-            @can('manage_timetable_rooms')
-            <a href="{{ route('admin.timetable.rooms') }}"
-                class="nav-sub-item {{ $is('admin.timetable.rooms') ? 'active' : '' }}">Rooms</a>
-            @endcan
-            @can('manage_timetable_requirements')
-            <a href="{{ route('admin.timetable.requirements') }}"
-                class="nav-sub-item {{ $is('admin.timetable.requirements') ? 'active' : '' }}">Requirements</a>
-            @endcan
-            @can('view_teaching_load')
-            <a href="{{ route('admin.timetable.teacher-assignments') }}"
-                class="nav-sub-item {{ $is('admin.timetable.teacher-assignments') ? 'active' : '' }}">Teacher Load</a>
-            @endcan
-            @can('manage_substitutions')
-            <a href="{{ route('admin.timetable.substitutions') }}"
-                class="nav-sub-item {{ $is('admin.timetable.substitutions') ? 'active' : '' }}">Substitutions</a>
-            @endcan
-            @can('manage_exam_timetable')
-            <a href="{{ route('admin.timetable.exams') }}"
-                class="nav-sub-item {{ $is('admin.timetable.exams') ? 'active' : '' }}">Exam Timetable</a>
-            @endcan
-            @canany(['view_timetable', 'manage_timetable'])
-            <a href="{{ route('admin.timetable.analytics') }}"
-                class="nav-sub-item {{ $is('admin.timetable.analytics') ? 'active' : '' }}">Analytics</a>
-            <a href="{{ route('admin.timetable.clash-report') }}"
-                class="nav-sub-item {{ $is('admin.timetable.clash-report') ? 'active' : '' }}">Health Check</a>
-            <a href="{{ route('admin.timetable.bulk-print') }}"
-                class="nav-sub-item {{ $is('admin.timetable.bulk-print') ? 'active' : '' }}">Bulk Print</a>
-            <a href="{{ route('admin.timetable.compare') }}"
-                class="nav-sub-item {{ $is('admin.timetable.compare') ? 'active' : '' }}">Compare</a>
-            @endcanany
-            @can('manage_timetable_periods')
-            <a href="{{ route('admin.timetable.periods') }}"
-                class="nav-sub-item {{ $is('admin.timetable.periods') ? 'active' : '' }}">Periods</a>
-            @endcan
-        </div>
-    </div>
-@endcanany
-
-{{-- ── LMS ── --}}
-@canany(['manage_lms', 'view_lms'])
-@php $lmsOpen = str_starts_with($route, 'admin.lms'); @endphp
-    <div class="nav-item-wrap" x-data="{ open: {{ $lmsOpen ? 'true' : 'false' }} }">
-        <button @click="open=!open" class="nav-item {{ $lmsOpen ? 'active' : '' }}"
-            data-flyout="{{ $f('LMS', ['Dashboard' => route('admin.lms.index'), 'New Course' => route('admin.lms.create')]) }}">
-            <div class="nav-icon {{ $ic['blue'] ?? '' }}">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>
-                </svg>
-            </div>
-            <span class="nav-item-text">LMS</span>
-            <svg :class="{ 'rotate-90': open }" class="nav-chevron" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
-            </svg>
-        </button>
-        <div x-show="open" x-collapse class="nav-sub-group mt-0.5 space-y-0.5">
-            <a href="{{ route('admin.lms.index') }}" class="nav-sub-item {{ $route === 'admin.lms.index' ? 'active' : '' }}">Courses</a>
-            <a href="{{ route('admin.lms.create') }}" class="nav-sub-item {{ $is('admin.lms.create') ? 'active' : '' }}">New Course</a>
-            <a href="{{ route('admin.lms.calendar') }}" class="nav-sub-item {{ $is('admin.lms.calendar') ? 'active' : '' }}">Calendar</a>
-            <a href="{{ route('admin.lms.resources') }}" class="nav-sub-item {{ $is('admin.lms.resources') ? 'active' : '' }}">Resources</a>
-            <a href="{{ route('admin.lms.templates') }}" class="nav-sub-item {{ $is('admin.lms.templates') ? 'active' : '' }}">Templates</a>
-            <a href="{{ route('admin.lms.analytics') }}" class="nav-sub-item {{ $is('admin.lms.analytics') ? 'active' : '' }}">Analytics</a>
-        </div>
-    </div>
-@endcanany
-
-{{-- ── PTA ── --}}
-@canany(['manage_pta', 'view_pta'])
-@php $ptaOpen = str_starts_with($route, 'admin.pta'); @endphp
-    <div class="nav-item-wrap" x-data="{ open: {{ $ptaOpen ? 'true' : 'false' }} }">
-        <button @click="open = !open"
-            class="nav-item {{ $ptaOpen ? 'active' : '' }}"
-            data-flyout="{{ $f('PTA', ['Dashboard' => route('admin.pta.index'), 'Members' => route('admin.pta.members'), 'Meetings' => route('admin.pta.meetings'), 'Finance' => route('admin.pta.finance'), 'Projects' => route('admin.pta.projects')]) }}">
-            <div class="nav-icon {{ $ic['sky'] ?? '' }}">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
-                </svg>
-            </div>
-            <span class="nav-item-text">PTA</span>
-            <svg :class="{ 'rotate-90': open }" class="nav-chevron" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
-            </svg>
-        </button>
-        <div x-show="open" x-collapse class="nav-sub-group mt-0.5 space-y-0.5">
-            <a href="{{ route('admin.pta.index') }}" class="nav-sub-item {{ $route === 'admin.pta.index' ? 'active' : '' }}">Dashboard</a>
-            <a href="{{ route('admin.pta.members') }}" class="nav-sub-item {{ $is('admin.pta.members') ? 'active' : '' }}">Members</a>
-            <a href="{{ route('admin.pta.meetings') }}" class="nav-sub-item {{ str_starts_with($route, 'admin.pta.meetings') ? 'active' : '' }}">Meetings</a>
-            <a href="{{ route('admin.pta.finance') }}" class="nav-sub-item {{ $is('admin.pta.finance') ? 'active' : '' }}">Finance</a>
-            <a href="{{ route('admin.pta.bulk-dues') }}" class="nav-sub-item {{ $is('admin.pta.bulk-dues') ? 'active' : '' }}">Bulk Dues</a>
-            <a href="{{ route('admin.pta.donations') }}" class="nav-sub-item {{ $is('admin.pta.donations') ? 'active' : '' }}">Donations</a>
-            <a href="{{ route('admin.pta.projects') }}" class="nav-sub-item {{ str_starts_with($route, 'admin.pta.projects') ? 'active' : '' }}">Projects</a>
-        </div>
-    </div>
-@endcanany
-
 {{-- ── STAFF ── --}}
 @can('view_staff')
 <div class="nav-section">Staff</div>
-@endcan
-
-@can('view_staff')
     <div x-data="{ open: {{ $is('admin.staff') ? 'true' : 'false' }} }">
         <button @click="open=!open" class="nav-item {{ $is('admin.staff') ? 'active' : '' }}"
             data-flyout="{{ $f('Staff', ['All Staff' => route('admin.staff.index'), 'Add Staff' => route('admin.staff.create'), 'Leave Applications' => route('admin.staff.leave.index')]) }}">
@@ -559,6 +545,10 @@ $f = function (string $title, array $links): string {
         <div x-show="open" x-collapse class="nav-sub-group mt-0.5 space-y-0.5">
             <a href="{{ route('admin.staff.index') }}"
                 class="nav-sub-item {{ $route === 'admin.staff.index' ? 'active' : '' }}">All Staff</a>
+            @can('manage_staff')
+            <a href="{{ route('admin.staff.import') }}"
+                class="nav-sub-item {{ $route === 'admin.staff.import' ? 'active' : '' }}">Import Staff</a>
+            @endcan
             @can('view_teaching_load')
             <a href="{{ route('admin.staff.teaching-load') }}"
                 class="nav-sub-item {{ $route === 'admin.staff.teaching-load' ? 'active' : '' }}">Teaching Load</a>
@@ -574,9 +564,6 @@ $f = function (string $title, array $links): string {
 {{-- ── FINANCE ── --}}
 @can('view_finance')
 <div class="nav-section">Finance</div>
-@endcan
-
-@can('view_finance')
     <div x-data="{ open: {{ $is('admin.finance') ? 'true' : 'false' }} }">
         @php
             $finFlyout = $f('Finance', [
@@ -616,6 +603,10 @@ $f = function (string $title, array $links): string {
                 class="nav-sub-item {{ $is('admin.finance.student-ledger') ? 'active' : '' }}">Student Ledger</a>
             <a href="{{ route('admin.finance.reports') }}"
                 class="nav-sub-item {{ $is('admin.finance.reports') ? 'active' : '' }}">Reports</a>
+            <a href="{{ route('admin.finance.budgets') }}"
+                class="nav-sub-item {{ $is('admin.finance.budgets') ? 'active' : '' }}">Budgets</a>
+            <a href="{{ route('admin.finance.emis') }}"
+                class="nav-sub-item {{ $route === 'admin.finance.emis' ? 'active' : '' }}">EMIS Export</a>
             @can('view_activity_log')
             <a href="{{ route('admin.finance.activity-log') }}"
                 class="nav-sub-item {{ $is('admin.finance.activity-log') ? 'active' : '' }}">Activity Log</a>
@@ -624,9 +615,9 @@ $f = function (string $title, array $links): string {
     </div>
 @endcan
 
-{{-- ── ADMINISTRATION ── --}}
-@canany(['view_discipline', 'view_awards', 'view_health', 'view_transport', 'view_letters', 'send_announcements', 'view_events', 'view_alumni'])
-<div class="nav-section">Administration</div>
+{{-- ── STUDENT LIFE ── --}}
+@canany(['view_discipline', 'manage_exeat', 'view_exeat', 'approve_exeat', 'view_awards'])
+<div class="nav-section">Student Life</div>
 @endcanany
 
 @can('view_discipline')
@@ -668,7 +659,9 @@ $f = function (string $title, array $links): string {
     </a>
 @endcan
 
+{{-- ── HEALTH & CLINIC ── --}}
 @can('view_health')
+<div class="nav-section">Health &amp; Clinic</div>
     <div x-data="{ open: {{ $is('admin.health') ? 'true' : 'false' }} }">
         @php
             $hlthFlyout = $f('Health & Clinic', [
@@ -712,79 +705,9 @@ $f = function (string $title, array $links): string {
     </div>
 @endcan
 
-@can('view_transport')
-    <a href="{{ route('admin.transport.index') }}" class="nav-item {{ $is('admin.transport') ? 'active' : '' }}"
-        data-flyout="{{ $f('Transport', ['Routes' => route('admin.transport.index'), 'Unallocated Students' => route('admin.transport.index')]) }}">
-        <div class="nav-icon {{ $ic['sky'] }}">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-            </svg>
-        </div>
-        <span class="nav-item-text">Transport</span>
-    </a>
-@endcan
-
-@can('view_letters')
-    <a href="{{ route('admin.letters.index') }}" class="nav-item {{ $is('admin.letters') ? 'active' : '' }}"
-        data-flyout="{{ $f('Letters', ['All Letters' => route('admin.letters.index'), 'Log New Letter' => route('admin.letters.create')]) }}">
-        <div class="nav-icon {{ $ic['amber'] }}">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-            </svg>
-        </div>
-        <span class="nav-item-text">
-            Letters
-            @if ($pendingLetters > 0)
-                <span class="nav-badge">{{ $pendingLetters }}</span>
-            @endif
-        </span>
-    </a>
-@endcan
-
-@can('send_announcements')
-    <a href="{{ route('admin.communication.index') }}" class="nav-item {{ $is('admin.communication') ? 'active' : '' }}"
-        data-flyout="{{ $f('Communication', ['Announcements' => route('admin.communication.index'), 'Overview' => route('admin.communication.index')]) }}">
-        <div class="nav-icon {{ $ic['violet'] }}">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-            </svg>
-        </div>
-        <span class="nav-item-text">Communication</span>
-    </a>
-@endcan
-
-@can('view_events')
-    <a href="{{ route('admin.events.index') }}" class="nav-item {{ $is('admin.events') ? 'active' : '' }}"
-        data-flyout="{{ $f('Events', ['All Events' => route('admin.events.index'), 'New Event' => route('admin.events.create')]) }}">
-        <div class="nav-icon {{ $ic['teal'] }}">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
-        </div>
-        <span class="nav-item-text">Events</span>
-    </a>
-@endcan
-
-
-@can('view_alumni')
-    <a href="{{ route('admin.alumni.index') }}" class="nav-item {{ $is('admin.alumni') ? 'active' : '' }}"
-        data-flyout="{{ $f('Alumni', ['Registry' => route('admin.alumni.index'), 'Overview' => route('admin.alumni.index')]) }}">
-        <div class="nav-icon {{ $ic['cyan'] }}">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-            </svg>
-        </div>
-        <span class="nav-item-text">Alumni</span>
-    </a>
-@endcan
-
 {{-- ── ELECTIONS ── --}}
 @canany(['manage_elections', 'vote_in_elections', 'view_election_results'])
+<div class="nav-section">Elections</div>
 @php
     $elActive   = $is('admin.elections') && !$is('admin.elections.positions') && !$is('admin.elections.candidates') && $route !== 'admin.elections.declare' && $route !== 'admin.elections.live';
     $posActive  = $is('admin.elections.positions');
@@ -843,12 +766,133 @@ $f = function (string $title, array $links): string {
 </div>
 @endcanany
 
-{{-- ── RESOURCES ── --}}
-@canany(['view_inventory', 'view_library'])
-<div class="nav-section">Resources</div>
+{{-- ── ENGAGEMENT ── --}}
+@canany(['send_announcements', 'view_events', 'manage_calendar'])
+<div class="nav-section">Engagement</div>
 @endcanany
 
+@can('send_announcements')
+    <div x-data="{ open: {{ $is('admin.communication') || $route === 'admin.tutoring.index' ? 'true' : 'false' }} }">
+        <button @click="open=!open"
+            class="nav-item {{ $is('admin.communication') || $route === 'admin.tutoring.index' ? 'active' : '' }}"
+            data-flyout="{{ $f('Communication', ['Overview' => route('admin.communication.index'), 'WhatsApp Log' => route('admin.communication.whatsapp-log'), 'Peer Tutoring' => route('admin.tutoring.index')]) }}">
+            <div class="nav-icon {{ $ic['violet'] }}">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                </svg>
+            </div>
+            <span class="nav-item-text">Communication</span>
+            <svg :class="{ 'rotate-90': open }" class="nav-chevron" width="14" height="14" fill="none"
+                viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+            </svg>
+        </button>
+        <div x-show="open" x-collapse class="nav-sub-group mt-0.5 space-y-0.5">
+            <a href="{{ route('admin.communication.index') }}"
+                class="nav-sub-item {{ $route === 'admin.communication.index' ? 'active' : '' }}">Overview</a>
+            <a href="{{ route('admin.communication.whatsapp-log') }}"
+                class="nav-sub-item {{ $route === 'admin.communication.whatsapp-log' ? 'active' : '' }}">WhatsApp Log</a>
+            <a href="{{ route('admin.tutoring.index') }}"
+                class="nav-sub-item {{ $route === 'admin.tutoring.index' ? 'active' : '' }}">Peer Tutoring</a>
+        </div>
+    </div>
+@endcan
+
+@can('view_events')
+    <a href="{{ route('admin.events.index') }}" class="nav-item {{ $is('admin.events') ? 'active' : '' }}"
+        data-flyout="{{ $f('Events', ['All Events' => route('admin.events.index'), 'New Event' => route('admin.events.create')]) }}">
+        <div class="nav-icon {{ $ic['teal'] }}">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+        </div>
+        <span class="nav-item-text">Events</span>
+    </a>
+@endcan
+
+@can('manage_calendar')
+    <a href="{{ route('admin.calendar.index') }}" class="nav-item {{ $is('admin.calendar') ? 'active' : '' }}"
+        data-flyout="{{ $f('Calendar', ['Calendar' => route('admin.calendar.index')]) }}">
+        <div class="nav-icon {{ $ic['pink'] ?? 'bg-pink-100 text-pink-600' }}">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+        </div>
+        <span class="nav-item-text">Calendar</span>
+    </a>
+@endcan
+
+{{-- ── PTA ── --}}
+@canany(['manage_pta', 'view_pta'])
+<div class="nav-section">PTA</div>
+@php $ptaOpen = str_starts_with($route, 'admin.pta'); @endphp
+    <div class="nav-item-wrap" x-data="{ open: {{ $ptaOpen ? 'true' : 'false' }} }">
+        <button @click="open = !open"
+            class="nav-item {{ $ptaOpen ? 'active' : '' }}"
+            data-flyout="{{ $f('PTA', ['Dashboard' => route('admin.pta.index'), 'Members' => route('admin.pta.members'), 'Meetings' => route('admin.pta.meetings'), 'Finance' => route('admin.pta.finance'), 'Projects' => route('admin.pta.projects')]) }}">
+            <div class="nav-icon {{ $ic['sky'] ?? '' }}">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+                </svg>
+            </div>
+            <span class="nav-item-text">PTA</span>
+            <svg :class="{ 'rotate-90': open }" class="nav-chevron" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+            </svg>
+        </button>
+        <div x-show="open" x-collapse class="nav-sub-group mt-0.5 space-y-0.5">
+            <a href="{{ route('admin.pta.index') }}" class="nav-sub-item {{ $route === 'admin.pta.index' ? 'active' : '' }}">Dashboard</a>
+            <a href="{{ route('admin.pta.members') }}" class="nav-sub-item {{ $is('admin.pta.members') ? 'active' : '' }}">Members</a>
+            <a href="{{ route('admin.pta.meetings') }}" class="nav-sub-item {{ str_starts_with($route, 'admin.pta.meetings') ? 'active' : '' }}">Meetings</a>
+            <a href="{{ route('admin.pta.finance') }}" class="nav-sub-item {{ $is('admin.pta.finance') ? 'active' : '' }}">Finance</a>
+            <a href="{{ route('admin.pta.bulk-dues') }}" class="nav-sub-item {{ $is('admin.pta.bulk-dues') ? 'active' : '' }}">Bulk Dues</a>
+            <a href="{{ route('admin.pta.donations') }}" class="nav-sub-item {{ $is('admin.pta.donations') ? 'active' : '' }}">Donations</a>
+            <a href="{{ route('admin.pta.projects') }}" class="nav-sub-item {{ str_starts_with($route, 'admin.pta.projects') ? 'active' : '' }}">Projects</a>
+        </div>
+    </div>
+@endcanany
+
+{{-- ── ALUMNI ── --}}
+@can('view_alumni')
+<div class="nav-section">Alumni</div>
+    <a href="{{ route('admin.alumni.index') }}" class="nav-item {{ $is('admin.alumni') ? 'active' : '' }}"
+        data-flyout="{{ $f('Alumni', ['Registry' => route('admin.alumni.index'), 'Overview' => route('admin.alumni.index')]) }}">
+        <div class="nav-icon {{ $ic['cyan'] }}">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+            </svg>
+        </div>
+        <span class="nav-item-text">Alumni</span>
+    </a>
+@endcan
+
+{{-- ── LETTERS ── --}}
+@can('view_letters')
+<div class="nav-section">Letters</div>
+    <a href="{{ route('admin.letters.index') }}" class="nav-item {{ $is('admin.letters') ? 'active' : '' }}"
+        data-flyout="{{ $f('Letters', ['All Letters' => route('admin.letters.index'), 'Log New Letter' => route('admin.letters.create')]) }}">
+        <div class="nav-icon {{ $ic['amber'] }}">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+            </svg>
+        </div>
+        <span class="nav-item-text">
+            Letters
+            @if ($pendingLetters > 0)
+                <span class="nav-badge">{{ $pendingLetters }}</span>
+            @endif
+        </span>
+    </a>
+@endcan
+
+{{-- ── INVENTORY ── --}}
 @can('view_inventory')
+<div class="nav-section">Inventory</div>
     @php $invOpen = $is('admin.inventory'); @endphp
     <div x-data="{ open: {{ $invOpen ? 'true' : 'false' }} }">
         <button @click="open=!open" class="nav-item {{ $invOpen ? 'active' : '' }}"
@@ -899,7 +943,9 @@ $f = function (string $title, array $links): string {
     </div>
 @endcan
 
+{{-- ── LIBRARY ── --}}
 @canany(['view_library', 'manage_library', 'issue_books', 'manage_books'])
+<div class="nav-section">Library</div>
     @php $libOpen = $is('admin.library'); @endphp
     <div x-data="{ open: {{ $libOpen ? 'true' : 'false' }} }">
         <button @click="open=!open" class="nav-item {{ $libOpen ? 'active' : '' }}"
@@ -948,40 +994,23 @@ $f = function (string $title, array $links): string {
     </div>
 @endcanany
 
-{{-- ── TOOLS ── --}}
-@canany(['view_reports', 'manage_finance', 'manage_backups'])
-<div class="nav-section">Tools</div>
-
-@can('view_reports')
-    <a href="{{ route('admin.report-builder.index') }}" class="nav-item {{ $is('admin.report-builder') ? 'active' : '' }}"
-        data-flyout="{{ $f('Report Builder', ['Build Report' => route('admin.report-builder.index')]) }}">
-        <div class="nav-icon {{ $ic['cyan'] ?? 'bg-cyan-100 text-cyan-600' }}">
+{{-- ── TRANSPORT ── --}}
+@can('view_transport')
+<div class="nav-section">Transport</div>
+    <a href="{{ route('admin.transport.index') }}" class="nav-item {{ $is('admin.transport') ? 'active' : '' }}"
+        data-flyout="{{ $f('Transport', ['Routes' => route('admin.transport.index'), 'Unallocated Students' => route('admin.transport.index')]) }}">
+        <div class="nav-icon {{ $ic['sky'] }}">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
             </svg>
         </div>
-        <span class="nav-item-text">Report Builder</span>
+        <span class="nav-item-text">Transport</span>
     </a>
 @endcan
-
-@can('manage_fee_waivers')
-    <a href="{{ route('admin.bulk-ops.index') }}" class="nav-item {{ $is('admin.bulk-ops') ? 'active' : '' }}"
-        data-flyout="{{ $f('Bulk Operations', ['Fee Waivers' => route('admin.bulk-ops.index')]) }}">
-        <div class="nav-icon {{ $ic['orange'] ?? 'bg-orange-100 text-orange-600' }}">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-            </svg>
-        </div>
-        <span class="nav-item-text">Bulk Operations</span>
-    </a>
-@endcan
-
-@endcanany
 
 {{-- ── SYSTEM ── --}}
-@canany(['manage_users', 'manage_roles', 'view_audit_logs', 'manage_settings'])
+@canany(['manage_users', 'manage_roles', 'view_audit_logs', 'manage_settings', 'view_reports', 'manage_fee_waivers'])
 <div class="nav-section">System</div>
 @endcanany
 
@@ -1024,6 +1053,32 @@ $f = function (string $title, array $links): string {
             </svg>
         </div>
         <span class="nav-item-text">Audit Logs</span>
+    </a>
+@endcan
+
+@can('view_reports')
+    <a href="{{ route('admin.report-builder.index') }}" class="nav-item {{ $is('admin.report-builder') ? 'active' : '' }}"
+        data-flyout="{{ $f('Report Builder', ['Build Report' => route('admin.report-builder.index')]) }}">
+        <div class="nav-icon {{ $ic['cyan'] ?? 'bg-cyan-100 text-cyan-600' }}">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+        </div>
+        <span class="nav-item-text">Report Builder</span>
+    </a>
+@endcan
+
+@can('manage_fee_waivers')
+    <a href="{{ route('admin.bulk-ops.index') }}" class="nav-item {{ $is('admin.bulk-ops') ? 'active' : '' }}"
+        data-flyout="{{ $f('Bulk Operations', ['Fee Waivers' => route('admin.bulk-ops.index')]) }}">
+        <div class="nav-icon {{ $ic['orange'] ?? 'bg-orange-100 text-orange-600' }}">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+            </svg>
+        </div>
+        <span class="nav-item-text">Bulk Operations</span>
     </a>
 @endcan
 

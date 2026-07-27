@@ -114,9 +114,9 @@ table.students tbody td { padding:2mm 3mm; border-bottom:0.3pt solid #e8e8e8; ve
                 <th style="width:32%">Full Name</th>
                 <th style="width:18%">Index No.</th>
                 <th style="width:18%">Class / Form</th>
-                <th style="width:13%">Programme</th>
-                <th style="width:6%">Gender</th>
-                <th style="width:6%">Status</th>
+                <th style="width:11%">Programme</th>
+                <th style="width:5%">Gender</th>
+                <th style="width:9%">Status</th>
             </tr>
         </thead>
         <tbody>
@@ -128,7 +128,7 @@ table.students tbody td { padding:2mm 3mm; border-bottom:0.3pt solid #e8e8e8; ve
                 <td>{{ $student->class?->name ?? '—' }}</td>
                 <td>{{ $student->program?->name ?? '—' }}</td>
                 <td style="text-transform:capitalize">{{ $student->gender ?? '—' }}</td>
-                <td>{{ $student->status ?? '—' }}</td>
+                <td>{{ $student->status ?? '—' }}{{ $student->status === 'Boarding' && $student->is_full ? ' (Pending)' : '' }}</td>
             </tr>
             @endforeach
         </tbody>

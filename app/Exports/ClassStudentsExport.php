@@ -31,22 +31,30 @@ class ClassStudentsExport implements FromArray, WithEvents
         ['label' => 'Guardian Contact', 'width' => 20],
     ];
 
-    private const COLS      = ['A', 'B', 'C', 'D', 'E', 'F'];
-    private const LAST_COL  = 'F';
+    private const COLS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+    private const LAST_COL = 'F';
+
     private const HEADER_BG = '1F2937';
-    private const MUTED     = '9CA3AF';
+
+    private const MUTED = '9CA3AF';
 
     private string $bannerBg;
+
     private string $bannerText;
+
     private string $stripBg;
+
     private string $stripText;
+
     private string $rowAlt;
+
     private string $border;
 
     public function __construct(
-        private Collection  $students,
+        private Collection $students,
         private SchoolClass $class,
-        private string      $schoolName = '',
+        private string $schoolName = '',
     ) {
         $this->resolveColors();
     }
@@ -63,9 +71,9 @@ class ClassStudentsExport implements FromArray, WithEvents
 
         $lum = (0.299 * $r + 0.587 * $g + 0.114 * $b) / 255;
 
-        $this->bannerBg   = strtoupper($hex);
+        $this->bannerBg = strtoupper($hex);
         $this->bannerText = $lum > 0.55 ? '1F2937' : 'FFFFFF';
-        $this->border     = strtoupper($hex);
+        $this->border = strtoupper($hex);
 
         $this->stripBg = strtoupper(sprintf('%02X%02X%02X',
             (int) round($r + (255 - $r) * 0.88),
@@ -86,7 +94,10 @@ class ClassStudentsExport implements FromArray, WithEvents
         ));
     }
 
-    public function array(): array { return []; }
+    public function array(): array
+    {
+        return [];
+    }
 
     public function registerEvents(): array
     {
@@ -110,8 +121,8 @@ class ClassStudentsExport implements FromArray, WithEvents
         $sheet->mergeCells("A1:{$lastCol}1");
         $sheet->setCellValue('A1', strtoupper($this->schoolName ?: 'SCHOOL NAME'));
         $sheet->getStyle('A1')->applyFromArray([
-            'font'      => ['bold' => true, 'size' => 14, 'color' => ['rgb' => $this->bannerText]],
-            'fill'      => ['fillType' => 'solid', 'startColor' => ['rgb' => $this->bannerBg]],
+            'font' => ['bold' => true, 'size' => 14, 'color' => ['rgb' => $this->bannerText]],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => $this->bannerBg]],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
         ]);
         $sheet->getRowDimension(1)->setRowHeight(34);
@@ -120,15 +131,15 @@ class ClassStudentsExport implements FromArray, WithEvents
         $sheet->mergeCells("A2:{$lastCol}2");
         $enrolled = $this->students->count();
         $capacity = $this->class->capacity ?? 0;
-        $level    = strtoupper($this->class->level ?? '');
+        $level = strtoupper($this->class->level ?? '');
         $subtitle = strtoupper($this->class->name)
-                  . ($level ? "     |     {$level}" : '')
-                  . "     |     Enrolled: {$enrolled}  /  Capacity: {$capacity}"
-                  . '     |     Exported: ' . now()->format('d M Y');
+                  .($level ? "     |     {$level}" : '')
+                  ."     |     Enrolled: {$enrolled}  /  Capacity: {$capacity}"
+                  .'     |     Exported: '.now()->format('d M Y');
         $sheet->setCellValue('A2', $subtitle);
         $sheet->getStyle('A2')->applyFromArray([
-            'font'      => ['bold' => true, 'size' => 10, 'color' => ['rgb' => $this->stripText]],
-            'fill'      => ['fillType' => 'solid', 'startColor' => ['rgb' => $this->stripBg]],
+            'font' => ['bold' => true, 'size' => 10, 'color' => ['rgb' => $this->stripText]],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => $this->stripBg]],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
         ]);
         $sheet->getRowDimension(2)->setRowHeight(22);
@@ -138,16 +149,16 @@ class ClassStudentsExport implements FromArray, WithEvents
 
         // Row 4 — headers
         foreach (self::COLUMNS as $i => $col) {
-            $sheet->setCellValue(self::COLS[$i] . '4', $col['label']);
+            $sheet->setCellValue(self::COLS[$i].'4', $col['label']);
         }
         $sheet->getStyle("A4:{$lastCol}4")->applyFromArray([
-            'font'      => ['bold' => true, 'size' => 9, 'color' => ['rgb' => 'FFFFFF']],
-            'fill'      => ['fillType' => 'solid', 'startColor' => ['rgb' => self::HEADER_BG]],
+            'font' => ['bold' => true, 'size' => 9, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => self::HEADER_BG]],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
         ]);
         $sheet->getRowDimension(4)->setRowHeight(22);
 
-        $sheet->freezePane('B' . self::DATA_START);
+        $sheet->freezePane('B'.self::DATA_START);
 
         foreach (self::COLUMNS as $i => $col) {
             $sheet->getColumnDimension(self::COLS[$i])->setWidth($col['width']);
@@ -158,7 +169,7 @@ class ClassStudentsExport implements FromArray, WithEvents
 
     private function buildDataRows(Worksheet $sheet): void
     {
-        $lastCol  = self::LAST_COL;
+        $lastCol = self::LAST_COL;
         $rowCount = $this->students->count();
 
         foreach ($this->students->values() as $i => $student) {
@@ -166,14 +177,15 @@ class ClassStudentsExport implements FromArray, WithEvents
 
             $sheet->setCellValue("A{$r}", $i + 1);
             $sheet->getStyle("A{$r}")->applyFromArray([
-                'font'      => ['color' => ['rgb' => self::MUTED], 'size' => 9],
+                'font' => ['color' => ['rgb' => self::MUTED], 'size' => 9],
                 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
             ]);
 
             $sheet->setCellValue("B{$r}", $student->index_number);
             $sheet->setCellValue("C{$r}", $student->full_name);
             $sheet->setCellValue("D{$r}", ucfirst($student->gender ?? ''));
-            $sheet->setCellValue("E{$r}", $student->status ?? '');
+            $pending = $student->status === 'Boarding' && $student->is_full ? ' (Pending)' : '';
+            $sheet->setCellValue("E{$r}", ($student->status ?? '').$pending);
             $guardian = $student->guardians->firstWhere('priority', 'primary')
                      ?? $student->guardians->first();
             $sheet->setCellValue("F{$r}", $guardian?->phone_number ?? '');
@@ -194,10 +206,10 @@ class ClassStudentsExport implements FromArray, WithEvents
         }
 
         if ($rowCount === 0) {
-            $sheet->mergeCells('A' . self::DATA_START . ":{$lastCol}" . self::DATA_START);
-            $sheet->setCellValue('A' . self::DATA_START, 'No students match the selected filters.');
-            $sheet->getStyle('A' . self::DATA_START)->applyFromArray([
-                'font'      => ['italic' => true, 'color' => ['rgb' => self::MUTED]],
+            $sheet->mergeCells('A'.self::DATA_START.":{$lastCol}".self::DATA_START);
+            $sheet->setCellValue('A'.self::DATA_START, 'No students match the selected filters.');
+            $sheet->getStyle('A'.self::DATA_START)->applyFromArray([
+                'font' => ['italic' => true, 'color' => ['rgb' => self::MUTED]],
                 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
             ]);
             $rowCount = 1;
@@ -208,7 +220,7 @@ class ClassStudentsExport implements FromArray, WithEvents
         $sheet->getStyle("A4:{$lastCol}{$lastRow}")->applyFromArray([
             'borders' => [
                 'allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'E5E7EB']],
-                'outline'    => ['borderStyle' => Border::BORDER_MEDIUM, 'color' => ['rgb' => $this->border]],
+                'outline' => ['borderStyle' => Border::BORDER_MEDIUM, 'color' => ['rgb' => $this->border]],
             ],
         ]);
     }

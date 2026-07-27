@@ -1,44 +1,79 @@
 <?php
+
 namespace App\Http\Controllers\Parent;
 
 use App\Http\Controllers\Controller;
-use App\Models\{Guardian, Student, Document, DocumentType, Announcement,
-                Grade, Attendance, SchoolEvent, Term, HealthRecord, ReportCard,
-                FeeSchedule, FinancePayment, PtaMember, PtaMeeting, PtaMeetingAttendance, PtaDue, PtaProject};
+use App\Http\Controllers\Student\FeePaymentController;
+use App\Models\Announcement;
+use App\Models\Attendance;
+use App\Models\BookBorrowing;
+use App\Models\DisciplineRecord;
+use App\Models\Document;
+use App\Models\DocumentType;
+use App\Models\ExeatRequest;
+use App\Models\FeePaymentPlan;
+use App\Models\FeeSchedule;
+use App\Models\FinancePayment;
+use App\Models\Grade;
+use App\Models\Guardian;
+use App\Models\HealthIncident;
+use App\Models\HealthRecord;
+use App\Models\HealthVisit;
+use App\Models\PtaDue;
+use App\Models\PtaExpense;
+use App\Models\PtaMeeting;
+use App\Models\PtaMeetingAttendance;
+use App\Models\PtaMember;
+use App\Models\PtaProject;
+use App\Models\ReportCard;
+use App\Models\SchoolEvent;
+use App\Models\Student;
+use App\Models\Term;
+use App\Models\VaccinationRecord;
+use App\Services\ExeatService;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\{Auth, Session};
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Session;
 
 class DashboardController extends Controller
 {
     // ── CHILD MANAGEMENT ─────────────────────────────────────────────────
-    private function getAllGuardians(): \Illuminate\Database\Eloquent\Collection
+    private function getAllGuardians(): Collection
     {
         $userId = Auth::guard('parent_portal')->id();
+
         return Guardian::where('user_id', $userId)
-            ->with(['student.school','student.class','student.house','student.academicYear'])
+            ->with(['student.school', 'student.class', 'student.house', 'student.academicYear'])
             ->orderBy('priority')->get();
     }
 
     private function getActiveGuardian(): Guardian
     {
         $guardians = $this->getAllGuardians();
-        if ($guardians->isEmpty()) abort(403, 'No linked children found.');
+        if ($guardians->isEmpty()) {
+            abort(403, 'No linked children found.');
+        }
 
         $activeId = Session::get('active_child_guardian_id', $guardians->first()->id);
         $guardian = $guardians->firstWhere('id', $activeId) ?? $guardians->first();
 
         // Ensure student is loaded with all relations
         $guardian->load([
-            'student.school','student.class','student.house',
-            'student.academicYear','student.guardians','student.subjects',
+            'student.school', 'student.class', 'student.house',
+            'student.academicYear', 'student.guardians', 'student.subjects',
         ]);
+
         return $guardian;
     }
 
     public function switchChild(Request $request)
     {
         $guardianId = (int) $request->guardian_id;
-        $userId     = Auth::guard('parent_portal')->id();
+        $userId = Auth::guard('parent_portal')->id();
 
         // Verify this guardian belongs to the current user (prevents cross-school access)
         $valid = Guardian::where('id', $guardianId)->where('user_id', $userId)->exists();
@@ -53,64 +88,68 @@ class DashboardController extends Controller
     public function index()
     {
         $allGuardians = $this->getAllGuardians();
-        $guardian     = $this->getActiveGuardian();
-        $student      = $guardian->student;
-        $school       = $student->school;
+        $guardian = $this->getActiveGuardian();
+        $student = $guardian->student;
+        $school = $student->school;
 
         $statusMap = [
-            'imported'           => ['Pending',       'amber', 1],
-            'form_pending'       => ['Form Pending',   'amber', 1],
-            'form_completed'     => ['Form Submitted', 'blue',  2],
-            'documents_uploaded' => ['Under Review',   'violet',2],
-            'admitted'           => ['Admitted',       'green', 4],
+            'imported' => ['Pending',       'amber', 1],
+            'form_pending' => ['Form Pending',   'amber', 1],
+            'form_completed' => ['Form Submitted', 'blue',  2],
+            'documents_uploaded' => ['Under Review',   'violet', 2],
+            'admitted' => ['Admitted',       'green', 4],
         ];
-        [$statusLabel, $statusColor, $step] = $statusMap[$student->admission_status] ?? ['Unknown','gray',0];
+        [$statusLabel, $statusColor, $step] = $statusMap[$student->admission_status] ?? ['Unknown', 'gray', 0];
 
-        $documentTypes = DocumentType::where('school_id', $student->school_id)->where('is_mandatory',true)->get();
-        $uploadedDocs  = Document::where('student_id', $student->id)->with('documentType')->get()->keyBy('document_type_id');
-        $rejectedDocs  = $uploadedDocs->filter(fn($d) => $d->status === 'rejected');
-        $approvedCount = $uploadedDocs->filter(fn($d) => $d->status === 'approved')->count();
-        $allApproved   = $documentTypes->count() > 0 && $approvedCount >= $documentTypes->count();
-        if ($rejectedDocs->count()) { $step = 2; }
-        if ($allApproved && $student->admission_status !== 'admitted') { $step = 3; }
+        $documentTypes = DocumentType::where('school_id', $student->school_id)->where('is_mandatory', true)->get();
+        $uploadedDocs = Document::where('student_id', $student->id)->with('documentType')->get()->keyBy('document_type_id');
+        $rejectedDocs = $uploadedDocs->filter(fn ($d) => $d->status === 'rejected');
+        $approvedCount = $uploadedDocs->filter(fn ($d) => $d->status === 'approved')->count();
+        $allApproved = $documentTypes->count() > 0 && $approvedCount >= $documentTypes->count();
+        if ($rejectedDocs->count()) {
+            $step = 2;
+        }
+        if ($allApproved && $student->admission_status !== 'admitted') {
+            $step = 3;
+        }
 
-        $activeTerm   = Term::where('school_id', $student->school_id)->where('is_active',true)->first();
+        $activeTerm = Term::where('school_id', $student->school_id)->where('is_active', true)->first();
         $recentGrades = Grade::where('student_id', $student->id)
-            ->when($activeTerm, fn($q) => $q->where('term_id', $activeTerm->id))
+            ->when($activeTerm, fn ($q) => $q->where('term_id', $activeTerm->id))
             ->with('subject')->orderByDesc('total_score')->take(5)->get();
         $avgScore = $recentGrades->count() ? round($recentGrades->avg('total_score'), 1) : null;
 
         $attendanceSummary = Attendance::where('student_id', $student->id)
-            ->when($activeTerm, fn($q) => $q->where('term_id', $activeTerm->id))
-            ->selectRaw('status, count(*) as count')->groupBy('status')->pluck('count','status');
-        $totalDays    = $attendanceSummary->sum();
-        $presentDays  = $attendanceSummary->get('present', 0);
-        $attendancePct= $totalDays > 0 ? round($presentDays / $totalDays * 100) : null;
+            ->when($activeTerm, fn ($q) => $q->where('term_id', $activeTerm->id))
+            ->selectRaw('status, count(*) as count')->groupBy('status')->pluck('count', 'status');
+        $totalDays = $attendanceSummary->sum();
+        $presentDays = $attendanceSummary->get('present', 0);
+        $attendancePct = $totalDays > 0 ? round($presentDays / $totalDays * 100) : null;
 
         $upcomingEvents = SchoolEvent::where('school_id', $student->school_id)
-            ->whereIn('audience', ['all','students'])->where('event_date','>=',today())
+            ->whereIn('audience', ['all', 'students'])->where('event_date', '>=', today())
             ->orderBy('event_date')->take(3)->get();
 
         $notifications = Announcement::where('school_id', $student->school_id)
-            ->whereIn('audience', ['all','students'])->where('published_at','<=',now())
+            ->whereIn('audience', ['all', 'students'])->where('published_at', '<=', now())
             ->orderByDesc('published_at')->take(4)->get();
 
         // Fee balance
         $currency = $school->currency() ?? 'GHS';
         $feeSchedules = FeeSchedule::where('school_id', $student->school_id)
             ->where('class_id', $student->class_id)
-            ->when($activeTerm, fn($q) => $q->where('term_id', $activeTerm->id))
+            ->when($activeTerm, fn ($q) => $q->where('term_id', $activeTerm->id))
             ->get();
         $totalFees = $feeSchedules->sum('amount');
         $totalPaid = FinancePayment::where('student_id', $student->id)
-            ->when($activeTerm, fn($q) => $q->where('term_id', $activeTerm->id))
+            ->when($activeTerm, fn ($q) => $q->where('term_id', $activeTerm->id))
             ->whereNull('voided_at')
             ->sum('amount');
         $feeBalance = max(0, $totalFees - $totalPaid);
 
         // Discipline summary
-        $disciplineCount = \App\Models\DisciplineRecord::where('student_id', $student->id)->count();
-        $recentDiscipline = \App\Models\DisciplineRecord::where('student_id', $student->id)
+        $disciplineCount = DisciplineRecord::where('student_id', $student->id)->count();
+        $recentDiscipline = DisciplineRecord::where('student_id', $student->id)
             ->with('offense')->orderByDesc('incident_date')->take(3)->get();
 
         // Attendance breakdown for chart
@@ -118,14 +157,14 @@ class DashboardController extends Controller
         $lateDays = $attendanceSummary->get('late', 0);
 
         return view('parent.dashboard', compact(
-            'allGuardians','guardian','student','school',
-            'statusLabel','statusColor','step',
-            'documentTypes','uploadedDocs','rejectedDocs','approvedCount','allApproved',
-            'recentGrades','avgScore','activeTerm',
-            'attendanceSummary','totalDays','presentDays','attendancePct','absentDays','lateDays',
-            'upcomingEvents','notifications',
-            'currency','totalFees','totalPaid','feeBalance',
-            'disciplineCount','recentDiscipline'
+            'allGuardians', 'guardian', 'student', 'school',
+            'statusLabel', 'statusColor', 'step',
+            'documentTypes', 'uploadedDocs', 'rejectedDocs', 'approvedCount', 'allApproved',
+            'recentGrades', 'avgScore', 'activeTerm',
+            'attendanceSummary', 'totalDays', 'presentDays', 'attendancePct', 'absentDays', 'lateDays',
+            'upcomingEvents', 'notifications',
+            'currency', 'totalFees', 'totalPaid', 'feeBalance',
+            'disciplineCount', 'recentDiscipline'
         ));
     }
 
@@ -133,120 +172,124 @@ class DashboardController extends Controller
     public function student()
     {
         $allGuardians = $this->getAllGuardians();
-        $guardian     = $this->getActiveGuardian();
-        $student      = $guardian->student;
-        $student->load(['class','house','subjects','guardians','healthRecord','academicYear','school']);
+        $guardian = $this->getActiveGuardian();
+        $student = $guardian->student;
+        $student->load(['class', 'house', 'subjects', 'guardians', 'healthRecord', 'academicYear', 'school']);
         $school = $student->school;
-        return view('parent.student', compact('allGuardians','guardian','student','school'));
+
+        return view('parent.student', compact('allGuardians', 'guardian', 'student', 'school'));
     }
 
     // ── HEALTH RECORDS ────────────────────────────────────────────────────
     public function health()
     {
         $allGuardians = $this->getAllGuardians();
-        $guardian     = $this->getActiveGuardian();
-        $student      = $guardian->student;
-        $school       = $student->school;
+        $guardian = $this->getActiveGuardian();
+        $student = $guardian->student;
+        $school = $student->school;
 
-        $health      = HealthRecord::where('student_id', $student->id)->first();
-        $sickBayVisits = \App\Models\HealthVisit::where('student_id', $student->id)
+        $health = HealthRecord::where('student_id', $student->id)->first();
+        $sickBayVisits = HealthVisit::where('student_id', $student->id)
             ->orderByDesc('visit_date')->take(20)->get();
-        $vaccinations = \App\Models\VaccinationRecord::where('student_id', $student->id)
+        $vaccinations = VaccinationRecord::where('student_id', $student->id)
             ->orderByDesc('date_given')->get();
-        $incidents = \App\Models\HealthIncident::where('student_id', $student->id)
+        $incidents = HealthIncident::where('student_id', $student->id)
             ->orderByDesc('incident_datetime')->take(10)->get();
 
-        return view('parent.health', compact('allGuardians','guardian','student','school','health','sickBayVisits','vaccinations','incidents'));
+        return view('parent.health', compact('allGuardians', 'guardian', 'student', 'school', 'health', 'sickBayVisits', 'vaccinations', 'incidents'));
     }
 
     // ── DOCUMENTS ─────────────────────────────────────────────────────────
     public function documents()
     {
-        $allGuardians  = $this->getAllGuardians();
-        $guardian      = $this->getActiveGuardian();
-        $student       = $guardian->student;
-        $school        = $student->school;
+        $allGuardians = $this->getAllGuardians();
+        $guardian = $this->getActiveGuardian();
+        $student = $guardian->student;
+        $school = $student->school;
         $documentTypes = DocumentType::where('school_id', $student->school_id)->get();
-        $uploadedDocs  = Document::where('student_id', $student->id)
+        $uploadedDocs = Document::where('student_id', $student->id)
             ->with('documentType')->orderByDesc('updated_at')->get()->keyBy('document_type_id');
-        return view('parent.documents', compact('allGuardians','guardian','student','school','documentTypes','uploadedDocs'));
+
+        return view('parent.documents', compact('allGuardians', 'guardian', 'student', 'school', 'documentTypes', 'uploadedDocs'));
     }
 
     // ── RESULTS ───────────────────────────────────────────────────────────
     public function results(Request $request)
     {
         $allGuardians = $this->getAllGuardians();
-        $guardian     = $this->getActiveGuardian();
-        $student      = $guardian->student;
-        $school       = $student->school;
-        $terms        = Term::where('school_id', $student->school_id)->with('academicYear')->orderByDesc('id')->get();
+        $guardian = $this->getActiveGuardian();
+        $student = $guardian->student;
+        $school = $student->school;
+        $terms = Term::where('school_id', $student->school_id)->with('academicYear')->orderByDesc('id')->get();
         $selectedTerm = $request->term_id ? Term::find($request->term_id)
-                      : Term::where('school_id', $student->school_id)->where('is_active',true)->first();
+                      : Term::where('school_id', $student->school_id)->where('is_active', true)->first();
         // Only show grades if report card has been published for the selected term
         $published = $selectedTerm && ReportCard::where('student_id', $student->id)
             ->where('term_id', $selectedTerm->id)
             ->whereNotNull('published_at')
             ->exists();
 
-        $grades   = $published
+        $grades = $published
             ? Grade::where('student_id', $student->id)
                 ->where('term_id', $selectedTerm->id)
                 ->with('subject')->orderBy('subject_id')->get()
             : collect();
 
         $avgScore = $grades->count() ? round($grades->avg('total_score'), 1) : null;
-        $highest  = $grades->count() ? $grades->max('total_score') : null;
-        $lowest   = $grades->count() ? $grades->min('total_score') : null;
+        $highest = $grades->count() ? $grades->max('total_score') : null;
+        $lowest = $grades->count() ? $grades->min('total_score') : null;
 
-        return view('parent.results', compact('allGuardians','guardian','student','school','terms','selectedTerm','grades','avgScore','highest','lowest','published'));
+        return view('parent.results', compact('allGuardians', 'guardian', 'student', 'school', 'terms', 'selectedTerm', 'grades', 'avgScore', 'highest', 'lowest', 'published'));
     }
 
     // ── ATTENDANCE ────────────────────────────────────────────────────────
     public function attendance(Request $request)
     {
         $allGuardians = $this->getAllGuardians();
-        $guardian     = $this->getActiveGuardian();
-        $student      = $guardian->student;
-        $school       = $student->school;
-        $terms        = Term::where('school_id', $student->school_id)->with('academicYear')->orderByDesc('id')->get();
+        $guardian = $this->getActiveGuardian();
+        $student = $guardian->student;
+        $school = $student->school;
+        $terms = Term::where('school_id', $student->school_id)->with('academicYear')->orderByDesc('id')->get();
         $selectedTerm = $request->term_id ? Term::find($request->term_id)
-                      : Term::where('school_id', $student->school_id)->where('is_active',true)->first();
-        $records  = Attendance::where('student_id', $student->id)
-            ->when($selectedTerm, fn($q) => $q->where('term_id', $selectedTerm->id))
+                      : Term::where('school_id', $student->school_id)->where('is_active', true)->first();
+        $records = Attendance::where('student_id', $student->id)
+            ->when($selectedTerm, fn ($q) => $q->where('term_id', $selectedTerm->id))
             ->orderByDesc('date')->get();
-        $summary  = $records->groupBy('status')->map->count();
-        $total    = $records->count();
-        $pct      = $total > 0 ? round($records->where('status','present')->count() / $total * 100) : 0;
-        return view('parent.attendance', compact('allGuardians','guardian','student','school','terms','selectedTerm','records','summary','total','pct'));
+        $summary = $records->groupBy('status')->map->count();
+        $total = $records->count();
+        $pct = $total > 0 ? round($records->where('status', 'present')->count() / $total * 100) : 0;
+
+        return view('parent.attendance', compact('allGuardians', 'guardian', 'student', 'school', 'terms', 'selectedTerm', 'records', 'summary', 'total', 'pct'));
     }
 
     // ── EVENTS ────────────────────────────────────────────────────────────
     public function events(Request $request)
     {
         $allGuardians = $this->getAllGuardians();
-        $guardian     = $this->getActiveGuardian();
-        $student      = $guardian->student;
-        $school       = $student->school;
-        $now          = now();
-        $calYear      = (int) $request->get('year',  $now->year);
-        $calMonth     = (int) $request->get('month', $now->month);
-        $upcoming     = SchoolEvent::where('school_id', $student->school_id)
-            ->whereIn('audience', ['all','students'])->where('event_date','>=',today())->orderBy('event_date')->get();
-        $past         = SchoolEvent::where('school_id', $student->school_id)
-            ->whereIn('audience', ['all','students'])->where('event_date','<',today())->orderByDesc('event_date')->take(10)->get();
-        $calEvents    = SchoolEvent::where('school_id', $student->school_id)
-            ->whereIn('audience', ['all','students'])
-            ->whereYear('event_date',$calYear)->whereMonth('event_date',$calMonth)
-            ->get()->groupBy(fn($e) => $e->event_date->day);
-        $firstDay     = \Carbon\Carbon::create($calYear, $calMonth, 1);
-        $prevMonth    = $firstDay->copy()->subMonth();
-        $nextMonth    = $firstDay->copy()->addMonth();
-        $daysInMonth  = $firstDay->daysInMonth;
+        $guardian = $this->getActiveGuardian();
+        $student = $guardian->student;
+        $school = $student->school;
+        $now = now();
+        $calYear = (int) $request->get('year', $now->year);
+        $calMonth = (int) $request->get('month', $now->month);
+        $upcoming = SchoolEvent::where('school_id', $student->school_id)
+            ->whereIn('audience', ['all', 'students'])->where('event_date', '>=', today())->orderBy('event_date')->get();
+        $past = SchoolEvent::where('school_id', $student->school_id)
+            ->whereIn('audience', ['all', 'students'])->where('event_date', '<', today())->orderByDesc('event_date')->take(10)->get();
+        $calEvents = SchoolEvent::where('school_id', $student->school_id)
+            ->whereIn('audience', ['all', 'students'])
+            ->whereYear('event_date', $calYear)->whereMonth('event_date', $calMonth)
+            ->get()->groupBy(fn ($e) => $e->event_date->day);
+        $firstDay = Carbon::create($calYear, $calMonth, 1);
+        $prevMonth = $firstDay->copy()->subMonth();
+        $nextMonth = $firstDay->copy()->addMonth();
+        $daysInMonth = $firstDay->daysInMonth;
         $startWeekday = $firstDay->dayOfWeek;
+
         return view('parent.events', compact(
-            'allGuardians','guardian','student','school',
-            'upcoming','past','calEvents','calYear','calMonth','firstDay',
-            'daysInMonth','startWeekday','prevMonth','nextMonth'
+            'allGuardians', 'guardian', 'student', 'school',
+            'upcoming', 'past', 'calEvents', 'calYear', 'calMonth', 'firstDay',
+            'daysInMonth', 'startWeekday', 'prevMonth', 'nextMonth'
         ));
     }
 
@@ -255,24 +298,24 @@ class DashboardController extends Controller
     public function fees(Request $request)
     {
         $allGuardians = $this->getAllGuardians();
-        $guardian     = $this->getActiveGuardian();
-        $student      = $guardian->student;
-        $school       = $student->school;
-        $terms        = Term::where('school_id', $student->school_id)
+        $guardian = $this->getActiveGuardian();
+        $student = $guardian->student;
+        $school = $student->school;
+        $terms = Term::where('school_id', $student->school_id)
             ->with('academicYear')->orderByDesc('id')->get();
         $selectedTerm = $request->term_id
             ? Term::with('academicYear')->find($request->term_id)
             : Term::where('school_id', $student->school_id)->where('is_active', true)->first();
 
-        $schedules   = collect();
-        $payments    = collect();
+        $schedules = collect();
+        $payments = collect();
         $totalBilled = 0;
-        $totalPaid   = 0;
+        $totalPaid = 0;
 
         if ($selectedTerm && $student->class_id) {
             $schedules = FeeSchedule::where('term_id', $selectedTerm->id)
                 ->where('is_active', true)
-                ->where(fn($q) => $q->where('class_id', $student->class_id)->orWhereNull('class_id'))
+                ->where(fn ($q) => $q->where('class_id', $student->class_id)->orWhereNull('class_id'))
                 ->with('feeCategory')
                 ->get();
 
@@ -283,25 +326,33 @@ class DashboardController extends Controller
                 ->get();
 
             $totalBilled = $schedules->sum('amount');
-            $totalPaid   = $payments->sum('amount');
+            $totalPaid = $payments->sum('amount');
         }
 
         $gateway = $school?->getSetting('default_payment_gateway', 'paystack') ?? 'paystack';
         $balance = max(0, $totalBilled - $totalPaid);
 
         $feeBreakdown = ($selectedTerm && $student->class_id)
-            ? \App\Http\Controllers\Student\FeePaymentController::categoryBreakdown($student, $selectedTerm->id)
+            ? FeePaymentController::categoryBreakdown($student, $selectedTerm->id)
             : ['items' => [], 'totalBilled' => 0, 'totalPaid' => 0, 'balance' => 0];
+
+        $activePlan = ($selectedTerm)
+            ? FeePaymentPlan::where('student_id', $student->id)
+                ->where('term_id', $selectedTerm->id)
+                ->where('status', 'active')
+                ->with(['tranches' => fn ($q) => $q->orderBy('tranche_number')])
+                ->first()
+            : null;
 
         return view('parent.fees', compact(
             'allGuardians', 'guardian', 'student', 'school',
             'terms', 'selectedTerm', 'schedules', 'payments', 'totalBilled', 'totalPaid',
-            'gateway', 'balance', 'feeBreakdown'
+            'gateway', 'balance', 'feeBreakdown', 'activePlan'
         ));
     }
 
     // ── CONTACT SCHOOL ────────────────────────────────────────────────────────
-    public function contactSchool(\Illuminate\Http\Request $request)
+    public function contactSchool(Request $request)
     {
         $request->validate([
             'subject' => 'required|string|max:150',
@@ -309,30 +360,30 @@ class DashboardController extends Controller
         ]);
 
         $guardian = $this->getActiveGuardian();
-        $student  = $guardian->student;
-        $school   = $student->school;
-        $user     = Auth::guard('parent_portal')->user();
+        $student = $guardian->student;
+        $school = $student->school;
+        $user = Auth::guard('parent_portal')->user();
 
         try {
-            \Illuminate\Support\Facades\Mail::send(
+            Mail::send(
                 'emails.parent-contact',
                 [
                     'guardianName' => $guardian->name,
-                    'guardianEmail'=> $user->email,
-                    'guardianPhone'=> $guardian->phone_number,
-                    'studentName'  => $student->full_name,
-                    'indexNumber'  => $student->index_number,
-                    'subject'      => $request->subject,
-                    'message'      => $request->message,
-                    'school'       => $school,
+                    'guardianEmail' => $user->email,
+                    'guardianPhone' => $guardian->phone_number,
+                    'studentName' => $student->full_name,
+                    'indexNumber' => $student->index_number,
+                    'subject' => $request->subject,
+                    'message' => $request->message,
+                    'school' => $school,
                 ],
-                fn($m) => $m
+                fn ($m) => $m
                     ->to($school->email ?? config('mail.from.address'))
                     ->subject("Parent Query: {$request->subject} — {$student->full_name}")
                     ->replyTo($user->email, $guardian->name)
             );
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning("Parent contact email failed: " . $e->getMessage());
+            Log::warning('Parent contact email failed: '.$e->getMessage());
         }
 
         return back()->with('success', 'Your message has been sent to the school. They will respond to your email.');
@@ -341,14 +392,15 @@ class DashboardController extends Controller
     // ── NOTIFICATIONS ─────────────────────────────────────────────────────
     public function notifications()
     {
-        $allGuardians  = $this->getAllGuardians();
-        $guardian      = $this->getActiveGuardian();
-        $student       = $guardian->student;
-        $school        = $student->school;
+        $allGuardians = $this->getAllGuardians();
+        $guardian = $this->getActiveGuardian();
+        $student = $guardian->student;
+        $school = $student->school;
         $notifications = Announcement::where('school_id', $student->school_id)
-            ->whereIn('audience', ['all','students'])->where('published_at','<=',now())
+            ->whereIn('audience', ['all', 'students'])->where('published_at', '<=', now())
             ->orderByDesc('published_at')->paginate(config('school-erp.pagination', 20));
-        return view('parent.notifications', compact('allGuardians','guardian','student','school','notifications'));
+
+        return view('parent.notifications', compact('allGuardians', 'guardian', 'student', 'school', 'notifications'));
     }
 
     // ── PTA ──────────────────────────────────────────────────────────
@@ -376,7 +428,7 @@ class DashboardController extends Controller
         $projects = PtaProject::where('school_id', $student->school_id)->whereIn('status', ['active', 'approved'])->get();
 
         $totalIncome = PtaDue::where('school_id', $student->school_id)->sum('paid_amount');
-        $totalExpense = \App\Models\PtaExpense::where('school_id', $student->school_id)->sum('amount');
+        $totalExpense = PtaExpense::where('school_id', $student->school_id)->sum('amount');
 
         return view('parent.pta', compact('allGuardians', 'guardian', 'student', 'member', 'duesBalance', 'duesPaid', 'nextMeeting', 'rsvp', 'recentMeetings', 'projects', 'totalIncome', 'totalExpense'));
     }
@@ -385,11 +437,14 @@ class DashboardController extends Controller
     {
         $user = Auth::guard('parent_portal')->user();
         $member = PtaMember::where('user_id', $user->id)->first();
-        if (!$member) return back()->with('error', 'You are not a PTA member.');
+        if (! $member) {
+            return back()->with('error', 'You are not a PTA member.');
+        }
 
         $request->validate(['meeting_id' => 'required', 'response' => 'required|in:yes,no,maybe']);
         PtaMeetingAttendance::where('meeting_id', $request->meeting_id)->where('member_id', $member->id)
             ->update(['rsvp_status' => $request->response, 'rsvp_responded_at' => now()]);
+
         return back()->with('success', 'RSVP updated.');
     }
 
@@ -401,13 +456,13 @@ class DashboardController extends Controller
         $guardian = $this->getActiveGuardian();
         $student = $guardian->student;
 
-        $currentBooks = \App\Models\BookBorrowing::where('student_id', $student->id)
+        $currentBooks = BookBorrowing::where('student_id', $student->id)
             ->whereNull('returned_date')->with('book')->orderBy('due_date')->get();
 
-        $history = \App\Models\BookBorrowing::where('student_id', $student->id)
+        $history = BookBorrowing::where('student_id', $student->id)
             ->with('book')->orderByDesc('borrowed_date')->limit(20)->get();
 
-        $unpaidFines = \App\Models\BookBorrowing::where('student_id', $student->id)
+        $unpaidFines = BookBorrowing::where('student_id', $student->id)
             ->where('fine_amount', '>', 0)->where('fine_paid', false)->where('fine_waived', false)
             ->sum('fine_amount');
 
@@ -422,7 +477,7 @@ class DashboardController extends Controller
         $guardian = $this->getActiveGuardian();
         $student = $guardian->student;
 
-        $exeats = \App\Models\ExeatRequest::where('student_id', $student->id)
+        $exeats = ExeatRequest::where('student_id', $student->id)
             ->orderByDesc('created_at')->get();
 
         return view('parent.exeat', compact('allGuardians', 'guardian', 'student', 'exeats'));
@@ -448,17 +503,19 @@ class DashboardController extends Controller
             'return_date' => 'required|date|after_or_equal:depart_date',
         ]);
 
-        $service = new \App\Services\ExeatService();
+        $service = new ExeatService;
         $user = Auth::guard('parent_portal')->user();
         $service->createRequest($data, $student, $user, 'parent_portal');
 
         return back()->with('success', 'Exeat request submitted on behalf of your ward.');
     }
 
-    public function exeatShow(\App\Models\ExeatRequest $exeat)
+    public function exeatShow(ExeatRequest $exeat)
     {
         $guardian = $this->getActiveGuardian();
-        if ($exeat->student_id !== $guardian->student_id) abort(403);
+        if ($exeat->student_id !== $guardian->student_id) {
+            abort(403);
+        }
 
         $allGuardians = $this->getAllGuardians();
         $student = $guardian->student;

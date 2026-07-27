@@ -170,6 +170,16 @@
                 <div class="p-6 grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4">
 
                     <div class="sm:col-span-2">
+                        <label class="form-label">Staff ID <span class="text-red-500">*</span></label>
+                        <input type="text" name="staff_number"
+                               value="{{ old('staff_number') }}" required
+                               class="form-input w-full @error('staff_number') border-red-400 ring-1 ring-red-300 @enderror"
+                               placeholder="e.g. GES/2020/04521 or STF-001">
+                        <p class="mt-1 text-[11px] text-gray-400">The school's own unique identifier — GES registered number, payroll ID, etc.</p>
+                        @error('staff_number')<p class="mt-1 text-xs text-red-500">{{ $message }}</p>@enderror
+                    </div>
+
+                    <div class="sm:col-span-2">
                         <label class="form-label">Full Name <span class="text-red-500">*</span></label>
                         <input type="text" name="full_name" x-model="fullName"
                                value="{{ old('full_name') }}" required autocomplete="name"

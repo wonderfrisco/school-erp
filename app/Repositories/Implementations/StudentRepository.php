@@ -3,6 +3,7 @@
 namespace App\Repositories\Implementations;
 
 use App\Enums\AdmissionStatus;
+use App\Models\Gender;
 use App\Models\Student;
 use App\Repositories\Contracts\StudentRepositoryContract;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,25 +21,25 @@ class StudentRepository extends BaseRepository implements StudentRepositoryContr
     {
         $query = $this->model->newQuery();
 
-        if (!empty($with)) {
+        if (! empty($with)) {
             $query->with($with);
         }
 
         $this->applyFilters($query, $filters);
 
         $sortMap = [
-            'full_name'        => 'full_name',
-            'index_number'     => 'index_number',
-            'created_at'       => 'created_at',
+            'full_name' => 'full_name',
+            'index_number' => 'index_number',
+            'created_at' => 'created_at',
             'admission_status' => 'admission_status',
-            'aggregate'        => 'aggregate',
-            'gender'           => 'gender_id',
-            'status'           => 'status',
+            'aggregate' => 'aggregate',
+            'gender' => 'gender_id',
+            'status' => 'status',
         ];
 
         $requestedSort = $filters['sort'] ?? 'created_at';
         $sort = $sortMap[$requestedSort] ?? 'created_at';
-        $dir  = ($filters['direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
+        $dir = ($filters['direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
         return $query->orderBy($sort, $dir)->paginate($perPage);
     }
@@ -98,6 +99,7 @@ class StudentRepository extends BaseRepository implements StudentRepositoryContr
         foreach ($rows as $index => $row) {
             if (empty($row['index_number']) || empty($row['full_name'])) {
                 $skipped[] = ['row' => $index + 2, 'reason' => 'Missing required fields'];
+
                 continue;
             }
 
@@ -109,6 +111,7 @@ class StudentRepository extends BaseRepository implements StudentRepositoryContr
 
             if ($exists) {
                 $skipped[] = ['row' => $index + 2, 'reason' => "Duplicate index_number: {$row['index_number']}"];
+
                 continue;
             }
 
@@ -130,6 +133,7 @@ class StudentRepository extends BaseRepository implements StudentRepositoryContr
             && $newStatus !== AdmissionStatus::Admitted->value) {
             return false;
         }
+
         return $student->update(['admission_status' => $newStatus]);
     }
 
@@ -137,31 +141,42 @@ class StudentRepository extends BaseRepository implements StudentRepositoryContr
     {
         $query = $this->model->newQuery();
         $this->applyFilters($query, $filters);
+
         return $query;
     }
 
-    protected function applyFilters(\Illuminate\Database\Eloquent\Builder $query, array $filters): void
+    protected function applyFilters(Builder $query, array $filters): void
     {
-        if (!empty($filters['status'])) {
-            $query->where('admission_status', $filters['status']);
+        if (! empty($filters['status'])) {
+            if ($filters['status'] === 'not_admitted') {
+                // Still in the pre-admission pipeline — excludes Admitted and
+                // terminal statuses (graduated/withdrawn/transferred).
+                $query->whereIn('admission_status', AdmissionStatus::nonAdmitted());
+            } else {
+                $query->where('admission_status', $filters['status']);
+            }
         }
-        if (!empty($filters['class_id'])) {
+        if (! empty($filters['class_id'])) {
             $query->where('class_id', $filters['class_id']);
         }
-        if (!empty($filters['house_id'])) {
+        if (! empty($filters['house_id'])) {
             $query->where('house_id', $filters['house_id']);
         }
-        if (!empty($filters['gender'])) {
-            $genderId = \App\Models\Gender::idFrom($filters['gender']);
+        if (! empty($filters['gender'])) {
+            $genderId = Gender::idFrom($filters['gender']);
             $query->where('gender_id', $genderId);
         }
-        if (!empty($filters['boarding_status'])) {
+        if (! empty($filters['boarding_status'])) {
             $query->where('status', $filters['boarding_status']);
         }
-        if (!empty($filters['program'])) {
-            $query->whereHas('program', fn($q) => $q->where('name', $filters['program']));
+        if (isset($filters['is_full']) && $filters['is_full'] !== '') {
+            // "Pending" boarders were assigned a house while every eligible house was full/closed.
+            $query->where('is_full', (bool) $filters['is_full']);
         }
-        if (!empty($filters['exam_year'])) {
+        if (! empty($filters['program'])) {
+            $query->whereHas('program', fn ($q) => $q->where('name', $filters['program']));
+        }
+        if (! empty($filters['exam_year'])) {
             $query->where('exam_year', $filters['exam_year']);
         }
         if (isset($filters['agg_min']) && $filters['agg_min'] !== '') {
@@ -170,21 +185,27 @@ class StudentRepository extends BaseRepository implements StudentRepositoryContr
         if (isset($filters['agg_max']) && $filters['agg_max'] !== '') {
             $query->where('aggregate', '<=', (int) $filters['agg_max']);
         }
-        if (!empty($filters['search'])) {
+        if (! empty($filters['search'])) {
             $query->where(function ($q) use ($filters) {
-                $q->where('full_name', 'like', '%' . $filters['search'] . '%')
-                  ->orWhere('index_number', 'like', '%' . $filters['search'] . '%')
-                  ->orWhere('basic_school', 'like', '%' . $filters['search'] . '%');
+                $q->where('full_name', 'like', '%'.$filters['search'].'%')
+                    ->orWhere('index_number', 'like', '%'.$filters['search'].'%')
+                    ->orWhere('basic_school', 'like', '%'.$filters['search'].'%');
             });
         }
         if (isset($filters['is_protocol']) && $filters['is_protocol'] !== '') {
             $query->where('is_protocol', (bool) $filters['is_protocol']);
         }
-        if (!empty($filters['ids']) && is_array($filters['ids'])) {
+        if (! empty($filters['ids']) && is_array($filters['ids'])) {
             $query->whereIn('id', array_map('intval', $filters['ids']));
         }
-        if (!empty($filters['academic_year_id'])) {
+        if (! empty($filters['academic_year_id'])) {
             $query->where('academic_year_id', (int) $filters['academic_year_id']);
+        }
+        if (! empty($filters['admitted_from'])) {
+            $query->whereDate('admitted_at', '>=', $filters['admitted_from']);
+        }
+        if (! empty($filters['admitted_to'])) {
+            $query->whereDate('admitted_at', '<=', $filters['admitted_to']);
         }
     }
 }

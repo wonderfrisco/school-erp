@@ -84,11 +84,34 @@ $audienceCfg = [
     </div>
     @endcan
 
+    {{-- ── WhatsApp Stats ── --}}
+    @if($waEnabled)
+    @can('send_sms')
+    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <a href="{{ route('admin.communication.whatsapp-log') }}"
+           class="card text-center py-4 hover:shadow-md transition-shadow block">
+            <p class="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">{{ number_format($waToday) }}</p>
+            <p class="text-xs text-gray-500 mt-0.5 font-medium">WhatsApp Today</p>
+        </a>
+        <a href="{{ route('admin.communication.whatsapp-log') }}"
+           class="card text-center py-4 hover:shadow-md transition-shadow block">
+            <p class="text-2xl font-extrabold text-teal-600 dark:text-teal-400">{{ number_format($waMonth) }}</p>
+            <p class="text-xs text-gray-500 mt-0.5 font-medium">WhatsApp This Month</p>
+        </a>
+        <a href="{{ route('admin.communication.whatsapp-log') }}"
+           class="card text-center py-4 hover:shadow-md transition-shadow block">
+            <p class="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">{{ number_format($waSentMonth) }}</p>
+            <p class="text-xs text-gray-500 mt-0.5 font-medium">Delivered This Month</p>
+        </a>
+    </div>
+    @endcan
+    @endif
+
     {{-- ── Tabs ── --}}
     <div class="card p-0 overflow-hidden">
 
         {{-- Tab bar --}}
-        <div class="border-b border-gray-200 dark:border-gray-700 flex gap-1 px-3 pt-1">
+        <div class="border-b border-gray-200 dark:border-gray-700 flex gap-1 px-3 pt-1 overflow-x-auto">
             <button @click="tab='announcements'; localStorage.setItem('comm_tab','announcements')"
                     :class="tab==='announcements'
                         ? 'border-b-2 border-primary-600 text-primary-600 dark:text-primary-400 dark:border-primary-400'
@@ -108,6 +131,18 @@ $audienceCfg = [
                 Bulk SMS
             </button>
             @endcan
+            @if($waEnabled)
+            @can('send_sms')
+            <button @click="tab='whatsapp'; localStorage.setItem('comm_tab','whatsapp')"
+                    :class="tab==='whatsapp'
+                        ? 'border-b-2 border-primary-600 text-primary-600 dark:text-primary-400 dark:border-primary-400'
+                        : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 border-b-2 border-transparent'"
+                    class="px-4 py-3 text-sm font-medium transition-colors flex items-center gap-2 whitespace-nowrap">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.138.563 4.14 1.539 5.875L.055 23.448a.5.5 0 00.612.612l5.618-1.476A11.952 11.952 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.897 0-3.67-.52-5.19-1.427l-.373-.222-3.863 1.015 1.029-3.752-.243-.386A9.953 9.953 0 012 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/></svg>
+                WhatsApp
+            </button>
+            @endcan
+            @endif
         </div>
 
         {{-- ── Announcements tab ── --}}
@@ -325,6 +360,102 @@ $audienceCfg = [
             </form>
         </div>
         @endcan
+
+        {{-- ── WhatsApp tab ── --}}
+        @if($waEnabled)
+        @can('send_sms')
+        <div x-show="tab==='whatsapp'" class="p-5" x-data="waSender()">
+            @if(session('success') && str_contains(session('success'), 'WhatsApp'))
+            <div class="mb-4 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-400">
+                {{ session('success') }}
+            </div>
+            @endif
+
+            <form method="POST" action="{{ route('admin.communication.whatsapp.bulk') }}"
+                  @submit.prevent="submitting=true; $el.submit()">
+                @csrf
+                <div class="space-y-4">
+
+                    {{-- Audience --}}
+                    <div>
+                        <p class="form-label mb-2">Audience</p>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            @foreach(['all_parents' => 'All Parents', 'all_staff' => 'All Staff', 'class' => 'By Class', 'custom' => 'Custom Numbers'] as $val => $label)
+                            <label class="relative flex items-center gap-2 p-3 rounded-xl border cursor-pointer transition-colors"
+                                   :class="audience === '{{ $val }}' ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20' : 'border-gray-200 dark:border-slate-700 hover:border-gray-300'">
+                                <input type="radio" name="audience" value="{{ $val }}" x-model="audience" class="sr-only">
+                                <span class="text-sm font-medium text-gray-800 dark:text-slate-200">{{ $label }}</span>
+                            </label>
+                            @endforeach
+                        </div>
+                    </div>
+
+                    {{-- Class picker --}}
+                    <div x-show="audience === 'class'" style="display:none">
+                        <label class="form-label">Select Class</label>
+                        <select name="class_id" class="form-input w-full">
+                            @foreach($classes as $c)
+                            <option value="{{ $c->id }}">{{ $c->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    {{-- Custom numbers --}}
+                    <div x-show="audience === 'custom'" style="display:none">
+                        <label class="form-label">Phone Numbers</label>
+                        <textarea name="phones" rows="2" class="form-input w-full font-mono"
+                                  placeholder="0244000001, 0244000002, …"></textarea>
+                    </div>
+
+                    {{-- Mode --}}
+                    <div>
+                        <p class="form-label mb-2">Message Mode</p>
+                        <div class="flex gap-3">
+                            <label class="flex items-center gap-2 cursor-pointer">
+                                <input type="radio" name="mode" value="template" x-model="mode">
+                                <span class="text-sm text-gray-700 dark:text-slate-300">Template <span class="text-xs text-gray-400">(business-initiated)</span></span>
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer">
+                                <input type="radio" name="mode" value="text" x-model="mode">
+                                <span class="text-sm text-gray-700 dark:text-slate-300">Free text <span class="text-xs text-gray-400">(24h window only)</span></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    {{-- Template name --}}
+                    <div x-show="mode === 'template'">
+                        <label class="form-label">Template Name *</label>
+                        <input type="text" name="template_name" maxlength="100"
+                               placeholder="e.g. school_announcement"
+                               class="form-input w-full">
+                        <p class="text-xs text-gray-400 mt-1">Must match an approved template in your WhatsApp Business account.</p>
+                    </div>
+
+                    {{-- Free text --}}
+                    <div x-show="mode === 'text'">
+                        <label class="form-label">Message *</label>
+                        <textarea name="message" rows="4" maxlength="1024"
+                                  class="form-input w-full resize-none"
+                                  placeholder="Your message…"></textarea>
+                        <p class="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                            Free-text works only when the recipient messaged you within the last 24 hours. Use a template for outbound campaigns.
+                        </p>
+                    </div>
+
+                    <div class="flex items-center justify-end pt-1">
+                        <button type="submit"
+                                class="btn-primary inline-flex items-center gap-2"
+                                :disabled="submitting">
+                            <svg x-show="!submitting" class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.138.563 4.14 1.539 5.875L.055 23.448a.5.5 0 00.612.612l5.618-1.476A11.952 11.952 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.897 0-3.67-.52-5.19-1.427l-.373-.222-3.863 1.015 1.029-3.752-.243-.386A9.953 9.953 0 012 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/></svg>
+                            <svg x-show="submitting" style="display:none" class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
+                            <span x-text="submitting ? 'Sending…' : 'Send WhatsApp'"></span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+        @endcan
+        @endif
     </div>
 </div>
 @endsection
@@ -338,6 +469,13 @@ function smsSender() {
         submitting: false,
         get charCount()  { return this.message.length; },
         get smsCredits() { return this.charCount <= 160 ? 1 : 2; },
+    };
+}
+function waSender() {
+    return {
+        audience:   'all_parents',
+        mode:       'template',
+        submitting: false,
     };
 }
 </script>

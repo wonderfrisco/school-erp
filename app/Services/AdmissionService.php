@@ -1,15 +1,27 @@
 <?php
+
 namespace App\Services;
+
 use App\Enums\AdmissionStatus;
-use App\Events\{StudentAdmitted,StudentDocumentStatusChanged};
-use App\Models\{Document,DocumentType,Student,StudentDownload,User};
+use App\Events\StudentAdmitted;
+use App\Events\StudentDocumentStatusChanged;
+use App\Jobs\SendAdmissionNotificationJob;
+use App\Jobs\SendParentWelcomeEmail;
+use App\Models\AcademicYear;
+use App\Models\Document;
+use App\Models\DocumentType;
+use App\Models\Student;
+use App\Models\StudentDownload;
+use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
-class AdmissionService {
-    public function completeAdmissionForm(Student $student, array $data): Student {
+class AdmissionService
+{
+    public function completeAdmissionForm(Student $student, array $data): Student
+    {
         $step = $data['step'] ?? 1;
         unset($data['step']);
 
@@ -28,59 +40,61 @@ class AdmissionService {
             }
             if ($step >= 4) {
                 $student->update(['admission_status' => AdmissionStatus::FormCompleted->value]);
-                \App\Jobs\SendAdmissionNotificationJob::dispatch($student->fresh(), 'submitted');
+                SendAdmissionNotificationJob::dispatch($student->fresh(), 'submitted');
             }
         }
 
         return $student->fresh();
     }
 
-    public function saveGuardians(Student $student, array $guardiansData): void {
+    public function saveGuardians(Student $student, array $guardiansData): void
+    {
         foreach ($guardiansData as $i => $gd) {
             $guardian = $student->guardians()->updateOrCreate(
                 ['relationship_type' => $gd['relationship_type'], 'student_id' => $student->id],
                 array_merge($gd, ['school_id' => $student->school_id])
             );
 
-            if ($i === 0 && !empty($gd['email'])) {
+            if ($i === 0 && ! empty($gd['email'])) {
                 $password = Str::random(8);
                 $user = User::firstOrCreate(
                     ['email' => $gd['email']],
                     [
-                        'name'      => $gd['full_name'],
-                        'phone'     => $gd['phone_number'],
+                        'name' => $gd['full_name'],
+                        'phone' => $gd['phone_number'],
                         'school_id' => $student->school_id,
-                        'password'  => Hash::make($password),
+                        'password' => Hash::make($password),
                         'is_active' => true,
-                        'username'  => 'parent_' . $student->index_number,
+                        'username' => 'parent_'.$student->index_number,
                     ]
                 );
                 $user->syncRoles(['parent_guardian']);
                 $guardian->update(['user_id' => $user->id]);
-                \App\Jobs\SendParentWelcomeEmail::dispatch($user, $student, $password)->onQueue('emails');
+                SendParentWelcomeEmail::dispatch($user, $student, $password)->onQueue('emails');
             }
         }
     }
 
-    public function uploadDocument(Student $student, DocumentType $docType, UploadedFile $file): Document {
+    public function uploadDocument(Student $student, DocumentType $docType, UploadedFile $file): Document
+    {
         $path = $file->store("students/{$student->school_id}/{$student->id}/documents", 'private');
 
         $doc = Document::updateOrCreate(
             ['student_id' => $student->id, 'document_type_id' => $docType->id],
             [
-                'school_id'         => $student->school_id,
-                'file_path'         => $path,
+                'school_id' => $student->school_id,
+                'file_path' => $path,
                 'original_filename' => $file->getClientOriginalName(),
-                'mime_type'         => $file->getMimeType(),
-                'file_size'         => $file->getSize(),
-                'status'            => 'pending',
-                'uploaded_by'       => auth('student_portal')->id(),
+                'mime_type' => $file->getMimeType(),
+                'file_size' => $file->getSize(),
+                'status' => 'pending',
+                'uploaded_by' => auth('student_portal')->id(),
             ]
         );
 
         // Check if all mandatory docs uploaded
-        $requiredTypes = DocumentType::where('school_id',$student->school_id)->where('is_required',true)->count();
-        $uploaded      = Document::where('student_id',$student->id)->count();
+        $requiredTypes = DocumentType::where('school_id', $student->school_id)->where('is_required', true)->count();
+        $uploaded = Document::where('student_id', $student->id)->count();
         if ($uploaded >= $requiredTypes
             && $student->admission_status === AdmissionStatus::FormCompleted->value
             && $student->admission_status !== AdmissionStatus::Admitted->value) {
@@ -90,22 +104,25 @@ class AdmissionService {
         return $doc;
     }
 
-    public function reviewDocument(Document $document, string $action, ?string $rejectionNote = null): Document {
+    public function reviewDocument(Document $document, string $action, ?string $rejectionNote = null): Document
+    {
         $document->update([
-            'status'         => $action,
+            'status' => $action,
             'rejection_note' => $rejectionNote,
-            'reviewed_by'    => auth()->user()?->id,
-            'reviewed_at'    => now(),
+            'reviewed_by' => auth()->user()?->id,
+            'reviewed_at' => now(),
         ]);
 
         event(new StudentDocumentStatusChanged($document, $action));
+
         return $document->fresh();
     }
 
-    public function admitStudent(Student $student): Student {
-        return DB::transaction(function() use ($student) {
-            $password     = Str::random(8);
-            $activeYear   = \App\Models\AcademicYear::current();
+    public function admitStudent(Student $student): Student
+    {
+        return DB::transaction(function () use ($student) {
+            $password = Str::random(8);
+            $activeYear = AcademicYear::current();
 
             $student->user->update(['password' => Hash::make($password), 'is_active' => true]);
             $student->update(['admission_status' => AdmissionStatus::Admitted->value, 'is_active' => true]);
@@ -113,7 +130,7 @@ class AdmissionService {
             // Record the enrolment so this student appears on historical grade sheets
             // and report cards for the year they were admitted — even after promotion.
             if ($student->class_id && $activeYear?->id) {
-                app(\App\Services\EnrolmentService::class)->sync(
+                app(EnrolmentService::class)->sync(
                     $student->fresh(),
                     $student->class_id,
                     $student->stream_id,
@@ -121,17 +138,16 @@ class AdmissionService {
                 );
             }
 
-            // House assignment — only for boarding students
+            // House assignment — every student (day or boarding) belongs to a house
             $fresh = $student->fresh();
-            if ($fresh->status === 'Boarding') {
-                $activeYearId = \App\Models\AcademicYear::current()?->id;
-                if (!$fresh->house_id) {
-                    // Auto-assign to an available house; HouseService handles current_count
-                    app(\App\Services\HouseService::class)->autoAssign($fresh, $activeYearId);
-                } else {
-                    // Pre-assigned house — just increment the counter
-                    $fresh->house->increment('current_count');
-                }
+            $activeYearId = AcademicYear::current()?->id;
+            if (! $fresh->house_id) {
+                // Auto-assign to a house; HouseService handles current_count and,
+                // for boarding students, the "pending" overflow flag if all houses are full/closed.
+                app(HouseService::class)->autoAssign($fresh, $activeYearId);
+            } else {
+                // Pre-assigned house — just increment the counter
+                $fresh->house->increment('current_count');
             }
 
             StudentDownload::where('student_id', $student->id)

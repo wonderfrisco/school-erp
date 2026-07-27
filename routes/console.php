@@ -1,5 +1,12 @@
 <?php
 
+use App\Jobs\CheckInventoryExpiryJob;
+use App\Jobs\CheckLetterSlaJob;
+use App\Jobs\MarkOverdueTranchesJob;
+use App\Jobs\SendBirthdayMessagesJob;
+use App\Jobs\SendFeeReminderJob;
+use App\Jobs\SendWeeklyAttendanceDigestJob;
+use App\Services\AttendanceAlertService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -21,23 +28,23 @@ Schedule::command('attendance:alerts')
     ->runInBackground();
 
 // Send weekly attendance digest emails to guardians — runs Friday afternoon
-Schedule::job(new \App\Jobs\SendWeeklyAttendanceDigestJob)
+Schedule::job(new SendWeeklyAttendanceDigestJob)
     ->weeklyOn(5, '15:00')
     ->withoutOverlapping();
 
 // Escalate stale attendance alerts (unacknowledged > 48h) — runs every 6 hours
 Schedule::call(function () {
-    app(\App\Services\AttendanceAlertService::class)->escalateStale();
+    app(AttendanceAlertService::class)->escalateStale();
 })->name('attendance:escalate-alerts')->everySixHours()->withoutOverlapping();
 
 // Clean up report card PDFs — threshold from config (default 2 years), runs 1st of month
-Schedule::command('reports:clean --years=' . config('school-erp.cleanup.report_cards_years', 2))
+Schedule::command('reports:clean --years='.config('school-erp.cleanup.report_cards_years', 2))
     ->monthlyOn(1, '02:00')
     ->withoutOverlapping()
     ->runInBackground();
 
 // Clean up certificate/transcript PDFs — threshold from config (default 1 year), runs 2nd of month
-Schedule::command('documents:clean --years=' . config('school-erp.cleanup.documents_years', 1))
+Schedule::command('documents:clean --years='.config('school-erp.cleanup.documents_years', 1))
     ->monthlyOn(2, '02:00')
     ->withoutOverlapping()
     ->runInBackground();
@@ -55,12 +62,25 @@ Schedule::command('library:expire-reservations')
     ->runInBackground();
 
 // Flag inventory batches nearing expiry (lead time configurable per school) — runs daily
-Schedule::job(new \App\Jobs\CheckInventoryExpiryJob)
+Schedule::job(new CheckInventoryExpiryJob)
     ->dailyAt('07:30')
     ->withoutOverlapping();
 
 // Flag SLA breaches and escalate overdue letters — runs every 2 hours
-Schedule::job(new \App\Jobs\CheckLetterSlaJob)
+Schedule::job(new CheckLetterSlaJob)
     ->everyTwoHours()
     ->withoutOverlapping();
 
+// Mark overdue fee payment plan tranches + send upcoming payment reminders
+Schedule::job(new MarkOverdueTranchesJob)
+    ->dailyAt('06:00')
+    ->withoutOverlapping();
+
+Schedule::job(new SendFeeReminderJob)
+    ->dailyAt('08:00')
+    ->withoutOverlapping();
+
+// Send birthday messages to students/parents via SMS and/or WhatsApp — runs daily at 07:00
+Schedule::job(new SendBirthdayMessagesJob)
+    ->dailyAt('07:00')
+    ->withoutOverlapping();

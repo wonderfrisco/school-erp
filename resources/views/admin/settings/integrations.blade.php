@@ -519,6 +519,65 @@
         </div>
     </div>
 
+    {{-- ── WhatsApp Business API ── --}}
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700/60 overflow-hidden">
+        <div class="px-6 py-4 border-b border-gray-100 dark:border-slate-700/60 flex items-center gap-3">
+            <div class="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-900/30 flex items-center justify-center flex-shrink-0">
+                <svg class="w-4 h-4 text-emerald-600 dark:text-emerald-400" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/>
+                    <path d="M12 0C5.373 0 0 5.373 0 12c0 2.138.563 4.14 1.539 5.875L.055 23.448a.5.5 0 00.612.612l5.618-1.476A11.952 11.952 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.897 0-3.67-.52-5.19-1.427l-.373-.222-3.863 1.015 1.029-3.752-.243-.386A9.953 9.953 0 012 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/>
+                </svg>
+            </div>
+            <div>
+                <p class="text-sm font-semibold text-gray-900 dark:text-white">WhatsApp Business API</p>
+                <p class="text-xs text-gray-400 dark:text-slate-500">Meta Cloud API — send fee reminders, birthday greetings, and bulk notifications via WhatsApp</p>
+            </div>
+        </div>
+        <form action="{{ route('admin.settings.whatsapp') }}" method="POST" class="px-6 py-5 space-y-5"
+              @submit.prevent="submitForm($event)">
+            @csrf
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-sm font-semibold text-gray-800 dark:text-slate-200">Enable WhatsApp</p>
+                    <p class="text-xs text-gray-400 dark:text-slate-500 mt-0.5">Activates WhatsApp sending across the system</p>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" name="whatsapp_enabled" value="1" class="sr-only peer"
+                           {{ $waEnabled ? 'checked' : '' }}>
+                    <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-emerald-500 dark:bg-gray-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                </label>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">Phone Number ID</label>
+                    <input type="text" name="whatsapp_phone_number_id" value="{{ $waPhoneNumberId }}"
+                           placeholder="e.g. 123456789012345"
+                           class="w-full text-sm border border-gray-200 dark:border-slate-600 rounded-xl px-3 py-2.5 bg-white dark:bg-slate-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono">
+                    <p class="text-xs text-gray-400 mt-1">Found in Meta Business Suite → WhatsApp → API Setup</p>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">Business Account ID</label>
+                    <input type="text" name="whatsapp_business_account_id" value="{{ $waBusinessId }}"
+                           placeholder="e.g. 987654321098765"
+                           class="w-full text-sm border border-gray-200 dark:border-slate-600 rounded-xl px-3 py-2.5 bg-white dark:bg-slate-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono">
+                </div>
+                <div class="sm:col-span-2">
+                    <label class="block text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">Permanent Access Token</label>
+                    <input type="password" name="whatsapp_access_token" value="{{ $waAccessToken }}"
+                           placeholder="EAAxxxxxxxxx…"
+                           class="w-full text-sm border border-gray-200 dark:border-slate-600 rounded-xl px-3 py-2.5 bg-white dark:bg-slate-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono">
+                    <p class="text-xs text-gray-400 mt-1">Generate a permanent System User token in Meta Business Settings. Never use a temporary token.</p>
+                </div>
+            </div>
+            <div class="flex justify-end">
+                <button type="submit"
+                        class="text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl transition-colors">
+                    Save WhatsApp Settings
+                </button>
+            </div>
+        </form>
+    </div>
+
 </div>
 
 <script>

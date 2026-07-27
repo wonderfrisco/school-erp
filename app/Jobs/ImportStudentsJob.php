@@ -1,14 +1,20 @@
 <?php
+
 namespace App\Jobs;
 
 use App\Enums\AdmissionStatus;
-use App\Models\{Student, Program};
+use App\Models\Program;
+use App\Models\Student;
+use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
-use Illuminate\Queue\{InteractsWithQueue, SerializesModels};
-use Illuminate\Support\Facades\{DB, Cache, Log};
-use Carbon\Carbon;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use PhpOffice\PhpSpreadsheet\Shared\Date;
 
 class ImportStudentsJob implements ShouldQueue
 {
@@ -16,162 +22,176 @@ class ImportStudentsJob implements ShouldQueue
 
     public function __construct(
         private array $rows,
-        private int   $schoolId,
-        private int   $userId
+        private int $schoolId,
+        private int $userId
     ) {}
 
     public function handle(): void
     {
         $cacheKey = "import_{$this->schoolId}_{$this->userId}";
-        $saved = 0; $created = 0; $updated = 0; $errors = [];
+        $saved = 0;
+        $created = 0;
+        $updated = 0;
+        $errors = [];
 
-        // Normalise all rows to indexed arrays for consistent positional access
-        // If CSV with headers: strip header row and use array_values() on each data row
-        $first = $this->rows[0] ?? [];
-        $isAssoc = is_string(array_key_first($first));
+        // Rows arrive already header-stripped and name-keyed by the controller's
+        // normalizeImportRows() (banner-aware — handles both a plain header-row-1
+        // file and our own styled templates). The positional fallback below only
+        // matters for the rare legacy file where no header row could be found at
+        // all, in which case rows stay as PhpSpreadsheet's raw indexed arrays.
+        $rows = $this->rows;
 
-        if ($isAssoc) {
-            // CSV with header row — rows are already data rows (parseCsv skipped the header)
-            // Convert associative to indexed using array_values()
-            $rows = array_map(fn($r) => array_values($r), $this->rows);
-            $startRow = 0;
-        } else {
-            // Excel indexed rows — first row may be the header
-            $rows = $this->rows;
-            $startRow = (strtolower(trim($first[0] ?? '')) === 'index number') ? 1 : 0;
-        }
+        // Reads a field by trying known column-name variants first, falling back
+        // to the GES template's official column position.
+        $get = function (array $row, array $keys, int $posIdx): string {
+            foreach ($keys as $k) {
+                if (array_key_exists($k, $row) && trim((string) $row[$k]) !== '') {
+                    return trim((string) $row[$k]);
+                }
+            }
 
-        // Simple positional getter
-        $get = fn(array $row, int $idx): string => trim((string)($row[$idx] ?? ''));
+            return trim((string) ($row[$posIdx] ?? ''));
+        };
 
         // Alias map for common GES shorthand → full programme name
         $aliasMap = [
             // General Science
-            'gen. sci'           => 'General Science',
-            'gen.sci'            => 'General Science',
-            'gen sci'            => 'General Science',
-            'general science'    => 'General Science',
-            'genscience'         => 'General Science',
+            'gen. sci' => 'General Science',
+            'gen.sci' => 'General Science',
+            'gen sci' => 'General Science',
+            'general science' => 'General Science',
+            'genscience' => 'General Science',
             // General Arts
-            'gen. arts'          => 'General Arts',
-            'gen.arts'           => 'General Arts',
-            'gen arts'           => 'General Arts',
-            'gen. art'           => 'General Arts',
-            'gen.art'            => 'General Arts',
-            'gen art'            => 'General Arts',
-            'general arts'       => 'General Arts',
-            'general art'        => 'General Arts',
+            'gen. arts' => 'General Arts',
+            'gen.arts' => 'General Arts',
+            'gen arts' => 'General Arts',
+            'gen. art' => 'General Arts',
+            'gen.art' => 'General Arts',
+            'gen art' => 'General Arts',
+            'general arts' => 'General Arts',
+            'general art' => 'General Arts',
             // Business
-            'business'           => 'Business',
-            'business studies'   => 'Business',
-            'bus. studies'       => 'Business',
-            'bus studies'        => 'Business',
-            'bus.'               => 'Business',
-            'bus'                => 'Business',
+            'business' => 'Business',
+            'business studies' => 'Business',
+            'bus. studies' => 'Business',
+            'bus studies' => 'Business',
+            'bus.' => 'Business',
+            'bus' => 'Business',
             // Home Economics
-            'home eco'           => 'Home Economics',
-            'home eco.'          => 'Home Economics',
-            'home economics'     => 'Home Economics',
-            'home econs'         => 'Home Economics',
-            'home. eco'          => 'Home Economics',
-            'hom. econ'          => 'Home Economics',
-            'hom. econ.'         => 'Home Economics',
-            'hom econ'           => 'Home Economics',
-            'hom.econ'           => 'Home Economics',
-            'hom.econ.'          => 'Home Economics',
-            'h. econ'            => 'Home Economics',
-            'h.econ'             => 'Home Economics',
-            'home econ'          => 'Home Economics',
-            'home econ.'         => 'Home Economics',
+            'home eco' => 'Home Economics',
+            'home eco.' => 'Home Economics',
+            'home economics' => 'Home Economics',
+            'home econs' => 'Home Economics',
+            'home. eco' => 'Home Economics',
+            'hom. econ' => 'Home Economics',
+            'hom. econ.' => 'Home Economics',
+            'hom econ' => 'Home Economics',
+            'hom.econ' => 'Home Economics',
+            'hom.econ.' => 'Home Economics',
+            'h. econ' => 'Home Economics',
+            'h.econ' => 'Home Economics',
+            'home econ' => 'Home Economics',
+            'home econ.' => 'Home Economics',
             // Visual Arts
-            'visual art'         => 'Visual Arts',
-            'visual arts'        => 'Visual Arts',
-            'vis. arts'          => 'Visual Arts',
-            'vis arts'           => 'Visual Arts',
+            'visual art' => 'Visual Arts',
+            'visual arts' => 'Visual Arts',
+            'vis. arts' => 'Visual Arts',
+            'vis arts' => 'Visual Arts',
             // Agricultural Science
-            'agric'              => 'Agricultural Science',
-            'agric.'             => 'Agricultural Science',
-            'agric. sci'         => 'Agricultural Science',
-            'agric sci'          => 'Agricultural Science',
-            'agriculture'        => 'Agricultural Science',
+            'agric' => 'Agricultural Science',
+            'agric.' => 'Agricultural Science',
+            'agric. sci' => 'Agricultural Science',
+            'agric sci' => 'Agricultural Science',
+            'agriculture' => 'Agricultural Science',
             'agricultural science' => 'Agricultural Science',
             // Technical
-            'tech'               => 'Technical',
-            'technical'          => 'Technical',
-            'tech. voc'          => 'Technical/Vocational',
-            'tech voc'           => 'Technical/Vocational',
+            'tech' => 'Technical',
+            'technical' => 'Technical',
+            'tech. voc' => 'Technical/Vocational',
+            'tech voc' => 'Technical/Vocational',
         ];
 
         // Program resolver — auto-creates program if not found
         $programCache = []; // local cache within this import run
         // Returns ['id' => int, 'name' => string] or null
-        $resolveProgram = function(string $placed) use (&$programCache, $aliasMap): ?array {
+        $resolveProgram = function (string $placed) use (&$programCache, $aliasMap): ?array {
             $placed = trim($placed);
-            if ($placed === '') return null;
+            if ($placed === '') {
+                return null;
+            }
 
-            $key       = strtolower($placed);
+            $key = strtolower($placed);
             $canonical = $aliasMap[$key] ?? $placed; // resolve alias to full name
             $canonical = ucwords(strtolower($canonical));
 
-            if (isset($programCache[$canonical])) return $programCache[$canonical];
+            if (isset($programCache[$canonical])) {
+                return $programCache[$canonical];
+            }
 
             // Try to find existing program (case-insensitive)
             $program = Program::where('school_id', $this->schoolId)
                 ->whereRaw('LOWER(name) = ?', [strtolower($canonical)])
                 ->first();
 
-            if (!$program) {
+            if (! $program) {
                 // Auto-create the program with the full canonical name
                 $program = Program::create([
-                    'school_id'  => $this->schoolId,
-                    'name'       => $canonical,
-                    'level'      => 'shs',
-                    'is_active'  => true,
+                    'school_id' => $this->schoolId,
+                    'name' => $canonical,
+                    'level' => 'shs',
+                    'is_active' => true,
                     'sort_order' => 0,
                 ]);
-                \Illuminate\Support\Facades\Log::info("ImportStudentsJob: auto-created program [{$canonical}] for school {$this->schoolId}");
+                Log::info("ImportStudentsJob: auto-created program [{$canonical}] for school {$this->schoolId}");
             }
 
             $result = ['id' => $program->id, 'name' => $program->name];
             $programCache[$canonical] = $result;
+
             return $result;
         };
 
-        DB::transaction(function () use ($rows, $startRow, $resolveProgram, $get, &$saved, &$created, &$updated, &$errors) {
+        DB::transaction(function () use ($rows, $resolveProgram, $get, &$saved, &$created, &$updated, &$errors) {
             foreach ($rows as $i => $row) {
-                if ($i < $startRow) continue;
-                // Skip empty rows
-                if (empty(trim((string)($row[0] ?? '')))) continue;
+                $row = (array) $row;
+
+                // Skip fully blank rows silently (trailing spacer rows etc.)
+                if (! array_filter($row, fn ($v) => trim((string) $v) !== '')) {
+                    continue;
+                }
 
                 try {
                     // PhpSpreadsheet strips leading zeros from numeric cells.
                     // GES index numbers are 12 digits — pad back if needed.
-                    $rawIndex    = $get($row, 0);
-                    $indexNumber = strtoupper(trim((string)$rawIndex));
+                    $rawIndex = $get($row, ['index number', 'index_number'], 0);
+                    $indexNumber = strtoupper($rawIndex);
                     if (ctype_digit($indexNumber) && strlen($indexNumber) < 12) {
                         $indexNumber = str_pad($indexNumber, 12, '0', STR_PAD_LEFT);
                     }
-                    $examYear      = trim($get($row, 1) ?? date('Y'));
-                    $fullName      = strtoupper(trim($get($row, 2) ?? ''));
-                    $genderRaw     = trim($get($row, 3) ?? 'male');
-                    $dobRaw        = trim($get($row, 4) ?? '');
-                    $phone         = trim($get($row, 5) ?? '');
-                    $basicSchool   = trim($get($row, 6) ?? '');
-                    $regionText    = trim($get($row, 7) ?? '');
-                    $districtText  = trim($get($row, 8) ?? '');
-                    $aggregate     = is_numeric(trim($get($row, 9) ?? '')) ? (int)trim($get($row, 9)) : null;
-                    $rawScore      = is_numeric(trim($get($row, 10) ?? '')) ? (float)trim($get($row, 10)) : null;
+                    $examYear = $get($row, ['exam year', 'exam_year'], 1) ?: date('Y');
+                    $fullName = strtoupper($get($row, ['name', 'full name', 'full_name'], 2));
+                    $genderRaw = $get($row, ['gender'], 3) ?: 'male';
+                    $dobRaw = $get($row, ['date of birth', 'date_of_birth', 'dob'], 4);
+                    $phone = $get($row, ['phone number', 'phone_number', 'contact'], 5);
+                    $basicSchool = $get($row, ['basic school', 'basic_school'], 6);
+                    $regionText = $get($row, ['region'], 7);
+                    $districtText = $get($row, ['district'], 8);
+                    $aggregateRaw = $get($row, ['aggregate'], 9);
+                    $rawScoreRaw = $get($row, ['raw score', 'raw_score'], 10);
                     // col 11 = Placed School (destination school, ignored)
-                    $placedProgram = trim($get($row, 12) ?? '');
-                    $residenceType = trim($get($row, 13) ?? 'Day');
+                    $placedProgram = $get($row, ['placed program', 'placed_program'], 12);
+                    $residenceType = $get($row, ['placed residence type', 'placed_residence_type'], 13) ?: 'Day';
+
+                    $aggregate = is_numeric($aggregateRaw) ? (int) $aggregateRaw : null;
+                    $rawScore = is_numeric($rawScoreRaw) ? (float) $rawScoreRaw : null;
 
                     // Parse DOB — handle Excel serial dates and string formats
                     $dob = null;
-                    if (!empty($dobRaw)) {
+                    if (! empty($dobRaw)) {
                         try {
                             if (is_numeric($dobRaw)) {
                                 // Excel serial date
-                                $dob = Carbon::instance(\PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject((float)$dobRaw))->format('Y-m-d');
+                                $dob = Carbon::instance(Date::excelToDateTimeObject((float) $dobRaw))->format('Y-m-d');
                             } else {
                                 $dob = Carbon::parse($dobRaw)->format('Y-m-d');
                             }
@@ -181,17 +201,18 @@ class ImportStudentsJob implements ShouldQueue
                     }
 
                     // Normalise gender string without Enum dependency
-                    $gNorm    = strtolower(trim($genderRaw));
-                    $gender   = in_array($gNorm, ['female','f','girl','girls']) ? 'female' : 'male';
+                    $gNorm = strtolower(trim($genderRaw));
+                    $gender = in_array($gNorm, ['female', 'f', 'girl', 'girls']) ? 'female' : 'male';
                     $genderId = $gender === 'female' ? 2 : 1; // Gender::FEMALE=2, Gender::MALE=1
-                    $resolved  = $placedProgram ? $resolveProgram($placedProgram) : null;
+                    $resolved = $placedProgram ? $resolveProgram($placedProgram) : null;
                     $programId = $resolved['id'] ?? null;
 
                     $status = strtolower($residenceType) === 'boarding' ? 'Boarding' : 'Day';
 
                     // Guard: skip rows without an index number
                     if (empty($indexNumber)) {
-                        $errors[] = "Row " . ($i + 1) . ": Missing index number — skipped.";
+                        $errors[] = 'Row '.($i + 1).': Missing index number — skipped.';
+
                         continue;
                     }
 
@@ -201,46 +222,60 @@ class ImportStudentsJob implements ShouldQueue
                         ->where('is_active', true)
                         ->value('id');
 
-                    $student = Student::updateOrCreate(
-                        ['school_id' => $this->schoolId, 'index_number' => $indexNumber],
-                        [
-                            'full_name'        => $fullName,
-                            'gender_id'        => $genderId,
-                            'date_of_birth'    => $dob,
-                            'contact'          => $phone ?: null,
-                            'basic_school'     => $basicSchool ?: null,
-                            'region'           => $regionText ?: null,
-                            'district'         => $districtText ?: null,
-                            'academic_year_id' => $activeYearId,
-                            'aggregate'        => $aggregate,
-                            'raw_score'        => $rawScore,
-                            'program_id'       => $programId,
-                            'status'           => $status,
-                            'exam_year'        => is_numeric($examYear) ? (int)$examYear : null,
-                            'admission_status' => AdmissionStatus::Imported->value,
-                            'is_active'        => true,
-                        ]
-                    );
+                    $data = [
+                        'full_name' => $fullName,
+                        'gender_id' => $genderId,
+                        'date_of_birth' => $dob,
+                        'contact' => $phone ?: null,
+                        'basic_school' => $basicSchool ?: null,
+                        'region' => $regionText ?: null,
+                        'district' => $districtText ?: null,
+                        'academic_year_id' => $activeYearId,
+                        'aggregate' => $aggregate,
+                        'raw_score' => $rawScore,
+                        'program_id' => $programId,
+                        'status' => $status,
+                        'exam_year' => is_numeric($examYear) ? (int) $examYear : null,
+                        'admission_status' => AdmissionStatus::Imported->value,
+                        'is_active' => true,
+                    ];
+
+                    $student = Student::where('school_id', $this->schoolId)
+                        ->where('index_number', $indexNumber)
+                        ->first();
+
+                    if ($student) {
+                        // Existing student: refresh data but never touch their
+                        // admission stage, Day/Boarding status, programme, or active flag.
+                        unset($data['admission_status'], $data['status'], $data['program_id'], $data['is_active']);
+                        $student->update($data);
+                        $updated++;
+                    } else {
+                        $student = Student::create($data + [
+                            'school_id' => $this->schoolId,
+                            'index_number' => $indexNumber,
+                        ]);
+                        $created++;
+                    }
                     $saved++;
-                    $student->wasRecentlyCreated ? $created++ : $updated++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Row " . ($i + 1) . ": " . $e->getMessage();
-                    Log::error("Import row error", ['row' => $i, 'error' => $e->getMessage()]);
+                    $errors[] = 'Row '.($i + 1).': '.$e->getMessage();
+                    Log::error('Import row error', ['row' => $i, 'error' => $e->getMessage()]);
                 }
             }
         });
 
         Cache::put($cacheKey, [
-            'saved'   => $saved,
+            'saved' => $saved,
             'created' => $created,
             'updated' => $updated,
-            'total'   => count($rows) - $startRow,
-            'errors'  => $errors,
+            'total' => count($rows),
+            'errors' => $errors,
         ], now()->addMinutes(10));
     }
 
     public function failed(\Throwable $e): void
     {
-        Log::error('ImportStudentsJob permanently failed: ' . $e->getMessage());
+        Log::error('ImportStudentsJob permanently failed: '.$e->getMessage());
     }
 }

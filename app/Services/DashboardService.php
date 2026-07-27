@@ -2,13 +2,40 @@
 
 namespace App\Services;
 
-use App\Models\{Student, Staff, House, SchoolClass, Subject, Department, Term, AcademicYear,
-    FinancePayment, FinanceExpense, FeeSchedule, Attendance, DisciplineRecord,
-    TimetableSlot, TimetablePeriod, TimetableSubstitution, HealthRecord, HealthIncident,
-    InventoryItem, InventoryIssuance, InventoryBatch, InventoryBudget, InventoryCategory,
-    InventoryReorderRequest, CoordinatorSubject, User, Book, BookBorrowing, BookReservation};
+use App\Models\Attendance;
+use App\Models\Book;
+use App\Models\BookBorrowing;
+use App\Models\BookReservation;
+use App\Models\CoordinatorSubject;
+use App\Models\Department;
+use App\Models\DisciplineRecord;
+use App\Models\FeeSchedule;
+use App\Models\FinanceExpense;
+use App\Models\FinancePayment;
+use App\Models\HealthIncident;
+use App\Models\HealthRecord;
+use App\Models\House;
+use App\Models\InventoryBatch;
+use App\Models\InventoryBudget;
+use App\Models\InventoryCategory;
+use App\Models\InventoryIssuance;
+use App\Models\InventoryReorderRequest;
+use App\Models\PtaDonation;
+use App\Models\PtaDue;
+use App\Models\PtaExpense;
+use App\Models\PtaMeeting;
+use App\Models\PtaMember;
+use App\Models\PtaProject;
+use App\Models\PtaResolution;
+use App\Models\SchoolClass;
+use App\Models\Staff;
+use App\Models\Student;
+use App\Models\Subject;
+use App\Models\Term;
+use App\Models\TimetableSlot;
+use App\Models\TimetableSubstitution;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
-use Carbon\Carbon;
 
 class DashboardService
 {
@@ -20,7 +47,8 @@ class DashboardService
             $user->can('manage_health') => 'health',
             $user->can('manage_library') => 'librarian',
             $user->can('manage_inventory') => 'storekeeper',
-            $user->can('manage_houses') && !$user->staff?->house_id => 'senior_house',
+            $user->can('manage_pta') => 'pta',
+            $user->can('manage_houses') && ! $user->staff?->house_id => 'senior_house',
             (bool) $user->staff?->house_id => 'house_master',
             $this->isSubjectCoordinator($user) => 'coordinator',
             $this->isDepartmentHead($user) => 'hod',
@@ -29,7 +57,9 @@ class DashboardService
             default => null,
         };
 
-        if ($detected) return $detected;
+        if ($detected) {
+            return $detected;
+        }
 
         // Fallback: check Spatie roles
         $spatie = $user->getRoleNames()->first();
@@ -41,8 +71,11 @@ class DashboardService
                 'storekeeper' => 'storekeeper', 'house_master' => 'house_master',
                 'house_mistress' => 'house_master', 'senior_house_master' => 'senior_house',
                 'senior_house_mistress' => 'senior_house', 'subject_coordinator' => 'coordinator',
+                'health_clinic' => 'health', 'pta' => 'pta',
             ];
-            if (isset($roleMap[$spatie])) return $roleMap[$spatie];
+            if (isset($roleMap[$spatie])) {
+                return $roleMap[$spatie];
+            }
         }
 
         // Final fallback: check user.role DB field
@@ -51,6 +84,7 @@ class DashboardService
             'admin' => 'admin', 'hod' => 'hod', 'librarian' => 'librarian',
             'storekeeper' => 'storekeeper', 'finance' => 'finance',
         ];
+
         return $dbMap[$dbRole] ?? 'admin';
     }
 
@@ -63,6 +97,7 @@ class DashboardService
     private function isDepartmentHead(User $user): bool
     {
         $staff = Staff::where('user_id', $user->id)->first();
+
         return $staff && Department::where('id', $staff->department_id)->exists();
     }
 
@@ -115,14 +150,14 @@ class DashboardService
             $totalFee = FeeSchedule::where('term_id', $term->id)->where('is_active', true)->sum('amount');
             if ($totalFee > 0) {
                 $topDebtors = DB::table('students')
-                    ->leftJoin('finance_payments', fn($j) => $j->on('students.id', '=', 'finance_payments.student_id')->where('finance_payments.term_id', $term->id))
+                    ->leftJoin('finance_payments', fn ($j) => $j->on('students.id', '=', 'finance_payments.student_id')->where('finance_payments.term_id', $term->id))
                     ->where('students.is_active', true)->where('students.admission_status', 'admitted')
                     ->selectRaw('students.id, students.full_name, COALESCE(SUM(finance_payments.amount),0) as paid')
                     ->groupBy('students.id', 'students.full_name')
                     ->havingRaw('paid < ?', [$totalFee])
                     ->orderBy('paid')
                     ->limit(10)->get()
-                    ->map(fn($s) => ['name' => $s->full_name, 'paid' => $s->paid, 'owed' => $totalFee - $s->paid]);
+                    ->map(fn ($s) => ['name' => $s->full_name, 'paid' => $s->paid, 'owed' => $totalFee - $s->paid]);
             }
         }
 
@@ -163,17 +198,19 @@ class DashboardService
         $staff = Staff::where('user_id', $user->id)->first();
         $classId = $staff?->class_id;
         $class = $classId ? SchoolClass::find($classId) : null;
-        if (!$class) return ['class' => null];
+        if (! $class) {
+            return ['class' => null];
+        }
 
         $studentCount = Student::where('class_id', $classId)->where('is_active', true)->count();
-        $att = Attendance::whereDate('date', today())->whereHas('student', fn($q) => $q->where('class_id', $classId))
+        $att = Attendance::whereDate('date', today())->whereHas('student', fn ($q) => $q->where('class_id', $classId))
             ->selectRaw("SUM(status='present') as present, SUM(status='absent') as absent, SUM(status='late') as late")->first();
 
         $days = TimetableSlot::activeDays();
         $today = strtolower(now()->format('l'));
         $todaySlots = TimetableSlot::where('class_id', $classId)
             ->where('teacher_id', $user->id)->where('day', $today)
-            ->with(['period', 'subject'])->get()->sortBy(fn($s) => $s->period?->sort_order);
+            ->with(['period', 'subject'])->get()->sortBy(fn ($s) => $s->period?->sort_order);
 
         $term = Term::where('is_active', true)->first();
         $gradeStatus = [];
@@ -188,7 +225,7 @@ class DashboardService
         }
 
         $atRisk = Student::where('class_id', $classId)->where('is_active', true)
-            ->whereHas('disciplineRecords', fn($q) => $q->where('created_at', '>=', now()->subDays(30)))
+            ->whereHas('disciplineRecords', fn ($q) => $q->where('created_at', '>=', now()->subDays(30)))
             ->with('disciplineRecords')->limit(5)->get();
 
         return compact('class', 'studentCount', 'att', 'todaySlots', 'gradeStatus', 'atRisk');
@@ -198,7 +235,7 @@ class DashboardService
     {
         $today = strtolower(now()->format('l'));
         $todaySlots = TimetableSlot::where('teacher_id', $user->id)->where('day', $today)
-            ->with(['period', 'class_', 'subject'])->get()->sortBy(fn($s) => $s->period?->sort_order);
+            ->with(['period', 'class_', 'subject'])->get()->sortBy(fn ($s) => $s->period?->sort_order);
 
         $workload = TimetableSlot::teacherWorkload($user->id);
         $term = Term::where('is_active', true)->first();
@@ -221,7 +258,7 @@ class DashboardService
         }
 
         $subToday = TimetableSubstitution::whereDate('date', today())
-            ->where(fn($q) => $q->where('original_teacher_id', $user->id)->orWhere('substitute_teacher_id', $user->id))
+            ->where(fn ($q) => $q->where('original_teacher_id', $user->id)->orWhere('substitute_teacher_id', $user->id))
             ->with(['slot.class_', 'slot.subject', 'slot.period'])->get();
 
         return compact('todaySlots', 'workload', 'myClasses', 'gradeStatus', 'subToday');
@@ -232,7 +269,9 @@ class DashboardService
         $staff = Staff::where('user_id', $user->id)->first();
         $deptId = $staff?->department_id;
         $dept = $deptId ? Department::find($deptId) : null;
-        if (!$dept) return ['dept' => null];
+        if (! $dept) {
+            return ['dept' => null];
+        }
 
         $subjectIds = Subject::where('department_id', $deptId)->pluck('id');
         $deptTeachers = Staff::where('department_id', $deptId)->where('status', 'active')->with('user')->get();
@@ -251,7 +290,9 @@ class DashboardService
 
         $teacherWorkloads = [];
         foreach ($deptTeachers as $t) {
-            if (!$t->user) continue;
+            if (! $t->user) {
+                continue;
+            }
             $periods = TimetableSlot::where('teacher_id', $t->user_id)->count();
             $max = $t->user->max_weekly_periods ?? 30;
             $teacherWorkloads[] = ['name' => $t->user->name, 'periods' => $periods, 'max' => $max, 'pct' => $max > 0 ? round($periods / $max * 100) : 0];
@@ -317,7 +358,9 @@ class DashboardService
     {
         $staff = Staff::where('user_id', $user->id)->first();
         $house = $staff?->house_id ? House::with('color')->withCount('students')->find($staff->house_id) : null;
-        if (!$house) return ['house' => null];
+        if (! $house) {
+            return ['house' => null];
+        }
 
         $studentIds = Student::where('house_id', $house->id)->where('is_active', true)->pluck('id');
         $att = Attendance::whereDate('date', today())->whereIn('student_id', $studentIds)
@@ -339,26 +382,26 @@ class DashboardService
         $itemStocks = DB::table('inventory_items')
             ->where('inventory_items.school_id', $schoolId)
             ->where('inventory_items.is_active', true)
-            ->leftJoin('inventory_batches', function($j) {
+            ->leftJoin('inventory_batches', function ($j) {
                 $j->on('inventory_items.id', '=', 'inventory_batches.inventory_item_id')
-                  ->where('inventory_batches.quantity_remaining', '>', 0)
-                  ->where(fn($q) => $q->whereNull('inventory_batches.expiry_date')
-                      ->orWhere('inventory_batches.expiry_date', '>=', today()));
+                    ->where('inventory_batches.quantity_remaining', '>', 0)
+                    ->where(fn ($q) => $q->whereNull('inventory_batches.expiry_date')
+                        ->orWhere('inventory_batches.expiry_date', '>=', today()));
             })
             ->select('inventory_items.id', 'inventory_items.name',
-                     'inventory_items.reorder_level', 'inventory_items.unit_of_measurement',
-                     'inventory_items.inventory_category_id')
+                'inventory_items.reorder_level', 'inventory_items.unit_of_measurement',
+                'inventory_items.inventory_category_id')
             ->selectRaw('COALESCE(SUM(inventory_batches.quantity_remaining), 0) as stock')
             ->selectRaw('COALESCE(SUM(inventory_batches.quantity_remaining * inventory_batches.unit_cost), 0) as value')
             ->groupBy('inventory_items.id', 'inventory_items.name',
-                      'inventory_items.reorder_level', 'inventory_items.unit_of_measurement',
-                      'inventory_items.inventory_category_id')
+                'inventory_items.reorder_level', 'inventory_items.unit_of_measurement',
+                'inventory_items.inventory_category_id')
             ->get();
 
-        $totalItems   = $itemStocks->count();
-        $lowStock     = $itemStocks->filter(fn($i) => $i->stock > 0 && $i->stock <= $i->reorder_level)->count();
-        $outOfStock   = $itemStocks->filter(fn($i) => $i->stock <= 0)->count();
-        $totalValue   = (float) $itemStocks->sum('value');
+        $totalItems = $itemStocks->count();
+        $lowStock = $itemStocks->filter(fn ($i) => $i->stock > 0 && $i->stock <= $i->reorder_level)->count();
+        $outOfStock = $itemStocks->filter(fn ($i) => $i->stock <= 0)->count();
+        $totalValue = (float) $itemStocks->sum('value');
 
         // Fix: use correct field name quantity_issued, filter approved only
         $recentIssues = InventoryIssuance::with(['item:id,name,unit_of_measurement', 'issuedBy:id,name'])
@@ -366,11 +409,11 @@ class DashboardService
             ->orderByDesc('issued_date')->orderByDesc('id')
             ->limit(8)->get();
 
-        $lowStockItems  = $itemStocks->filter(fn($i) => $i->stock > 0 && $i->stock <= $i->reorder_level)->sortBy('stock')->values();
-        $outOfStockItems = $itemStocks->filter(fn($i) => $i->stock <= 0)->values();
+        $lowStockItems = $itemStocks->filter(fn ($i) => $i->stock > 0 && $i->stock <= $i->reorder_level)->sortBy('stock')->values();
+        $outOfStockItems = $itemStocks->filter(fn ($i) => $i->stock <= 0)->values();
 
         // Today's activity
-        $todayIssued   = InventoryIssuance::where('status','approved')->whereDate('issued_date', today())->sum('quantity_issued');
+        $todayIssued = InventoryIssuance::where('status', 'approved')->whereDate('issued_date', today())->sum('quantity_issued');
         $todayReceived = InventoryBatch::whereDate('received_date', today())->sum('quantity_received');
 
         // Expiring batches (next 30 days)
@@ -382,11 +425,11 @@ class DashboardService
             ->where('expiry_date', '<=', today()->addDays(30))
             ->orderBy('expiry_date')
             ->limit(5)->get()
-            ->map(fn($b) => ['name' => $b->item?->name, 'qty' => $b->quantity_remaining, 'days' => today()->diffInDays($b->expiry_date)]);
+            ->map(fn ($b) => ['name' => $b->item?->name, 'qty' => $b->quantity_remaining, 'days' => today()->diffInDays($b->expiry_date)]);
 
         // Pending actions
         $pendingApprovals = InventoryIssuance::where('status', 'pending')->count();
-        $pendingReorders  = InventoryReorderRequest::where('status', 'pending')->count();
+        $pendingReorders = InventoryReorderRequest::where('status', 'pending')->count();
 
         // 6-month issuance trend (approved only)
         $months = collect();
@@ -397,12 +440,12 @@ class DashboardService
             ->where('issued_date', '>=', now()->subMonths(6)->startOfMonth())
             ->selectRaw("DATE_FORMAT(issued_date, '%Y-%m') as month, SUM(quantity_issued) as total")
             ->groupBy('month')->pluck('total', 'month');
-        $monthlyTrend = $months->mapWithKeys(fn($m) => [$m => (int) ($trendRaw[$m] ?? 0)]);
+        $monthlyTrend = $months->mapWithKeys(fn ($m) => [$m => (int) ($trendRaw[$m] ?? 0)]);
 
         // Last 7 days daily issuances
         $weekRaw = InventoryIssuance::where('status', 'approved')
             ->where('issued_date', '>=', today()->subDays(6))
-            ->selectRaw("DATE(issued_date) as day, SUM(quantity_issued) as total")
+            ->selectRaw('DATE(issued_date) as day, SUM(quantity_issued) as total')
             ->groupBy('day')->pluck('total', 'day');
         $weeklyTrend = collect();
         for ($i = 6; $i >= 0; $i--) {
@@ -413,12 +456,12 @@ class DashboardService
         // Stock by category (value)
         $categories = InventoryCategory::where('school_id', $schoolId)->orderBy('name')->get(['id', 'name']);
         $catValueMap = $itemStocks->groupBy('inventory_category_id')
-            ->map(fn($g) => ['value' => (float) $g->sum('value'), 'items' => $g->count()]);
-        $stockByCategory = $categories->map(fn($c) => [
-            'name'  => $c->name,
+            ->map(fn ($g) => ['value' => (float) $g->sum('value'), 'items' => $g->count()]);
+        $stockByCategory = $categories->map(fn ($c) => [
+            'name' => $c->name,
             'value' => (float) ($catValueMap[$c->id]['value'] ?? 0),
-            'items' => (int)   ($catValueMap[$c->id]['items'] ?? 0),
-        ])->filter(fn($c) => $c['value'] > 0 || $c['items'] > 0)->values();
+            'items' => (int) ($catValueMap[$c->id]['items'] ?? 0),
+        ])->filter(fn ($c) => $c['value'] > 0 || $c['items'] > 0)->values();
 
         // Top 5 consumed items (last 90 days)
         $topConsumed = InventoryIssuance::where('status', 'approved')
@@ -426,19 +469,20 @@ class DashboardService
             ->selectRaw('inventory_item_id, SUM(quantity_issued) as total')
             ->groupBy('inventory_item_id')->orderByDesc('total')->limit(5)
             ->with('item:id,name,unit_of_measurement')->get()
-            ->map(fn($r) => ['name' => $r->item?->name ?? '—', 'total' => (int) $r->total, 'unit' => $r->item?->unit_of_measurement]);
+            ->map(fn ($r) => ['name' => $r->item?->name ?? '—', 'total' => (int) $r->total, 'unit' => $r->item?->unit_of_measurement]);
 
         // Active budget
         $activeBudget = InventoryBudget::with('academicYear')->get()
-            ->first(function($b) {
+            ->first(function ($b) {
                 [$s, $e] = $b->periodRange();
+
                 return $s && $e && today()->between($s, $e);
             });
         $budgetInfo = $activeBudget ? [
-            'label'     => $activeBudget->academicYear?->name ?? 'General',
+            'label' => $activeBudget->academicYear?->name ?? 'General',
             'allocated' => (float) $activeBudget->allocated_amount,
-            'spent'     => $activeBudget->spent(),
-            'pct'       => $activeBudget->allocated_amount > 0
+            'spent' => $activeBudget->spent(),
+            'pct' => $activeBudget->allocated_amount > 0
                 ? min(100, round($activeBudget->spent() / $activeBudget->allocated_amount * 100)) : 0,
         ] : null;
 
@@ -502,6 +546,7 @@ class DashboardService
         // ── Last 7 days issued/returned, for a small chart ──────────────────
         $last7 = collect(range(6, 0))->map(function ($daysAgo) {
             $date = today()->subDays($daysAgo);
+
             return [
                 'label' => $date->format('D'),
                 'issued' => BookBorrowing::whereDate('borrowed_date', $date)->count(),
@@ -538,7 +583,10 @@ class DashboardService
 
     private function pctDelta(int $current, int $previous): ?float
     {
-        if ($previous === 0) return $current > 0 ? 100.0 : null;
+        if ($previous === 0) {
+            return $current > 0 ? 100.0 : null;
+        }
+
         return round((($current - $previous) / $previous) * 100, 1);
     }
 
@@ -552,5 +600,30 @@ class DashboardService
         $recentIncidents = HealthIncident::with('student')->latest()->limit(5)->get();
 
         return compact('totalRecords', 'conditions', 'allergies', 'incidents', 'recentIncidents');
+    }
+
+    public function ptaData(): array
+    {
+        $totalMembers = PtaMember::where('status', 'active')->count();
+        $executives = PtaMember::where('status', 'active')->where('role', '!=', 'member')->with('user')->get();
+
+        $nextMeeting = PtaMeeting::where('meeting_date', '>=', today())->where('status', 'scheduled')->orderBy('meeting_date')->first();
+        $upcomingMeetings = PtaMeeting::where('meeting_date', '>=', today())->where('status', 'scheduled')->orderBy('meeting_date')->limit(5)->get();
+
+        $duesIncome = (float) PtaDue::sum('paid_amount');
+        $duesTarget = (float) PtaDue::sum('amount');
+        $duesPct = $duesTarget > 0 ? round($duesIncome / $duesTarget * 100) : 0;
+        $expenses = (float) PtaExpense::sum('amount');
+        $balance = $duesIncome - $expenses;
+
+        $activeProjects = PtaProject::where('status', 'active')->count();
+        $pendingResolutions = PtaResolution::where('status', 'pending')->count();
+        $recentDonations = PtaDonation::latest('donation_date')->limit(5)->get();
+
+        return compact(
+            'totalMembers', 'executives', 'nextMeeting', 'upcomingMeetings',
+            'duesIncome', 'duesTarget', 'duesPct', 'expenses', 'balance',
+            'activeProjects', 'pendingResolutions', 'recentDonations'
+        );
     }
 }

@@ -133,6 +133,62 @@
     </div>
     @endif
 
+    {{-- ── Payment Plan Timeline ─────────────────────────────────── --}}
+    @if(isset($activePlan) && $activePlan)
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700/60 overflow-hidden">
+        <div class="px-5 py-4 border-b border-gray-100 dark:border-slate-700/60 flex items-center justify-between">
+            <div>
+                <p class="text-sm font-bold text-gray-900 dark:text-white">Payment Plan</p>
+                <p class="text-xs text-gray-400 dark:text-slate-500 mt-0.5">
+                    {{ $activePlan->tranches->count() }} instalment(s) &middot;
+                    {{ $currency }} {{ number_format($activePlan->paid_amount, 2) }} of {{ $currency }} {{ number_format($activePlan->total_amount, 2) }} paid
+                </p>
+            </div>
+            <span class="text-xs font-bold text-amber-700 bg-amber-50 dark:bg-amber-900/30 dark:text-amber-400 px-2.5 py-1 rounded-full">Active Plan</span>
+        </div>
+
+        {{-- Progress bar --}}
+        <div class="px-5 pt-4 pb-2">
+            <div class="flex justify-between text-[11px] text-gray-400 dark:text-slate-500 mb-1.5">
+                <span>{{ $activePlan->progressPercent() }}% paid</span>
+                <span>{{ $currency }} {{ number_format($activePlan->outstandingAmount(), 2) }} remaining</span>
+            </div>
+            <div class="h-2 bg-gray-100 dark:bg-slate-700/50 rounded-full overflow-hidden">
+                <div class="h-full {{ $activePlan->progressPercent() >= 100 ? 'bg-emerald-500' : 'bg-amber-400' }} rounded-full"
+                     style="width:{{ $activePlan->progressPercent() }}%"></div>
+            </div>
+        </div>
+
+        {{-- Tranche list --}}
+        <div class="px-5 pb-4 pt-3 space-y-2">
+            @foreach($activePlan->tranches as $tranche)
+            @php $badge = $tranche->statusBadge(); @endphp
+            <div class="flex items-center gap-3">
+                <div class="w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold flex-shrink-0"
+                     style="background:{{ $badge['bg'] }};color:{{ $badge['color'] }}">
+                    {{ $tranche->isPaid() ? '✓' : ($tranche->isWaived() ? '⊘' : $tranche->tranche_number) }}
+                </div>
+                <div class="flex-1 min-w-0">
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-xs font-semibold text-gray-900 dark:text-white">
+                            {{ $currency }} {{ number_format($tranche->amount, 2) }}
+                        </p>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                              style="background:{{ $badge['bg'] }};color:{{ $badge['color'] }}">
+                            {{ $badge['label'] }}
+                        </span>
+                    </div>
+                    <p class="text-[11px] text-gray-400 dark:text-slate-500">
+                        Due {{ $tranche->due_date->format('d M Y') }}
+                        @if($tranche->isPaid()) &middot; Paid {{ $tranche->paid_at?->format('d M Y') }}@endif
+                    </p>
+                </div>
+            </div>
+            @endforeach
+        </div>
+    </div>
+    @endif
+
     {{-- ── Pay Online ─────────────────────────────────────────────── --}}
     @if($balance > 0)
     @php

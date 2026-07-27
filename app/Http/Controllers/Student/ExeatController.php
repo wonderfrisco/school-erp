@@ -2,20 +2,14 @@
 
 namespace App\Http\Controllers\Student;
 
-use App\Http\Controllers\Controller;
-use App\Models\{ExeatRequest, Student};
+use App\Models\ExeatRequest;
 use App\Services\ExeatService;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
-class ExeatController extends Controller
+class ExeatController extends BaseStudentPortalController
 {
-    private function getStudent(): Student
-    {
-        return Student::where('user_id', auth('student_portal')->id())
-            ->with(['class', 'house', 'guardians', 'school'])
-            ->firstOrFail();
-    }
+    protected array $studentRelations = ['class', 'house', 'guardians', 'school'];
 
     public function index(): View
     {
@@ -50,7 +44,7 @@ class ExeatController extends Controller
             'return_time' => 'nullable|date_format:H:i',
         ]);
 
-        $service = new ExeatService();
+        $service = new ExeatService;
         $user = auth('student_portal')->user();
         $exeat = $service->createRequest($data, $student, $user, 'student_portal');
 
@@ -60,7 +54,9 @@ class ExeatController extends Controller
     public function show(ExeatRequest $exeat): View
     {
         $student = $this->getStudent();
-        if ($exeat->student_id !== $student->id) abort(403);
+        if ($exeat->student_id !== $student->id) {
+            abort(403);
+        }
 
         return view('student.exeat.show', compact('student', 'exeat'));
     }

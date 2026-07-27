@@ -34,33 +34,19 @@
                         <span class="text-xs">Loading…</span>
                     </span>
                 </p>
-                <div class="hidden sm:flex items-center gap-2 text-xs">
-                    <span class="w-px h-3.5 bg-gray-200 dark:bg-gray-700"></span>
-                    <span class="font-semibold text-emerald-600 dark:text-emerald-400" x-text="(statusCounts.admitted ?? 0).toLocaleString()"></span>
-                    <span class="text-gray-400">admitted</span>
-                    <span class="text-gray-300 dark:text-gray-600">·</span>
-                    <span class="font-semibold text-blue-600 dark:text-blue-400" x-text="(statusCounts.imported ?? 0).toLocaleString()"></span>
-                    <span class="text-gray-400">imported</span>
-                    <template x-if="(statusCounts.form_pending ?? 0) > 0">
-                        <span class="inline-flex items-center gap-1">
-                            <span class="text-gray-300 dark:text-gray-600">·</span>
-                            <span class="font-semibold text-amber-600 dark:text-amber-400" x-text="(statusCounts.form_pending ?? 0).toLocaleString()"></span>
-                            <span class="text-gray-400">pending</span>
-                        </span>
-                    </template>
-                </div>
             </div>
         </div>
+        @php $pc = school_primary_color(); @endphp
         <div class="flex gap-2 flex-wrap">
             @can('import_students')
             <a href="{{ route('admin.admission.import') }}"
-               class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/10 transition-colors">
+               style="border-color:{{ $pc }}66; background:{{ $pc }}12; color:{{ $pc }}"
+               class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-sm font-medium transition-colors hover:opacity-80">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
                 Import
             </a>
             @endcan
-            <a :href="exportHref()"
-               class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/10 transition-colors">
+            <a :href="exportHref()" class="btn-primary">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3M3 17V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
                 Export
             </a>
@@ -68,167 +54,59 @@
     </div>
 
     {{-- ── STATUS CARDS ── --}}
-    <div class="space-y-2">
+    <div class="space-y-3">
 
-        {{-- Pipeline label --}}
-        <div class="flex items-center gap-3 px-0.5">
-            <span class="text-[10px] font-bold uppercase tracking-widest text-gray-400 dark:text-gray-500 whitespace-nowrap">Admission Pipeline</span>
-            <span class="flex-1 h-px bg-gray-100 dark:bg-gray-700/50"></span>
+        {{-- Headline cards: enrolment source + admission totals --}}
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            @php
+                $headline = [
+                    ['key' => '__total',      'label' => 'Total Students', 'color' => '#6366f1',
+                     'icon' => 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z'],
+                    ['key' => '__ges',        'label' => 'GES Placements', 'color' => '#0ea5e9',
+                     'icon' => 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'],
+                    ['key' => '__protocol',   'label' => 'Protocol',       'color' => '#8b5cf6',
+                     'icon' => 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z'],
+                    ['key' => '__notadmitted','label' => 'Not Admitted',   'color' => '#f59e0b',
+                     'icon' => 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z'],
+                    ['key' => '__admitted',   'label' => 'Total Admitted', 'color' => '#10b981',
+                     'icon' => 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z'],
+                ];
+            @endphp
+            @foreach($headline as $card)
+            <button type="button"
+                    @click="headlineClick('{{ $card['key'] }}')"
+                    :class="isHeadlineActive('{{ $card['key'] }}') ? 'shadow-md' : 'bg-white dark:bg-gray-800 hover:shadow-md'"
+                    :style="isHeadlineActive('{{ $card['key'] }}') ? `background:{{ $card['color'] }}14;border-top:3px solid {{ $card['color'] }}` : `border-top:3px solid {{ $card['color'] }}`"
+                    class="rounded-2xl border border-gray-100 dark:border-white/[0.06] shadow-sm p-4 flex items-start gap-3 transition-all text-left">
+                <div class="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5" style="background:{{ $card['color'] }}1a">
+                    <svg class="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color:{{ $card['color'] }}">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="{{ $card['icon'] }}"/>
+                    </svg>
+                </div>
+                <div class="min-w-0">
+                    <p class="text-2xl font-black leading-none truncate"
+                       :style="isHeadlineActive('{{ $card['key'] }}') ? `color:{{ $card['color'] }}` : ''"
+                       :class="isHeadlineActive('{{ $card['key'] }}') ? '' : 'text-gray-900 dark:text-white'"
+                       x-text="headlineCount('{{ $card['key'] }}').toLocaleString()"></p>
+                    <p class="text-[10px] font-semibold text-gray-400 mt-1">{{ $card['label'] }}</p>
+                </div>
+            </button>
+            @endforeach
         </div>
 
-        {{-- 5 pipeline stage cards with directional arrows between them --}}
-        <div class="flex flex-col sm:flex-row sm:items-stretch gap-2 sm:gap-0">
-
-            {{-- 1. Imported --}}
-            <button type="button"
-                    @click="f.status = (f.status === 'imported') ? '' : 'imported'"
-                    :class="f.status === 'imported' ? 'bg-blue-50 dark:bg-blue-900/20' : 'bg-white dark:bg-gray-800'"
-                    style="border-left-color:#3b82f6"
-                    class="flex flex-1 items-center justify-between rounded-xl border border-gray-200 dark:border-gray-700 border-l-4 px-4 py-3.5 transition-all hover:shadow-sm">
-                <div class="text-left min-w-0 pr-2">
-                    <p class="text-xs font-medium mb-1" :class="f.status === 'imported' ? 'text-blue-700 dark:text-blue-300' : 'text-gray-500 dark:text-gray-400'">Imported</p>
-                    <p class="text-2xl font-bold leading-tight" :class="f.status === 'imported' ? 'text-blue-700 dark:text-blue-300' : 'text-gray-900 dark:text-white'" x-text="(statusCounts.imported ?? 0).toLocaleString()"></p>
-                </div>
-                <div class="w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center transition-colors" :class="f.status === 'imported' ? 'bg-blue-100 dark:bg-blue-500/25' : 'bg-blue-50 dark:bg-blue-900/20'">
-                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" style="width:20px;height:20px" :class="f.status === 'imported' ? 'text-blue-700 dark:text-blue-300' : 'text-blue-400 dark:text-blue-500'">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
-                    </svg>
-                </div>
-            </button>
-
-
-            {{-- 2. Form Pending --}}
-            <button type="button"
-                    @click="f.status = (f.status === 'form_pending') ? '' : 'form_pending'"
-                    :class="f.status === 'form_pending' ? 'bg-amber-50 dark:bg-amber-900/20' : 'bg-white dark:bg-gray-800'"
-                    style="border-left-color:#f59e0b"
-                    class="flex flex-1 items-center justify-between rounded-xl border border-gray-200 dark:border-gray-700 border-l-4 px-4 py-3.5 transition-all hover:shadow-sm">
-                <div class="text-left min-w-0 pr-2">
-                    <p class="text-xs font-medium mb-1" :class="f.status === 'form_pending' ? 'text-amber-700 dark:text-amber-300' : 'text-gray-500 dark:text-gray-400'">Form Pending</p>
-                    <p class="text-2xl font-bold leading-tight" :class="f.status === 'form_pending' ? 'text-amber-700 dark:text-amber-300' : 'text-gray-900 dark:text-white'" x-text="(statusCounts.form_pending ?? 0).toLocaleString()"></p>
-                </div>
-                <div class="w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center transition-colors" :class="f.status === 'form_pending' ? 'bg-amber-100 dark:bg-amber-500/25' : 'bg-amber-50 dark:bg-amber-900/20'">
-                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" style="width:20px;height:20px" :class="f.status === 'form_pending' ? 'text-amber-700 dark:text-amber-300' : 'text-amber-400 dark:text-amber-500'">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                    </svg>
-                </div>
-            </button>
-
-
-            {{-- 3. Form Done --}}
-            <button type="button"
-                    @click="f.status = (f.status === 'form_completed') ? '' : 'form_completed'"
-                    :class="f.status === 'form_completed' ? 'bg-indigo-50 dark:bg-indigo-900/20' : 'bg-white dark:bg-gray-800'"
-                    style="border-left-color:#6366f1"
-                    class="flex flex-1 items-center justify-between rounded-xl border border-gray-200 dark:border-gray-700 border-l-4 px-4 py-3.5 transition-all hover:shadow-sm">
-                <div class="text-left min-w-0 pr-2">
-                    <p class="text-xs font-medium mb-1" :class="f.status === 'form_completed' ? 'text-indigo-700 dark:text-indigo-300' : 'text-gray-500 dark:text-gray-400'">Form Done</p>
-                    <p class="text-2xl font-bold leading-tight" :class="f.status === 'form_completed' ? 'text-indigo-700 dark:text-indigo-300' : 'text-gray-900 dark:text-white'" x-text="(statusCounts.form_completed ?? 0).toLocaleString()"></p>
-                </div>
-                <div class="w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center transition-colors" :class="f.status === 'form_completed' ? 'bg-indigo-100 dark:bg-indigo-500/25' : 'bg-indigo-50 dark:bg-indigo-900/20'">
-                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" style="width:20px;height:20px" :class="f.status === 'form_completed' ? 'text-indigo-700 dark:text-indigo-300' : 'text-indigo-400 dark:text-indigo-500'">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                    </svg>
-                </div>
-            </button>
-
-
-            {{-- 4. Docs Uploaded --}}
-            <button type="button"
-                    @click="f.status = (f.status === 'documents_uploaded') ? '' : 'documents_uploaded'"
-                    :class="f.status === 'documents_uploaded' ? 'bg-purple-50 dark:bg-purple-900/20' : 'bg-white dark:bg-gray-800'"
-                    style="border-left-color:#a855f7"
-                    class="flex flex-1 items-center justify-between rounded-xl border border-gray-200 dark:border-gray-700 border-l-4 px-4 py-3.5 transition-all hover:shadow-sm">
-                <div class="text-left min-w-0 pr-2">
-                    <p class="text-xs font-medium mb-1" :class="f.status === 'documents_uploaded' ? 'text-purple-700 dark:text-purple-300' : 'text-gray-500 dark:text-gray-400'">Docs Uploaded</p>
-                    <p class="text-2xl font-bold leading-tight" :class="f.status === 'documents_uploaded' ? 'text-purple-700 dark:text-purple-300' : 'text-gray-900 dark:text-white'" x-text="(statusCounts.documents_uploaded ?? 0).toLocaleString()"></p>
-                </div>
-                <div class="w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center transition-colors" :class="f.status === 'documents_uploaded' ? 'bg-purple-100 dark:bg-purple-500/25' : 'bg-purple-50 dark:bg-purple-900/20'">
-                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" style="width:20px;height:20px" :class="f.status === 'documents_uploaded' ? 'text-purple-700 dark:text-purple-300' : 'text-purple-400 dark:text-purple-500'">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/>
-                    </svg>
-                </div>
-            </button>
-
-
-            {{-- 5. Admitted --}}
-            <button type="button"
-                    @click="f.status = (f.status === 'admitted') ? '' : 'admitted'"
-                    :class="f.status === 'admitted' ? 'bg-emerald-50 dark:bg-emerald-900/20' : 'bg-white dark:bg-gray-800'"
-                    style="border-left-color:#10b981"
-                    class="flex flex-1 items-center justify-between rounded-xl border border-gray-200 dark:border-gray-700 border-l-4 px-4 py-3.5 transition-all hover:shadow-sm">
-                <div class="text-left min-w-0 pr-2">
-                    <p class="text-xs font-medium mb-1" :class="f.status === 'admitted' ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-500 dark:text-gray-400'">Admitted</p>
-                    <p class="text-2xl font-bold leading-tight" :class="f.status === 'admitted' ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-900 dark:text-white'" x-text="(statusCounts.admitted ?? 0).toLocaleString()"></p>
-                </div>
-                <div class="w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center transition-colors" :class="f.status === 'admitted' ? 'bg-emerald-100 dark:bg-emerald-500/25' : 'bg-emerald-50 dark:bg-emerald-900/20'">
-                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" style="width:20px;height:20px" :class="f.status === 'admitted' ? 'text-emerald-700 dark:text-emerald-300' : 'text-emerald-400 dark:text-emerald-500'">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                    </svg>
-                </div>
-            </button>
-        </div>
-
-        {{-- Secondary statuses: Graduated, Withdrawn, Transferred, GES, Protocol --}}
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-
-            <template x-for="([key, label, activeBg, textClasses, iconPath, iconBgActive, accentColor, iconBgInactive]) in secondaryStatuses" :key="key">
+        {{-- Secondary status chips (pipeline stages) --}}
+        <div class="flex flex-wrap items-center gap-1.5">
+            <template x-for="[key, label, activeBg, textClasses, iconPath, iconBgActive, accentColor] in statusPipelineList" :key="key">
                 <button type="button"
                         @click="f.status = (f.status === key) ? '' : key"
-                        :class="f.status === key ? activeBg : 'bg-white dark:bg-gray-800'"
-                        :style="`border-left-color:${accentColor}`"
-                        class="relative flex items-center justify-between rounded-xl border border-gray-200 dark:border-gray-700 border-l-4 px-4 py-3 transition-all hover:shadow-sm">
-                    <div class="text-left min-w-0 pr-2">
-                        <p class="text-xs font-medium mb-0.5 truncate"
-                           :class="f.status === key ? textClasses : 'text-gray-500 dark:text-gray-400'"
-                           x-text="label"></p>
-                        <p class="text-xl font-bold leading-tight"
-                           :class="f.status === key ? textClasses : 'text-gray-900 dark:text-white'"
-                           x-text="(statusCounts[key] ?? 0).toLocaleString()"></p>
-                    </div>
-                    <div class="w-9 h-9 rounded-full flex-shrink-0 flex items-center justify-center transition-colors"
-                         :class="f.status === key ? iconBgActive : iconBgInactive">
-                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"
-                             style="width:18px;height:18px" :class="textClasses">
-                            <path stroke-linecap="round" stroke-linejoin="round" :d="iconPath"/>
-                        </svg>
-                    </div>
+                        :class="f.status === key ? activeBg + ' ' + textClasses : 'bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'"
+                        :style="f.status === key ? `border-color:${accentColor}` : ''"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-gray-200 dark:border-white/10 text-xs font-medium transition-colors">
+                    <span class="w-1.5 h-1.5 rounded-full flex-shrink-0" :style="`background:${accentColor}`"></span>
+                    <span x-text="label"></span>
+                    <span class="font-bold" x-text="(statusCounts[key] ?? 0).toLocaleString()"></span>
                 </button>
             </template>
-
-            {{-- GES Placement --}}
-            <button type="button"
-                    @click="f.is_protocol = (f.is_protocol === '0') ? '' : '0'"
-                    :class="f.is_protocol === '0' ? 'bg-sky-50 dark:bg-sky-900/20' : 'bg-white dark:bg-gray-800'"
-                    style="border-left-color:#0ea5e9"
-                    class="relative flex items-center justify-between rounded-xl border border-gray-200 dark:border-gray-700 border-l-4 px-4 py-3 transition-all hover:shadow-sm">
-                <div class="text-left min-w-0 pr-2">
-                    <p class="text-xs font-medium mb-0.5 truncate" :class="f.is_protocol === '0' ? 'text-sky-600 dark:text-sky-400' : 'text-gray-500 dark:text-gray-400'">GES Placement</p>
-                    <p class="text-xl font-bold leading-tight" :class="f.is_protocol === '0' ? 'text-sky-700 dark:text-sky-300' : 'text-gray-900 dark:text-white'" x-text="gesCount.toLocaleString()"></p>
-                </div>
-                <div class="w-9 h-9 rounded-full flex-shrink-0 flex items-center justify-center transition-colors" :class="f.is_protocol === '0' ? 'bg-sky-100 dark:bg-sky-500/25' : 'bg-sky-50 dark:bg-sky-900/20'">
-                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" style="width:18px;height:18px" :class="f.is_protocol === '0' ? 'text-sky-600 dark:text-sky-400' : 'text-sky-400 dark:text-sky-500'">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                    </svg>
-                </div>
-            </button>
-
-            {{-- Protocol --}}
-            <button type="button"
-                    @click="f.is_protocol = (f.is_protocol === '1') ? '' : '1'"
-                    :class="f.is_protocol === '1' ? 'bg-violet-50 dark:bg-violet-900/20' : 'bg-white dark:bg-gray-800'"
-                    style="border-left-color:#8b5cf6"
-                    class="relative flex items-center justify-between rounded-xl border border-gray-200 dark:border-gray-700 border-l-4 px-4 py-3 transition-all hover:shadow-sm">
-                <div class="text-left min-w-0 pr-2">
-                    <p class="text-xs font-medium mb-0.5 truncate" :class="f.is_protocol === '1' ? 'text-violet-600 dark:text-violet-400' : 'text-gray-500 dark:text-gray-400'">Protocol</p>
-                    <p class="text-xl font-bold leading-tight" :class="f.is_protocol === '1' ? 'text-violet-700 dark:text-violet-300' : 'text-gray-900 dark:text-white'" x-text="protocolCount.toLocaleString()"></p>
-                </div>
-                <div class="w-9 h-9 rounded-full flex-shrink-0 flex items-center justify-center transition-colors" :class="f.is_protocol === '1' ? 'bg-violet-100 dark:bg-violet-500/25' : 'bg-violet-50 dark:bg-violet-900/20'">
-                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" style="width:18px;height:18px" :class="f.is_protocol === '1' ? 'text-violet-600 dark:text-violet-400' : 'text-violet-400 dark:text-violet-500'">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
-                    </svg>
-                </div>
-            </button>
         </div>
 
     </div>
@@ -313,6 +191,7 @@
                 <select x-model="f.status"
                         class="text-sm border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2 bg-white dark:bg-white/5 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-emerald-400">
                     <option value="">All Statuses</option>
+                    <option value="not_admitted">Not Admitted</option>
                     <option value="imported">Imported</option>
                     <option value="form_pending">Form Pending</option>
                     <option value="form_completed">Form Done</option>
@@ -340,6 +219,14 @@
                     <option value="1">Protocol Only</option>
                 </select>
 
+                {{-- Boarding pending --}}
+                <select x-model="f.is_full"
+                        class="text-sm border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2 bg-white dark:bg-white/5 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-emerald-400">
+                    <option value="">Pending & Not Pending</option>
+                    <option value="1">Pending</option>
+                    <option value="0">Not Pending</option>
+                </select>
+
                 @if($examYears->count())
                 <select x-model="f.exam_year"
                         class="text-sm border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2 bg-white dark:bg-white/5 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-emerald-400">
@@ -359,6 +246,15 @@
                     @endforeach
                 </select>
                 @endif
+
+                {{-- Admission date range --}}
+                <div class="flex items-center gap-1.5">
+                    <input type="date" x-model="f.admitted_from" title="Admitted from"
+                           class="text-sm border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2 bg-white dark:bg-white/5 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-emerald-400">
+                    <span class="text-gray-400 text-sm">to</span>
+                    <input type="date" x-model="f.admitted_to" title="Admitted to"
+                           class="text-sm border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2 bg-white dark:bg-white/5 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-emerald-400">
+                </div>
             </div>
         </div>
 
@@ -390,6 +286,12 @@
                 <span class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/25">
                     <span x-text="f.boarding_status"></span>
                     <button @click="f.boarding_status = ''" class="ml-0.5 hover:text-violet-900 dark:hover:text-white">✕</button>
+                </span>
+            </template>
+            <template x-if="f.admitted_from || f.admitted_to">
+                <span class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-500/25">
+                    Admitted: <span x-text="f.admitted_from || '…'"></span> – <span x-text="f.admitted_to || '…'"></span>
+                    <button @click="f.admitted_from = ''; f.admitted_to = ''" class="ml-0.5 hover:text-teal-900 dark:hover:text-white">✕</button>
                 </span>
             </template>
 
@@ -661,6 +563,10 @@
                                 <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">House</p>
                                 <p class="text-sm text-gray-800 dark:text-gray-200 mt-0.5" x-text="s.house_name || '—'"></p>
                             </div>
+                            <div x-show="s.admitted_at">
+                                <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Date of Admission</p>
+                                <p class="text-sm text-gray-800 dark:text-gray-200 mt-0.5" x-text="s.admitted_at"></p>
+                            </div>
                             <div>
                                 <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Basic School</p>
                                 <p class="text-sm text-gray-800 dark:text-gray-200 mt-0.5" x-text="s.basic_school || '—'"></p>
@@ -841,7 +747,10 @@
                             {{-- Type as styled badge --}}
                             <td class="hidden xl:table-cell px-3 py-2.5">
                                 <template x-if="s.status === 'Boarding'">
-                                    <span class="inline-flex items-center text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 border border-blue-100 dark:border-blue-700/30">Boarding</span>
+                                    <span class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 border border-blue-100 dark:border-blue-700/30">
+                                        Boarding
+                                        <span x-show="s.is_full" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-400 text-white shadow-sm">(Pending)</span>
+                                    </span>
                                 </template>
                                 <template x-if="s.status === 'Day'">
                                     <span class="inline-flex items-center text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-white/8 dark:text-slate-400 border border-slate-200 dark:border-white/10">Day</span>
@@ -924,6 +833,10 @@
                                         <div>
                                             <p class="text-[9px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-1">House</p>
                                             <p class="text-sm font-medium text-gray-800 dark:text-gray-200" x-text="s.house_name || '—'"></p>
+                                        </div>
+                                        <div x-show="s.admitted_at">
+                                            <p class="text-[9px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-1">Date of Admission</p>
+                                            <p class="text-sm font-medium text-gray-800 dark:text-gray-200" x-text="s.admitted_at"></p>
                                         </div>
                                         <div x-show="s.days_pending !== null">
                                             <p class="text-[9px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-1">Days Pending</p>
@@ -1079,8 +992,11 @@ function studentsPage() {
             gender:           @json(request('gender', '')),
             boarding_status:  @json(request('boarding_status', '')),
             is_protocol:      @json(request('is_protocol', '')),
+            is_full:          @json(request('is_full', '')),
             exam_year:        @json(request('exam_year', '')),
             academic_year_id: @json(request('academic_year_id', '')),
+            admitted_from:    @json(request('admitted_from', '')),
+            admitted_to:      @json(request('admitted_to', '')),
             sort:             @json(request('sort', 'created_at')),
             direction:        @json(request('direction', 'desc')),
             per_page:         @json((int) request('per_page', 20)),
@@ -1093,6 +1009,8 @@ function studentsPage() {
         statusCounts:  @json($statusCounts),
         gesCount:      @json($gesCount),
         protocolCount: @json($protocolCount),
+        totalCount:      @json($totalCount),
+        notAdmittedCount: @json($notAdmittedCount),
 
         loading:       false,
         _timer:        null,
@@ -1162,7 +1080,43 @@ function studentsPage() {
              'bg-sky-100 dark:bg-sky-500/25',    '#0ea5e9', 'bg-sky-50 dark:bg-sky-900/20'],
         ],
 
-        get secondaryStatuses() { return this.statusPipelineList.slice(5); },
+        // ── Headline cards: Total Students / GES / Protocol / Not Admitted / Total Admitted ──
+        headlineCount(key) {
+            switch (key) {
+                case '__total':       return this.totalCount;
+                case '__ges':         return this.gesCount;
+                case '__protocol':    return this.protocolCount;
+                case '__notadmitted': return this.notAdmittedCount;
+                case '__admitted':    return this.statusCounts['admitted'] ?? 0;
+                default:              return 0;
+            }
+        },
+
+        isHeadlineActive(key) {
+            switch (key) {
+                case '__total':       return !this.f.status && !this.f.is_protocol;
+                case '__ges':         return this.f.is_protocol === '0' && !this.f.status;
+                case '__protocol':    return this.f.is_protocol === '1' && !this.f.status;
+                case '__notadmitted': return this.f.status === 'not_admitted';
+                case '__admitted':    return this.f.status === 'admitted' && !this.f.is_protocol;
+                default:              return false;
+            }
+        },
+
+        headlineClick(key) {
+            if (this.isHeadlineActive(key)) {
+                this.f.status = '';
+                this.f.is_protocol = '';
+                return;
+            }
+            switch (key) {
+                case '__total':       this.f.status = '';             this.f.is_protocol = '';  break;
+                case '__ges':         this.f.status = '';             this.f.is_protocol = '0'; break;
+                case '__protocol':    this.f.status = '';             this.f.is_protocol = '1'; break;
+                case '__notadmitted': this.f.status = 'not_admitted'; this.f.is_protocol = '';  break;
+                case '__admitted':    this.f.status = 'admitted';     this.f.is_protocol = '';  break;
+            }
+        },
 
         // ── Init ─────────────────────────────────────────────────────
         init() {
@@ -1196,6 +1150,8 @@ function studentsPage() {
                 this.statusCounts  = data.status_counts;
                 this.gesCount      = data.ges_count;
                 this.protocolCount = data.protocol_count;
+                this.totalCount      = data.total_count;
+                this.notAdmittedCount = data.not_admitted_count;
                 this.expanded      = [];
                 this._focusedIndex = -1;
             } catch (e) { console.error(e); }
@@ -1224,8 +1180,9 @@ function studentsPage() {
         clearFilters() {
             this.f.search = ''; this.f.status = ''; this.f.class_id = '';
             this.f.house_id = ''; this.f.program = ''; this.f.gender = '';
-            this.f.boarding_status = ''; this.f.is_protocol = ''; this.f.exam_year = '';
+            this.f.boarding_status = ''; this.f.is_protocol = ''; this.f.is_full = ''; this.f.exam_year = '';
             this.f.academic_year_id = '';
+            this.f.admitted_from = ''; this.f.admitted_to = '';
         },
 
         // ── Selection ─────────────────────────────────────────────────

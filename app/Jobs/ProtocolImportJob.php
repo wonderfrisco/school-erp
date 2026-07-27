@@ -1,33 +1,39 @@
 <?php
+
 namespace App\Jobs;
 
 use App\Enums\AdmissionStatus;
+use App\Models\Gender;
 use App\Models\Student;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
-use Illuminate\Queue\{InteractsWithQueue, SerializesModels};
-use Illuminate\Support\Facades\{Cache, DB,Log};
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class ProtocolImportJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries   = 3;
+    public int $tries = 3;
+
     public int $timeout = 300;
 
     public function __construct(
         private array $rows,
-        private int   $schoolId,
-        private int   $userId
+        private int $schoolId,
+        private int $userId
     ) {}
 
     public function handle(): void
     {
         $cacheKey = "protocol_import_{$this->schoolId}_{$this->userId}";
-        $total    = count($this->rows);
-        $saved    = 0;
-        $errors   = [];
+        $total = count($this->rows);
+        $saved = 0;
+        $errors = [];
 
         DB::transaction(function () use ($cacheKey, &$saved, &$errors, $total) {
             foreach ($this->rows as $i => $row) {
@@ -38,16 +44,18 @@ class ProtocolImportJob implements ShouldQueue
                     $indexNum = trim(
                         $row['index_number'] ?? $row['index number'] ?? $row[0] ?? ''
                     );
-                    if (!$indexNum) continue;
+                    if (! $indexNum) {
+                        continue;
+                    }
 
                     // ── Full Name ─────────────────────────────────────────────────
                     // Human-readable "Full Name" → key "full name"
                     // Falls back to combined first + other + last name columns.
                     $fullName = strtoupper(trim(
                         $row['full_name'] ?? $row['full name'] ?? implode(' ', array_filter([
-                            trim($row['first_name']  ?? $row[1] ?? ''),
+                            trim($row['first_name'] ?? $row[1] ?? ''),
                             trim($row['other_names'] ?? $row[3] ?? ''),
-                            trim($row['last_name']   ?? $row[2] ?? ''),
+                            trim($row['last_name'] ?? $row[2] ?? ''),
                         ]))
                     ));
 
@@ -110,38 +118,52 @@ class ProtocolImportJob implements ShouldQueue
                     // ── Nationality ───────────────────────────────────────────────
                     $nationality = trim($row['nationality'] ?? $row[9] ?? 'Ghanaian') ?: 'Ghanaian';
 
-                    Student::updateOrCreate(
-                        ['index_number' => $indexNum, 'school_id' => $this->schoolId],
-                        [
-                            'full_name'        => $fullName,
-                            'gender_id'        => \App\Models\Gender::idFrom($gRaw),
-                            'date_of_birth'    => $dob,
-                            'contact'          => $contact,
-                            'status'           => $status,
-                            'program'          => $program,
-                            'basic_school'     => $basicSchool,
-                            'exam_year'        => $examYear,
-                            'aggregate'        => $aggregate,
-                            'raw_score'        => $rawScore,
-                            'region'           => $region,
-                            'district'         => $district,
-                            'nationality'      => $nationality,
-                            'is_protocol'      => true,
-                            'admission_status' => AdmissionStatus::Imported->value,
-                            'is_active'        => false,
-                        ]
-                    );
+                    $data = [
+                        'full_name' => $fullName,
+                        'gender_id' => Gender::idFrom($gRaw),
+                        'date_of_birth' => $dob,
+                        'contact' => $contact,
+                        'status' => $status,
+                        'program' => $program,
+                        'basic_school' => $basicSchool,
+                        'exam_year' => $examYear,
+                        'aggregate' => $aggregate,
+                        'raw_score' => $rawScore,
+                        'region' => $region,
+                        'district' => $district,
+                        'nationality' => $nationality,
+                        'is_protocol' => true,
+                        'admission_status' => AdmissionStatus::Imported->value,
+                        'is_active' => false,
+                    ];
+
+                    $existing = Student::where('school_id', $this->schoolId)
+                        ->where('index_number', $indexNum)
+                        ->first();
+
+                    if ($existing) {
+                        // Existing student: refresh data but never touch their admission
+                        // stage, Day/Boarding status, programme, active or protocol flags.
+                        unset($data['admission_status'], $data['status'], $data['program'],
+                            $data['is_active'], $data['is_protocol']);
+                        $existing->update($data);
+                    } else {
+                        Student::create($data + [
+                            'school_id' => $this->schoolId,
+                            'index_number' => $indexNum,
+                        ]);
+                    }
 
                     $saved++;
                 } catch (\Throwable $e) {
-                    $errors[] = 'Row ' . ($i + 2) . ': ' . $e->getMessage();
+                    $errors[] = 'Row '.($i + 2).': '.$e->getMessage();
                 }
 
                 if ($i % 50 === 0) {
                     Cache::put($cacheKey, [
-                        'total'    => $total,
-                        'saved'    => $saved,
-                        'errors'   => count($errors),
+                        'total' => $total,
+                        'saved' => $saved,
+                        'errors' => count($errors),
                         'progress' => round(($i / $total) * 100),
                     ], 3600);
                 }
@@ -149,16 +171,16 @@ class ProtocolImportJob implements ShouldQueue
         });
 
         Cache::put($cacheKey, [
-            'total'    => $total,
-            'saved'    => $saved,
-            'errors'   => $errors,
+            'total' => $total,
+            'saved' => $saved,
+            'errors' => $errors,
             'progress' => 100,
-            'done'     => true,
+            'done' => true,
         ], 3600);
     }
 
     public function failed(\Throwable $e): void
     {
-        Log::error('ProtocolImportJob permanently failed: ' . $e->getMessage());
+        Log::error('ProtocolImportJob permanently failed: '.$e->getMessage());
     }
 }

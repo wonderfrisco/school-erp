@@ -2,6 +2,7 @@
 @section('page_title', 'My Dashboard')
 
 @section('content')
+    @php $isPendingBoarder = $student->status === 'Boarding' && $student->is_full; @endphp
     <div class="space-y-6">
 
         {{-- Welcome banner --}}
@@ -14,9 +15,33 @@
                 @if($student->stream)
                 <span class="bg-white/20 px-3 py-1 rounded-full">{{ $student->stream->name }}</span>
                 @endif
-                <span class="bg-white/20 px-3 py-1 rounded-full">{{ $student->status }}</span>
+                <span class="inline-flex items-center gap-1.5 bg-white/20 px-3 py-1 rounded-full">
+                    {{ $student->status }}
+                    @if($isPendingBoarder)
+                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-400 text-white">(Pending)</span>
+                    @endif
+                </span>
             </div>
         </div>
+
+        {{-- ── BOARDING FACILITY FULL NOTICE ── --}}
+        @if($isPendingBoarder)
+        <div class="border-2 border-gray-800 dark:border-gray-300 bg-white dark:bg-gray-900 rounded-2xl overflow-hidden">
+            <div class="px-5 py-4 text-center">
+                <p class="text-sm font-bold uppercase underline tracking-wide text-gray-900 dark:text-white">Very Important Notice</p>
+            </div>
+            <div class="h-1.5 bg-gray-900 dark:bg-gray-200"></div>
+            <div class="px-5 py-4 space-y-3">
+                <p class="text-sm text-gray-700 dark:text-gray-300 leading-relaxed">
+                    We wish to inform you that the <strong>BOARDING FACILITY</strong> is currently <strong>full</strong>.
+                    Consequently, you are required to <strong>commute from home</strong> until you are officially notified to report to the boarding house.
+                </p>
+                <p class="text-sm text-gray-700 dark:text-gray-300 leading-relaxed">
+                    We sincerely regret any inconvenience this may cause and appreciate your patience and understanding.
+                </p>
+            </div>
+        </div>
+        @endif
 
         {{-- ── ADMISSION PROGRESS CARD ── --}}
         @if(!in_array($student->admission_status, ['admitted']))
@@ -171,6 +196,42 @@
                 <p class="text-xs text-gray-500 dark:text-slate-400 mt-1">Open Elections</p>
             </div>
         </div>
+
+        {{-- ── Planner widget ── --}}
+        @if($upcomingTasks->count() || $overdueCount > 0)
+        <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-gray-200 dark:border-slate-700/60 overflow-hidden">
+            <div class="px-5 py-4 border-b border-gray-100 dark:border-slate-700/60 flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">Upcoming Tasks</h3>
+                <a href="{{ route('student.planner') }}" class="text-xs text-emerald-600 dark:text-emerald-400 font-medium hover:underline">View Planner →</a>
+            </div>
+            @if($overdueCount > 0)
+            <div class="px-5 py-2.5 bg-red-50 dark:bg-red-900/20 border-b border-red-100 dark:border-red-500/20 text-xs text-red-700 dark:text-red-400 font-medium">
+                {{ $overdueCount }} overdue {{ Str::plural('task', $overdueCount) }} — check your planner!
+            </div>
+            @endif
+            <div class="divide-y divide-gray-50 dark:divide-slate-700/50">
+                @foreach($upcomingTasks as $task)
+                <div class="px-5 py-3 flex items-center gap-3">
+                    <form method="POST" action="{{ route('student.planner.tasks.toggle', $task) }}" class="flex-shrink-0">
+                        @csrf @method('PATCH')
+                        <button type="submit" class="w-4 h-4 rounded-full border-2 border-gray-300 dark:border-slate-600 hover:border-emerald-400 transition-colors flex-shrink-0"></button>
+                    </form>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-sm text-gray-700 dark:text-slate-300 truncate">{{ $task->title }}</p>
+                        @if($task->due_date)
+                        <p class="text-xs {{ $task->isOverdue() ? 'text-red-500 dark:text-red-400' : 'text-gray-400 dark:text-slate-500' }}">
+                            {{ $task->isOverdue() ? 'Overdue: ' : '' }}{{ $task->due_date->format('d M') }}{{ $task->subject ? ' · '.$task->subject->name : '' }}
+                        </p>
+                        @endif
+                    </div>
+                    <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full flex-shrink-0 {{ $task->priorityBadge() }}">
+                        {{ ucfirst($task->priority) }}
+                    </span>
+                </div>
+                @endforeach
+            </div>
+        </div>
+        @endif
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {{-- Recent Grades --}}

@@ -110,6 +110,7 @@
     };
     $isTerminal = in_array($student->admission_status, \App\Enums\AdmissionStatus::terminal(), true);
     $isMale       = $student->gender_id == 1;
+    $isPending    = $student->status === 'Boarding' && $student->is_full;
     $docsApproved = $uploadedDocs->where('status','approved')->count();
     $docsTotal    = $documentTypes->count();
     $docsComplete = $docsTotal > 0 && $docsApproved >= $docsTotal;
@@ -246,8 +247,11 @@
                         {{ ucfirst($student->gender) }}
                     </span>
                     @if($student->status)
-                    <span class="text-xs font-semibold bg-gray-100 dark:bg-white/5 text-gray-500 dark:text-gray-400 px-2 py-0.5 rounded-md">
+                    <span class="inline-flex items-center gap-1.5 text-xs font-semibold bg-gray-100 dark:bg-white/5 text-gray-500 dark:text-gray-400 px-2 py-0.5 rounded-md">
                         {{ $student->status }}
+                        @if($isPending)
+                        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-400 text-white shadow-sm">(Pending)</span>
+                        @endif
                     </span>
                     @endif
                 </div>
@@ -301,7 +305,7 @@
             ['label'=>'Class',      'icon'=>'M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253',
               'value'=>$student->class?->name ?? 'Unassigned', 'color'=>'blue'],
             ['label'=>'House',      'icon'=>'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6',
-              'value'=>$student->house?->name ?? 'Unassigned', 'color'=>'violet'],
+              'value'=>($student->house?->name ?? 'Unassigned').($isPending ? ' (Pending)' : ''), 'color'=>'violet'],
             ['label'=>'Programme',  'icon'=>'M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10',
               'value'=>$student->program?->name ?? 'None', 'color'=>'amber'],
             ['label'=>'Documents',  'icon'=>'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z',
@@ -524,8 +528,8 @@
                             ['Class',         $student->class?->name ?? null,      'M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253'],
                             ['Stream',        $student->stream?->name ?? null,     'M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7'],
                             ['Programme',     $student->program?->name ?? null,    'M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10'],
-                            ['Boarding/Day',  $student->status ?? null,            'M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4'],
-                            ['House',         $student->house?->name ?? null,      'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6'],
+                            ['Boarding/Day',  $student->status ? $student->status.($isPending ? ' (Pending)' : '') : null,            'M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4'],
+                            ['House',         $student->house ? $student->house->name.($isPending ? ' (Pending)' : '') : null,      'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6'],
                             ['Aggregate',     $student->aggregate ?? null,         'M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z'],
                             ['Raw Score',     $student->formatted_raw_score === '—' ? null : $student->formatted_raw_score,         'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z'],
                             ['Basic School',  $student->basic_school ?? null,      'M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z'],

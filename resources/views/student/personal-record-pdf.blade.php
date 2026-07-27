@@ -101,13 +101,17 @@ body {
 
 /* ── Notice ── */
 .notice {
-    border: 1px solid #e8a000; background: #fffbf0;
-    padding: 2.5mm 3mm; margin-top: 2mm; font-size: 8.5px; line-height: 1.7;
+    border: 1px solid #333; background: #fff;
+    padding: 3mm 4mm 3.5mm 4mm; margin-top: 3mm;
 }
+.notice-title-wrap { text-align: center; margin-bottom: 2mm; }
 .notice-title {
-    font-weight: bold; text-transform: uppercase; text-align: center;
-    display: block; margin-bottom: 1mm; color: #c07800;
+    font-weight: bold; text-transform: uppercase; text-decoration: underline;
+    font-size: 9.5px; letter-spacing: 0.3px; color: #1a1a1a;
 }
+.notice-bar { background: #1a1a1a; height: 1.3mm; margin: 0 -4mm 2.5mm -4mm; }
+.notice-body { font-size: 8.5px; line-height: 1.7; margin-bottom: 1.8mm; }
+.notice-body:last-child { margin-bottom: 0; }
 
 /* ── Footer ── */
 .footer {
@@ -129,6 +133,7 @@ body {
     $hasPhoto  = $photoPath && file_exists($photoPath);
     $gender    = ucfirst($student->gender ?? '—');
     $autoHouse = ($school->auto_assign_houses ?? true);
+    $isPending = strtolower($student->status ?? '') === 'boarding' && ($student->is_full ?? false);
     $houseText = $autoHouse ? ($student->house?->name ?? 'Unassigned') : 'N/A';
     $g1        = $student->guardians->where('priority','primary')->first() ?? $student->guardians->first();
     $g2        = $student->guardians->where('priority','secondary')->first();
@@ -242,9 +247,9 @@ body {
         <td class="k">Programme</td><td class="v">{{ strtoupper($student->program?->name ?? '—') }}</td>
     </tr>
     <tr>
-        <td class="k">Residential Status</td><td class="v">{{ ucfirst($student->status ?? 'Day') }}</td>
+        <td class="k">Residential Status</td><td class="v">{{ ucfirst($student->status ?? 'Day') }}{{ $isPending ? ' (Pending)' : '' }}</td>
         @if($autoHouse)
-        <td class="k">House Allocated</td><td class="v">{{ strtoupper($houseText) }}</td>
+        <td class="k">House Allocated</td><td class="v">{{ strtoupper($houseText) }}{{ $isPending ? ' (PENDING)' : '' }}</td>
         @else
         <td class="k">Academic Year</td><td class="v">{{ $student->academicYear?->name ?? '—' }}</td>
         @endif
@@ -322,9 +327,10 @@ body {
 {{-- BOARDING NOTICE --}}
 @if(strtolower($student->status ?? '') === 'boarding' && ($student->is_full ?? false))
 <div class="notice">
-    <span class="notice-title">Important Notice</span>
-    The boarding facility is currently at full capacity. Your ward is required to commute from
-    home until officially notified to report to the boarding house. We regret any inconvenience.
+    <div class="notice-title-wrap"><span class="notice-title">Very Important Notice</span></div>
+    <div class="notice-bar"></div>
+    <p class="notice-body">We wish to inform you that the <strong>BOARDING FACILITY</strong> is currently <strong>full</strong>. Consequently, you are required to <strong>commute from home</strong> until you are officially notified to report to the boarding house.</p>
+    <p class="notice-body">We sincerely regret any inconvenience this may cause and appreciate your patience and understanding.</p>
 </div>
 @endif
 

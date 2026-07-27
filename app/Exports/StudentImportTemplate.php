@@ -1,15 +1,19 @@
 <?php
+
 namespace App\Exports;
 
+use App\Exports\Concerns\UsesThemeColors;
 use Maatwebsite\Excel\Concerns\FromArray;
+use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithStyles;
-use Maatwebsite\Excel\Concerns\WithColumnWidths;
-use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class StudentImportTemplate implements FromArray, WithHeadings, WithStyles, WithColumnWidths
+class StudentImportTemplate implements FromArray, WithColumnWidths, WithHeadings, WithStyles
 {
+    use UsesThemeColors;
+
     public function headings(): array
     {
         // Exact GES column order from the official template
@@ -75,15 +79,17 @@ class StudentImportTemplate implements FromArray, WithHeadings, WithStyles, With
 
     public function styles(Worksheet $sheet): array
     {
-        // Style header row — match GES dark blue
+        // Style header row — school theme colour
+        $theme = $this->themeColors();
+
         return [
             1 => [
                 'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF'], 'size' => 11],
-                'fill' => ['fillType' => 'solid', 'color' => ['rgb' => '1E3A5F']],
+                'fill' => ['fillType' => 'solid', 'color' => ['rgb' => $theme['banner']]],
                 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'wrapText' => true],
             ],
             2 => [
-                'fill' => ['fillType' => 'solid', 'color' => ['rgb' => 'F0F4FF']],
+                'fill' => ['fillType' => 'solid', 'color' => ['rgb' => $theme['light']]],
             ],
         ];
     }

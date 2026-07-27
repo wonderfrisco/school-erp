@@ -345,10 +345,13 @@
                             </span>
                         </td>
                         <td class="px-4 py-3 hidden lg:table-cell">
-                            <span class="text-xs font-semibold px-2 py-0.5 rounded-full
+                            <span class="inline-flex items-center gap-1.5 text-xs font-semibold px-2 py-0.5 rounded-full
                                 {{ $student->status === 'Boarding' ? 'bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-400' : 'bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-400' }}">
                                 {{ $student->status ?? '—' }}
                             </span>
+                            @if($student->status === 'Boarding' && $student->is_full)
+                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-400 text-white shadow-sm ml-1">(Pending)</span>
+                            @endif
                         </td>
                         <td class="px-4 py-3 hidden xl:table-cell">
                             @php $guardian = $student->guardians->firstWhere('priority', 'primary') ?? $student->guardians->first(); @endphp

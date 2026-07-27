@@ -1,37 +1,51 @@
 <?php
+
 namespace App\Exports;
 
+use App\Exports\Concerns\UsesThemeColors;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Events\AfterSheet;
-use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+use PhpOffice\PhpSpreadsheet\Cell\DataValidation;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
-use PhpOffice\PhpSpreadsheet\Cell\DataValidation;
 use PhpOffice\PhpSpreadsheet\Style\Color;
+use PhpOffice\PhpSpreadsheet\Style\Protection;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 class ProtocolImportTemplate implements FromArray, WithEvents
 {
+    use UsesThemeColors;
+
     // Sheet layout:
-    //   Row 1  — School name (merged A:O, amber banner)
+    //   Row 1  — School name (merged A:O, theme-coloured banner)
     //   Row 2  — Subtitle / academic year info strip
     //   Row 3  — Spacer
     //   Row 4  — Human-readable column headers (dark row)
     //   Row 5+ — 100 empty data rows for entry
 
     private const DATA_START = 5;
-    private const DATA_ROWS  = 100;
-    private const COLS       = ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O'];
-    private const LAST_COL   = 'O';
 
-    // Amber colour palette (matches protocol badge in the UI)
-    private const COLOR_BANNER_BG  = 'D97706'; // amber-600
-    private const COLOR_STRIP_BG   = 'FEF3C7'; // amber-100
-    private const COLOR_STRIP_TEXT = '92400E'; // amber-900
-    private const COLOR_HEADER_BG  = '1F2937'; // gray-900
-    private const COLOR_BORDER     = 'D97706'; // amber outline
-    private const COLOR_ROW_ALT    = 'FFFBEB'; // amber-50
-    private const COLOR_MUTED      = '9CA3AF'; // gray-400
+    private const DATA_ROWS = 100;
+
+    private const COLS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O'];
+
+    private const LAST_COL = 'O';
+
+    // Palette derived from the school's theme colour (school_primary_color())
+    private const COLOR_HEADER_BG = '1F2937'; // gray-900
+
+    private const COLOR_MUTED = '9CA3AF'; // gray-400
+
+    private string $colorBanner;    // theme primary — banner + required headers
+
+    private string $colorStrip;     // light tint — subtitle strip
+
+    private string $colorStripText; // dark shade — subtitle text + group headers
+
+    private string $colorBorder;    // theme primary — table outline
+
+    private string $colorRowAlt;    // faint tint — alternate rows
 
     /**
      * Column definitions — single source of truth for both the sheet layout
@@ -66,10 +80,20 @@ class ProtocolImportTemplate implements FromArray, WithEvents
 
     public function __construct(
         private string $schoolName = '',
-        private string $yearName   = '',
-    ) {}
+        private string $yearName = '',
+    ) {
+        $theme = $this->themeColors();
+        $this->colorBanner = $theme['banner'];
+        $this->colorStrip = $theme['light'];
+        $this->colorStripText = $theme['dark'];
+        $this->colorBorder = $theme['banner'];
+        $this->colorRowAlt = $theme['faint'];
+    }
 
-    public function array(): array { return []; }
+    public function array(): array
+    {
+        return [];
+    }
 
     public function registerEvents(): array
     {
@@ -96,10 +120,10 @@ class ProtocolImportTemplate implements FromArray, WithEvents
         $sheet->mergeCells("A1:{$lastCol}1");
         $sheet->setCellValue('A1', strtoupper($this->schoolName ?: 'SCHOOL NAME'));
         $sheet->getStyle('A1')->applyFromArray([
-            'font'      => ['bold' => true, 'size' => 14, 'color' => ['rgb' => 'FFFFFF']],
-            'fill'      => ['fillType' => 'solid', 'startColor' => ['rgb' => self::COLOR_BANNER_BG]],
+            'font' => ['bold' => true, 'size' => 14, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => $this->colorBanner]],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER,
-                            'vertical'   => Alignment::VERTICAL_CENTER],
+                'vertical' => Alignment::VERTICAL_CENTER],
         ]);
         $sheet->getRowDimension(1)->setRowHeight(34);
 
@@ -107,14 +131,14 @@ class ProtocolImportTemplate implements FromArray, WithEvents
         $sheet->mergeCells("A2:{$lastCol}2");
         $subtitle = 'Protocol / Headmaster\'s Nominated List';
         if ($this->yearName) {
-            $subtitle .= '     |     Academic Year: ' . $this->yearName;
+            $subtitle .= '     |     Academic Year: '.$this->yearName;
         }
         $sheet->setCellValue('A2', $subtitle);
         $sheet->getStyle('A2')->applyFromArray([
-            'font'      => ['bold' => true, 'size' => 10, 'color' => ['rgb' => self::COLOR_STRIP_TEXT]],
-            'fill'      => ['fillType' => 'solid', 'startColor' => ['rgb' => self::COLOR_STRIP_BG]],
+            'font' => ['bold' => true, 'size' => 10, 'color' => ['rgb' => $this->colorStripText]],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => $this->colorStrip]],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER,
-                            'vertical'   => Alignment::VERTICAL_CENTER],
+                'vertical' => Alignment::VERTICAL_CENTER],
         ]);
         $sheet->getRowDimension(2)->setRowHeight(22);
 
@@ -123,27 +147,27 @@ class ProtocolImportTemplate implements FromArray, WithEvents
 
         // Row 4 — human-readable column headers
         foreach (self::COLUMNS as $i => $col) {
-            $sheet->setCellValue(self::COLS[$i] . '4', $col['label']);
+            $sheet->setCellValue(self::COLS[$i].'4', $col['label']);
         }
         $sheet->getStyle("A4:{$lastCol}4")->applyFromArray([
-            'font'      => ['bold' => true, 'size' => 9, 'color' => ['rgb' => 'FFFFFF']],
-            'fill'      => ['fillType' => 'solid', 'startColor' => ['rgb' => self::COLOR_HEADER_BG]],
+            'font' => ['bold' => true, 'size' => 9, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => self::COLOR_HEADER_BG]],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER,
-                            'vertical'   => Alignment::VERTICAL_CENTER],
+                'vertical' => Alignment::VERTICAL_CENTER],
         ]);
         $sheet->getRowDimension(4)->setRowHeight(22);
 
-        // Required columns (B Index Number, C Full Name, D Gender) get amber tint
+        // Required columns (B Index Number, C Full Name, D Gender) get theme tint
         foreach (self::COLUMNS as $i => $col) {
             if ($col['required']) {
-                $sheet->getStyle(self::COLS[$i] . '4')->applyFromArray([
-                    'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => self::COLOR_BANNER_BG]],
+                $sheet->getStyle(self::COLS[$i].'4')->applyFromArray([
+                    'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => $this->colorBanner]],
                 ]);
             }
         }
 
         // Freeze panes: keep header row visible while scrolling
-        $sheet->freezePane('B' . self::DATA_START);
+        $sheet->freezePane('B'.self::DATA_START);
 
         // Column widths
         foreach (self::COLUMNS as $i => $col) {
@@ -164,7 +188,7 @@ class ProtocolImportTemplate implements FromArray, WithEvents
             // S/N auto counter (col A)
             $sheet->setCellValue("A{$r}", $i + 1);
             $sheet->getStyle("A{$r}")->applyFromArray([
-                'font'      => ['color' => ['rgb' => self::COLOR_MUTED], 'size' => 9],
+                'font' => ['color' => ['rgb' => self::COLOR_MUTED], 'size' => 9],
                 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
             ]);
 
@@ -175,14 +199,14 @@ class ProtocolImportTemplate implements FromArray, WithEvents
             // Alternate row tint
             if ($i % 2 === 1) {
                 $sheet->getStyle("A{$r}:{$lastCol}{$r}")->applyFromArray([
-                    'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => self::COLOR_ROW_ALT]],
+                    'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => $this->colorRowAlt]],
                 ]);
             }
 
             // Center: gender (D), day/boarding (G), exam year (J), aggregate (K), raw score (L)
             foreach (['D', 'G', 'J', 'K', 'L'] as $centreCol) {
                 $sheet->getStyle("{$centreCol}{$r}")
-                      ->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                    ->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
             }
 
             // Date hint colour (E)
@@ -196,18 +220,18 @@ class ProtocolImportTemplate implements FromArray, WithEvents
             'borders' => [
                 'allBorders' => [
                     'borderStyle' => Border::BORDER_THIN,
-                    'color'       => ['rgb' => 'E5E7EB'],
+                    'color' => ['rgb' => 'E5E7EB'],
                 ],
                 'outline' => [
                     'borderStyle' => Border::BORDER_MEDIUM,
-                    'color'       => ['rgb' => self::COLOR_BORDER],
+                    'color' => ['rgb' => $this->colorBorder],
                 ],
             ],
         ]);
 
-        // Group academic columns (J–L) with a light blue tint on the header
+        // Group academic columns (J–L) with the theme's dark shade on the header
         $sheet->getStyle('J4:L4')->applyFromArray([
-            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => '1E3A5F']],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => $this->colorStripText]],
         ]);
 
         // Group geographic columns (M–N) with a slightly different dark shade
@@ -226,24 +250,24 @@ class ProtocolImportTemplate implements FromArray, WithEvents
             // Gender (col D)
             $gv = $sheet->getCell("D{$r}")->getDataValidation();
             $gv->setType(DataValidation::TYPE_LIST)
-               ->setErrorStyle(DataValidation::STYLE_INFORMATION)
-               ->setAllowBlank(true)
-               ->setShowDropDown(false)
-               ->setFormula1('"Male,Female"')
-               ->setShowErrorMessage(true)
-               ->setErrorTitle('Invalid gender')
-               ->setError('Please choose: Male  or  Female');
+                ->setErrorStyle(DataValidation::STYLE_INFORMATION)
+                ->setAllowBlank(true)
+                ->setShowDropDown(false)
+                ->setFormula1('"Male,Female"')
+                ->setShowErrorMessage(true)
+                ->setErrorTitle('Invalid gender')
+                ->setError('Please choose: Male  or  Female');
 
             // Day/Boarding (col G)
             $sv = $sheet->getCell("G{$r}")->getDataValidation();
             $sv->setType(DataValidation::TYPE_LIST)
-               ->setErrorStyle(DataValidation::STYLE_INFORMATION)
-               ->setAllowBlank(true)
-               ->setShowDropDown(false)
-               ->setFormula1('"Day,Boarding"')
-               ->setShowErrorMessage(true)
-               ->setErrorTitle('Invalid boarding status')
-               ->setError('Please choose: Day  or  Boarding');
+                ->setErrorStyle(DataValidation::STYLE_INFORMATION)
+                ->setAllowBlank(true)
+                ->setShowDropDown(false)
+                ->setFormula1('"Day,Boarding"')
+                ->setShowErrorMessage(true)
+                ->setErrorTitle('Invalid boarding status')
+                ->setError('Please choose: Day  or  Boarding');
         }
     }
 
@@ -257,16 +281,16 @@ class ProtocolImportTemplate implements FromArray, WithEvents
         $sheet->getProtection()->setSheet(true)->setPassword('');
 
         // Unlock all data cells (A–O, rows 5+)
-        $sheet->getStyle('A' . self::DATA_START . ":{$lastCol}{$lastRow}")
+        $sheet->getStyle('A'.self::DATA_START.":{$lastCol}{$lastRow}")
             ->getProtection()
-            ->setLocked(\PhpOffice\PhpSpreadsheet\Style\Protection::PROTECTION_UNPROTECTED);
+            ->setLocked(Protection::PROTECTION_UNPROTECTED);
     }
 
     // ── Instructions tab ─────────────────────────────────────────────────
 
     private function addInstructionsSheet(Worksheet $dataSheet): void
     {
-        $wb   = $dataSheet->getParent();
+        $wb = $dataSheet->getParent();
         $info = $wb->createSheet();
         $info->setTitle('Instructions');
         $info->setShowGridlines(false);
@@ -287,17 +311,17 @@ class ProtocolImportTemplate implements FromArray, WithEvents
             ];
         }
         foreach ($rows as $r => $data) {
-            $info->fromArray([$data], null, 'A' . ($r + 2));
+            $info->fromArray([$data], null, 'A'.($r + 2));
         }
 
         $totalRows = count($rows) + 1;
 
         // Header style
         $info->getStyle('A1:C1')->applyFromArray([
-            'font'      => ['bold' => true, 'color' => ['rgb' => 'FFFFFF'], 'size' => 10],
-            'fill'      => ['fillType' => 'solid', 'startColor' => ['rgb' => self::COLOR_BANNER_BG]],
+            'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF'], 'size' => 10],
+            'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => $this->colorBanner]],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER,
-                            'vertical'   => Alignment::VERTICAL_CENTER],
+                'vertical' => Alignment::VERTICAL_CENTER],
         ]);
         $info->getRowDimension(1)->setRowHeight(22);
 
@@ -305,7 +329,7 @@ class ProtocolImportTemplate implements FromArray, WithEvents
         for ($r = 2; $r <= $totalRows; $r++) {
             if ($r % 2 === 0) {
                 $info->getStyle("A{$r}:C{$r}")->applyFromArray([
-                    'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => self::COLOR_ROW_ALT]],
+                    'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => $this->colorRowAlt]],
                 ]);
             }
             if (str_starts_with((string) $info->getCell("B{$r}")->getValue(), 'Yes')) {
@@ -326,7 +350,7 @@ class ProtocolImportTemplate implements FromArray, WithEvents
         $info->getStyle("A1:C{$totalRows}")->applyFromArray([
             'borders' => [
                 'allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'E5E7EB']],
-                'outline'    => ['borderStyle' => Border::BORDER_MEDIUM, 'color' => ['rgb' => self::COLOR_BORDER]],
+                'outline' => ['borderStyle' => Border::BORDER_MEDIUM, 'color' => ['rgb' => $this->colorBorder]],
             ],
         ]);
 

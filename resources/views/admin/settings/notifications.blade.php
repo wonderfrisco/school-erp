@@ -151,6 +151,91 @@
     </form>
 </div>
 
+{{-- ── Birthday Messages ── --}}
+@php
+    $school = current_school();
+    $birthdaySmsEnabled       = $school->getSetting('birthday_sms_enabled', 'false') === 'true';
+    $birthdayWaEnabled        = $school->getSetting('birthday_whatsapp_enabled', 'false') === 'true';
+    $birthdaySmsTemplate      = $school->getSetting('birthday_sms_template', 'Happy Birthday {student_name}! Wishing you a wonderful day from all of us at {school_name}.');
+    $birthdayWaTemplate       = $school->getSetting('birthday_whatsapp_template', '');
+@endphp
+<div class="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700/60 overflow-hidden" x-data="settingsPage()">
+
+    {{-- Toast --}}
+    <div x-show="toast.show" x-transition
+         class="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-lg text-sm font-semibold text-white"
+         :class="toast.type === 'success' ? 'bg-emerald-600' : 'bg-red-600'"
+         x-text="toast.message"></div>
+
+    <div class="px-6 py-4 border-b border-gray-100 dark:border-slate-700/60">
+        <p class="text-sm font-semibold text-gray-900 dark:text-white">Birthday Messages</p>
+        <p class="text-xs text-gray-400 dark:text-slate-500 mt-0.5">
+            Automatically send greetings to students on their birthday (runs daily at 07:00)
+        </p>
+    </div>
+
+    <form action="{{ route('admin.settings.birthday') }}" method="POST" class="px-6 py-5 space-y-5"
+          @submit.prevent="submitForm($event)">
+        @csrf
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-sm font-semibold text-gray-800 dark:text-slate-200">Send via SMS</p>
+                    <p class="text-xs text-gray-400 dark:text-slate-500 mt-0.5">Uses the school's configured SMS gateway</p>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" name="birthday_sms_enabled" value="1" class="sr-only peer"
+                           {{ $birthdaySmsEnabled ? 'checked' : '' }}>
+                    <div class="w-11 h-6 bg-gray-200 peer-focus:ring-2 peer-focus:ring-emerald-500 dark:bg-gray-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                </label>
+            </div>
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-sm font-semibold text-gray-800 dark:text-slate-200">Send via WhatsApp</p>
+                    <p class="text-xs text-gray-400 dark:text-slate-500 mt-0.5">Requires WhatsApp API configured in Integrations</p>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" name="birthday_whatsapp_enabled" value="1" class="sr-only peer"
+                           {{ $birthdayWaEnabled ? 'checked' : '' }}>
+                    <div class="w-11 h-6 bg-gray-200 peer-focus:ring-2 peer-focus:ring-emerald-500 dark:bg-gray-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                </label>
+            </div>
+        </div>
+
+        <div>
+            <label class="block text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">
+                SMS Template
+            </label>
+            <textarea name="birthday_sms_template" rows="3" maxlength="500"
+                      class="w-full text-sm border border-gray-200 dark:border-slate-600 rounded-xl px-3 py-2.5 bg-white dark:bg-slate-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none">{{ $birthdaySmsTemplate }}</textarea>
+            <p class="text-xs text-gray-400 mt-1">
+                Placeholders: <code class="bg-gray-100 dark:bg-slate-800 px-1 rounded">{student_name}</code>
+                <code class="bg-gray-100 dark:bg-slate-800 px-1 rounded">{first_name}</code>
+                <code class="bg-gray-100 dark:bg-slate-800 px-1 rounded">{school_name}</code>
+            </p>
+        </div>
+
+        <div>
+            <label class="block text-xs font-semibold text-gray-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">
+                WhatsApp Template Name
+            </label>
+            <input type="text" name="birthday_whatsapp_template" value="{{ $birthdayWaTemplate }}"
+                   placeholder="e.g. birthday_greeting"
+                   class="w-full text-sm border border-gray-200 dark:border-slate-600 rounded-xl px-3 py-2.5 bg-white dark:bg-slate-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <p class="text-xs text-gray-400 mt-1">
+                Must be an approved template in your Meta WhatsApp Business account. Parameters: 1 = first name, 2 = school name.
+            </p>
+        </div>
+
+        <div class="flex justify-end">
+            <button type="submit"
+                    class="text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl transition-colors">
+                Save Birthday Settings
+            </button>
+        </div>
+    </form>
+</div>
+
 @push('scripts')
 <script>
 function settingsPage() {
