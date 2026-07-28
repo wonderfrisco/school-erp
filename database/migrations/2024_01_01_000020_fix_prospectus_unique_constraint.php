@@ -1,6 +1,7 @@
 <?php
 use Illuminate\Database\Migrations\Migration;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -15,15 +16,18 @@ return new class extends Migration
 
         foreach ($toDrop as $index) {
             try {
-                DB::statement("ALTER TABLE school_prospectus DROP INDEX `{$index}`");
+                Schema::table('school_prospectus', fn (Blueprint $t) => $t->dropUnique($index));
             } catch (\Throwable) {
                 // Index didn't exist — fine
             }
         }
 
         // Ensure the correct unique on (school_id, boarding_type, gender_id) exists
+        // (migration 19 already creates this — this is a defensive no-op if so)
         try {
-            DB::statement('ALTER TABLE school_prospectus ADD UNIQUE KEY sp_school_type_gender_unique (school_id, boarding_type, gender_id)');
+            Schema::table('school_prospectus', function (Blueprint $table) {
+                $table->unique(['school_id', 'boarding_type', 'gender_id'], 'sp_school_type_gender_unique');
+            });
         } catch (\Throwable) {
             // Already exists — fine
         }
@@ -33,8 +37,10 @@ return new class extends Migration
     {
         // Restore original
         try {
-            DB::statement('ALTER TABLE school_prospectus DROP INDEX sp_school_type_gender_unique');
-            DB::statement('ALTER TABLE school_prospectus ADD UNIQUE KEY school_prospectus_school_id_boarding_type_unique (school_id, boarding_type)');
+            Schema::table('school_prospectus', function (Blueprint $table) {
+                $table->dropUnique('sp_school_type_gender_unique');
+                $table->unique(['school_id', 'boarding_type'], 'school_prospectus_school_id_boarding_type_unique');
+            });
         } catch (\Throwable) {}
     }
 };

@@ -118,14 +118,9 @@ return new class extends Migration
 
         // ── Step 5: Add proper FK on block_pair_id ───────────────────────────
         // Only add if the FK doesn't already exist.
-        $fks = DB::select("
-            SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS
-            WHERE TABLE_SCHEMA = DATABASE()
-              AND TABLE_NAME = 'timetable_slots'
-              AND CONSTRAINT_NAME = 'timetable_slots_block_pair_fk'
-              AND CONSTRAINT_TYPE = 'FOREIGN KEY'
-        ");
-        if (empty($fks) && Schema::hasColumn('timetable_slots', 'block_pair_id')) {
+        $hasBlockPairFk = collect(Schema::getForeignKeys('timetable_slots'))
+            ->contains(fn ($fk) => $fk['name'] === 'timetable_slots_block_pair_fk');
+        if (!$hasBlockPairFk && Schema::hasColumn('timetable_slots', 'block_pair_id')) {
             Schema::table('timetable_slots', function (Blueprint $table) {
                 $table->foreign('block_pair_id', 'timetable_slots_block_pair_fk')
                       ->references('id')
@@ -159,13 +154,11 @@ return new class extends Migration
         Schema::dropIfExists('timetable_batch_jobs');
 
         // Remove block_pair_id FK if it exists
-        $fks = DB::select("
-            SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS
-            WHERE TABLE_SCHEMA = DATABASE()
-              AND TABLE_NAME = 'timetable_slots'
-              AND CONSTRAINT_NAME = 'timetable_slots_block_pair_fk'
-        ");
-        if (!empty($fks)) {
+        $hasBlockPairFk = collect(Schema::getForeignKeys('timetable_slots'))
+            ->contains(fn ($fk) => $fk['name'] === 'timetable_slots_block_pair_fk');
+        if ($hasBlockPairFk) {
+            // Named-constraint drop — not exercised on SQLite (down() isn't run by
+            // RefreshDatabase), kept as-is since it's correct for the real MySQL rollback path.
             Schema::table('timetable_slots', function (Blueprint $table) {
                 $table->dropForeign('timetable_slots_block_pair_fk');
             });

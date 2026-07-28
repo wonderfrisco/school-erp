@@ -8,7 +8,9 @@ return new class extends Migration
 {
     public function up(): void
     {
-        DB::statement("ALTER TABLE finance_payments MODIFY COLUMN payment_method ENUM('cash','cheque','mtn_momo','vodafone_cash','airteltigo_money','card','mobile_money','bank_transfer') NOT NULL DEFAULT 'cash'");
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement("ALTER TABLE finance_payments MODIFY COLUMN payment_method ENUM('cash','cheque','mtn_momo','vodafone_cash','airteltigo_money','card','mobile_money','bank_transfer') NOT NULL DEFAULT 'cash'");
+        }
 
         Schema::table('finance_payments', function (Blueprint $table) {
             $table->foreignId('finance_category_id')->nullable()->change();
@@ -22,6 +24,8 @@ return new class extends Migration
             $table->dropColumn('fee_payment_id');
         });
 
-        DB::statement("ALTER TABLE finance_payments MODIFY COLUMN payment_method ENUM('cash','cheque','mtn_momo','vodafone_cash','airteltigo_money') NOT NULL DEFAULT 'cash'");
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement("ALTER TABLE finance_payments MODIFY COLUMN payment_method ENUM('cash','cheque','mtn_momo','vodafone_cash','airteltigo_money') NOT NULL DEFAULT 'cash'");
+        }
     }
 };

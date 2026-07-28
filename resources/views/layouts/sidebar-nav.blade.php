@@ -616,7 +616,7 @@ $f = function (string $title, array $links): string {
 @endcan
 
 {{-- ── STUDENT LIFE ── --}}
-@canany(['view_discipline', 'manage_exeat', 'view_exeat', 'approve_exeat', 'view_awards'])
+@canany(['view_discipline', 'manage_exeat', 'view_exeat', 'approve_exeat', 'view_awards', 'view_visitors', 'manage_visitors'])
 <div class="nav-section">Student Life</div>
 @endcanany
 
@@ -643,6 +643,19 @@ $f = function (string $title, array $links): string {
             </svg>
         </div>
         <span class="nav-item-text">Exeat</span>
+    </a>
+@endcanany
+
+@canany(['manage_visitors', 'view_visitors'])
+    <a href="{{ route('admin.visitors.index') }}" class="nav-item {{ $is('admin.visitors') ? 'active' : '' }}"
+        data-flyout="{{ $f('Visitors', ['Visitor Log' => route('admin.visitors.index')]) }}">
+        <div class="nav-icon {{ $ic['teal'] ?? 'bg-teal-100 text-teal-600' }}">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+            </svg>
+        </div>
+        <span class="nav-item-text">Visitors</span>
     </a>
 @endcanany
 

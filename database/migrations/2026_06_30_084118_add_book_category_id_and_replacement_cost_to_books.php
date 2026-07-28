@@ -17,10 +17,18 @@ return new class extends Migration
         });
 
         // Migrate existing text category → FK
+        // Written as a portable subquery UPDATE (not a MySQL-style multi-table JOIN UPDATE)
+        // so it also runs on SQLite (used by the test suite).
         \DB::statement("
-            UPDATE books b
-            JOIN book_categories bc ON bc.school_id = b.school_id AND LOWER(bc.name) = LOWER(b.category)
-            SET b.book_category_id = bc.id
+            UPDATE books
+            SET book_category_id = (
+                SELECT bc.id FROM book_categories bc
+                WHERE bc.school_id = books.school_id AND LOWER(bc.name) = LOWER(books.category)
+            )
+            WHERE EXISTS (
+                SELECT 1 FROM book_categories bc
+                WHERE bc.school_id = books.school_id AND LOWER(bc.name) = LOWER(books.category)
+            )
         ");
     }
 

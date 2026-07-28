@@ -61,6 +61,12 @@ Schedule::command('library:expire-reservations')
     ->withoutOverlapping()
     ->runInBackground();
 
+// Auto check-out any visitor still on site from a previous day — runs daily just after midnight
+Schedule::command('visitors:auto-checkout')
+    ->dailyAt('00:10')
+    ->withoutOverlapping()
+    ->runInBackground();
+
 // Flag inventory batches nearing expiry (lead time configurable per school) — runs daily
 Schedule::job(new CheckInventoryExpiryJob)
     ->dailyAt('07:30')

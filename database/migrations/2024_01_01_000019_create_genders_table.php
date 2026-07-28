@@ -29,37 +29,39 @@ return new class extends Migration
         // ── 2. Add gender_id to students ─────────────────────────────
         Schema::table('students', function (Blueprint $table) {
             $table->unsignedTinyInteger('gender_id')->nullable()->after('gender');
+            $table->foreign('gender_id')->references('id')->on('genders')->nullOnDelete();
         });
-        DB::statement('ALTER TABLE students ADD CONSTRAINT students_gender_id_foreign FOREIGN KEY (gender_id) REFERENCES genders(id) ON DELETE SET NULL');
 
         // ── 3. Add gender_id to staff ─────────────────────────────────
         Schema::table('staff', function (Blueprint $table) {
             $table->unsignedTinyInteger('gender_id')->nullable()->after('gender');
+            $table->foreign('gender_id')->references('id')->on('genders')->nullOnDelete();
         });
-        DB::statement('ALTER TABLE staff ADD CONSTRAINT staff_gender_id_foreign FOREIGN KEY (gender_id) REFERENCES genders(id) ON DELETE SET NULL');
 
         // ── 4. Add gender_id to houses ────────────────────────────────
         Schema::table('houses', function (Blueprint $table) {
             $table->unsignedTinyInteger('gender_id')->nullable()->after('gender');
+            $table->foreign('gender_id')->references('id')->on('genders')->nullOnDelete();
         });
-        DB::statement('ALTER TABLE houses ADD CONSTRAINT houses_gender_id_foreign FOREIGN KEY (gender_id) REFERENCES genders(id) ON DELETE SET NULL');
 
         // ── 5. Add gender_id to school_prospectus ────────────────────
         Schema::table('school_prospectus', function (Blueprint $table) {
             $table->unsignedTinyInteger('gender_id')->nullable()->after('boarding_type');
+            $table->foreign('gender_id', 'sp_gender_id_foreign')->references('id')->on('genders')->nullOnDelete();
         });
-        DB::statement('ALTER TABLE school_prospectus ADD CONSTRAINT sp_gender_id_foreign FOREIGN KEY (gender_id) REFERENCES genders(id) ON DELETE SET NULL');
 
         // ── 6. Drop old prospectus unique constraints (from mig 18) ──
         try {
-            DB::statement('ALTER TABLE school_prospectus DROP INDEX prospectus_school_type_gender_unique');
+            Schema::table('school_prospectus', fn (Blueprint $t) => $t->dropUnique('prospectus_school_type_gender_unique'));
         } catch (\Throwable) {}
         try {
-            DB::statement('ALTER TABLE school_prospectus DROP INDEX prospectus_school_type_gid_unique');
+            Schema::table('school_prospectus', fn (Blueprint $t) => $t->dropUnique('prospectus_school_type_gid_unique'));
         } catch (\Throwable) {}
 
         // Add new unique using gender_id
-        DB::statement('ALTER TABLE school_prospectus ADD UNIQUE KEY sp_school_type_gender_unique (school_id, boarding_type, gender_id)');
+        Schema::table('school_prospectus', function (Blueprint $table) {
+            $table->unique(['school_id', 'boarding_type', 'gender_id'], 'sp_school_type_gender_unique');
+        });
 
         // ── 7. Backfill gender_id from existing gender strings ────────
         $map = ['male'=>1, 'female'=>2, 'mixed'=>3, 'other'=>4];
@@ -76,18 +78,26 @@ return new class extends Migration
 
     public function down(): void
     {
-        DB::statement('ALTER TABLE school_prospectus DROP INDEX sp_school_type_gender_unique');
-        DB::statement('ALTER TABLE school_prospectus DROP FOREIGN KEY sp_gender_id_foreign');
-        Schema::table('school_prospectus', fn($t) => $t->dropColumn('gender_id'));
+        Schema::table('school_prospectus', function (Blueprint $table) {
+            $table->dropUnique('sp_school_type_gender_unique');
+            $table->dropForeign('sp_gender_id_foreign');
+            $table->dropColumn('gender_id');
+        });
 
-        DB::statement('ALTER TABLE houses DROP FOREIGN KEY houses_gender_id_foreign');
-        Schema::table('houses', fn($t) => $t->dropColumn('gender_id'));
+        Schema::table('houses', function (Blueprint $table) {
+            $table->dropForeign(['gender_id']);
+            $table->dropColumn('gender_id');
+        });
 
-        DB::statement('ALTER TABLE staff DROP FOREIGN KEY staff_gender_id_foreign');
-        Schema::table('staff', fn($t) => $t->dropColumn('gender_id'));
+        Schema::table('staff', function (Blueprint $table) {
+            $table->dropForeign(['gender_id']);
+            $table->dropColumn('gender_id');
+        });
 
-        DB::statement('ALTER TABLE students DROP FOREIGN KEY students_gender_id_foreign');
-        Schema::table('students', fn($t) => $t->dropColumn('gender_id'));
+        Schema::table('students', function (Blueprint $table) {
+            $table->dropForeign(['gender_id']);
+            $table->dropColumn('gender_id');
+        });
 
         Schema::dropIfExists('genders');
     }

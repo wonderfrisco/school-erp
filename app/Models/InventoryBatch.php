@@ -2,13 +2,14 @@
 namespace App\Models;
 
 use App\Traits\HasSchoolTenant;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class InventoryBatch extends Model
 {
-    use HasSchoolTenant;
+    use HasFactory, HasSchoolTenant;
     protected $guarded = ['id'];
     protected $casts   = [
         'received_date'      => 'date',

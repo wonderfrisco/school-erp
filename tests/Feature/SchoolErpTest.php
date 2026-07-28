@@ -155,7 +155,7 @@ class SchoolErpTest extends TestCase
              ->get(route('admin.admission.index'))
              ->assertOk()
              ->assertViewIs('admin.admission.index')
-             ->assertViewHas('students');
+             ->assertViewHas('studentData');
     }
 
     /** @test */
@@ -213,7 +213,6 @@ class SchoolErpTest extends TestCase
         ]);
 
         $house->increment('current_count');
-        $house->updateClosedStatus();
 
         $this->assertTrue($house->fresh()->is_closed);
     }
@@ -232,6 +231,7 @@ class SchoolErpTest extends TestCase
             'school_id' => $this->school->id,
             'type'      => 'core',
         ]);
+        $student->subjects()->attach($subject->id, ['class_id' => $this->class->id, 'subject_type' => 'core']);
 
         $this->actingAs($this->teacher)
              ->post(route('admin.grades.store'), [
@@ -258,6 +258,7 @@ class SchoolErpTest extends TestCase
     {
         $student = Student::factory()->create(['school_id' => $this->school->id, 'class_id' => $this->class->id]);
         $subject = Subject::factory()->create(['school_id' => $this->school->id]);
+        $student->subjects()->attach($subject->id, ['class_id' => $this->class->id, 'subject_type' => 'core']);
 
         \App\Models\Grade::factory()->create([
             'school_id'        => $this->school->id,
@@ -268,12 +269,11 @@ class SchoolErpTest extends TestCase
             'academic_year_id' => $this->year->id,
             'class_score'      => 28,
             'exam_score'       => 65,
-            'total_score'      => 93,
             'grade'            => 'A1',
             'is_locked'        => true,
         ]);
 
-        $this->actingAs($this->headmaster)
+        $this->actingAs($this->teacher)
              ->post(route('admin.grades.store'), [
                  'class_id'         => $this->class->id,
                  'subject_id'       => $subject->id,
@@ -433,7 +433,7 @@ class SchoolErpTest extends TestCase
              ->assertRedirect()
              ->assertSessionHas('success');
 
-        $this->assertEquals(3, \App\Models\Attendance::where('date', today()->toDateString())
+        $this->assertEquals(3, \App\Models\Attendance::whereDate('date', today())
             ->where('status', 'present')->count());
     }
 
@@ -474,6 +474,7 @@ class SchoolErpTest extends TestCase
     /** @test */
     public function ges_grade_scale_is_correctly_computed(): void
     {
+        $this->actingAs($this->teacher);
         $service = app(\App\Services\GradingService::class);
         $student = Student::factory()->create([
             'school_id' => $this->school->id,
@@ -525,8 +526,8 @@ class SchoolErpTest extends TestCase
         $service->send('0244000001', 'Test message', $this->school);
 
         $this->assertDatabaseHas('sms_logs', [
-            'recipient' => '0244000001',
-            'message'   => 'Test message',
+            'recipient_phone' => '0244000001',
+            'message'         => 'Test message',
         ]);
     }
 

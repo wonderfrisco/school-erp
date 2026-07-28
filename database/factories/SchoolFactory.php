@@ -16,6 +16,7 @@ class SchoolFactory extends Factory {
             'address'    => $this->faker->address,
             'is_active'  => true,
             'sms_gateway'=> 'arkesel',
+            'school_status' => $this->faker->randomElement(['mixed', 'day', 'boarding']),
         ];
     }
 }

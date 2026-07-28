@@ -18,6 +18,7 @@ use App\Models\SchoolEvent;
 use App\Models\Staff;
 use App\Models\Student;
 use App\Models\Term;
+use App\Support\Sql;
 use App\Services\DashboardService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -186,7 +187,7 @@ class DashboardController extends Controller
             ? round((($termIncome - $previousTermIncome) / $previousTermIncome) * 100)
             : null;
 
-        $monthlyIncome = FinancePayment::selectRaw('MONTH(payment_date) as month, YEAR(payment_date) as year, SUM(amount) as total')
+        $monthlyIncome = FinancePayment::selectRaw(Sql::month('payment_date') . ' as month, ' . Sql::year('payment_date') . ' as year, SUM(amount) as total')
             ->where('payment_date', '>=', now()->subMonths(6))
             ->groupBy('year', 'month')->orderBy('year')->orderBy('month')
             ->get()->map(fn ($r) => ['label' => Carbon::create($r->year, $r->month)->format('M'), 'total' => (float) $r->total]);

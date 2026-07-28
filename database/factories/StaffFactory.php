@@ -9,7 +9,7 @@ class StaffFactory extends Factory {
         $gender = $this->faker->randomElement(['male','female']);
         return [
             'full_name'       => $this->faker->name($gender),
-            'gender'          => \App\Enums\Gender::from($gender),
+            'gender'          => $gender,
             'phone_number'    => '024' . $this->faker->numerify('#######'),
             'email'           => $this->faker->unique()->safeEmail,
             'employment_type' => $this->faker->randomElement(['teaching','non-teaching']),

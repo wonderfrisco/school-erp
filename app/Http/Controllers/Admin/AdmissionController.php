@@ -632,7 +632,7 @@ class AdmissionController extends Controller
 
         // Fresh query — one doc per type (keep approved over pending, latest over old)
         $uploadedDocs = Document::where('student_id', $student->id)
-            ->orderByRaw("FIELD(status,'approved','pending','rejected') ASC")
+            ->orderByRaw("CASE status WHEN 'approved' THEN 1 WHEN 'pending' THEN 2 WHEN 'rejected' THEN 3 ELSE 4 END ASC")
             ->orderByDesc('created_at')
             ->get()
             ->keyBy('document_type_id');

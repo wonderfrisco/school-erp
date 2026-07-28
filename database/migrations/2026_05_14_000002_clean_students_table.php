@@ -10,7 +10,9 @@ return new class extends Migration
     public function up(): void
     {
         // ── 1. Backfill full_name from split columns (only if they exist) ─
-        if (Schema::hasColumn('students', 'first_name')) {
+        // CONCAT_WS is MySQL-only; this backfill only matters for real legacy
+        // production rows, so it's skipped on other drivers (e.g. SQLite in tests).
+        if (Schema::hasColumn('students', 'first_name') && DB::connection()->getDriverName() === 'mysql') {
             DB::statement("
                 UPDATE students
                 SET full_name = TRIM(CONCAT_WS(' ',
@@ -24,7 +26,7 @@ return new class extends Migration
         }
 
         // ── 2. Merge home_town into hometown (only if home_town exists) ───
-        if (Schema::hasColumn('students', 'home_town')) {
+        if (Schema::hasColumn('students', 'home_town') && DB::connection()->getDriverName() === 'mysql') {
             DB::statement("
                 UPDATE students
                 SET hometown = TRIM(home_town)
@@ -33,19 +35,22 @@ return new class extends Migration
             ");
         }
 
-        // ── 3a. Drop FK constraints via raw SQL (try/catch works here) ────
-        foreach ([
-            'students_ghana_region_id_foreign',
-            'students_ghana_district_id_foreign',
-            'students_student_id_number_unique',
-        ] as $constraint) {
+        // ── 3a. Drop FK/unique constraints (portable across MySQL/SQLite) ──
+        // SQLite's grammar can only drop a foreign key by its column, not by name.
+        foreach (['ghana_region_id', 'ghana_district_id'] as $col) {
             try {
-                DB::statement("ALTER TABLE students DROP FOREIGN KEY `{$constraint}`");
-            } catch (\Throwable) {}
-            try {
-                DB::statement("ALTER TABLE students DROP INDEX `{$constraint}`");
+                Schema::table('students', fn (Blueprint $t) => $t->dropForeign([$col]));
             } catch (\Throwable) {}
         }
+        try {
+            Schema::table('students', fn (Blueprint $t) => $t->dropUnique('students_student_id_number_unique'));
+        } catch (\Throwable) {}
+
+        // Old composite index still references 'gender', which is dropped below —
+        // SQLite (unlike MySQL) refuses to drop a column an index still references.
+        try {
+            Schema::table('students', fn (Blueprint $t) => $t->dropIndex('students_school_id_gender_status_index'));
+        } catch (\Throwable) {}
 
         Schema::table('students', function (Blueprint $table) {
             // ── 3b. Drop redundant / replaced columns ─────────────────────

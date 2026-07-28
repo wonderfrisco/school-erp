@@ -941,7 +941,7 @@ class GradeController extends Controller
         ?int $subjectId = null
     ): \Illuminate\Database\Eloquent\Builder {
         $isHistorical = (int) $academicYearId !== (int) $activeYearId;
-        $schoolId     = current_school()->id;
+        $schoolId     = current_school()?->id ?? auth()->user()?->school_id;
 
         // ── Build membership query ───────────────────────────────────────────────
         //

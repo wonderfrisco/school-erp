@@ -11,11 +11,15 @@ return new class extends Migration
         // published before 1901 (e.g. classics). A plain small integer has
         // no such restriction. Raw SQL avoids requiring doctrine/dbal just
         // for a single column type change.
-        DB::statement('ALTER TABLE books MODIFY year_published SMALLINT UNSIGNED NULL');
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement('ALTER TABLE books MODIFY year_published SMALLINT UNSIGNED NULL');
+        }
     }
 
     public function down(): void
     {
-        DB::statement('ALTER TABLE books MODIFY year_published YEAR NULL');
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement('ALTER TABLE books MODIFY year_published YEAR NULL');
+        }
     }
 };

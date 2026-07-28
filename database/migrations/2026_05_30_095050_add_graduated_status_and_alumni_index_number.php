@@ -9,12 +9,15 @@ return new class extends Migration
     public function up(): void
     {
         // Extend the admission_status ENUM to include 'graduated'
-        DB::statement("
-            ALTER TABLE students
-            MODIFY COLUMN admission_status
-            ENUM('imported','form_pending','form_completed','documents_uploaded','admitted','graduated')
-            NOT NULL DEFAULT 'imported'
-        ");
+        // MySQL-only syntax (SQLite has no ENUM/MODIFY COLUMN); irrelevant for SQLite test runs.
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement("
+                ALTER TABLE students
+                MODIFY COLUMN admission_status
+                ENUM('imported','form_pending','form_completed','documents_uploaded','admitted','graduated')
+                NOT NULL DEFAULT 'imported'
+            ");
+        }
 
         // Add index_number to alumni so auto-created records are searchable
         Schema::table('alumni', function (Blueprint $table) {
@@ -29,11 +32,13 @@ return new class extends Migration
             $table->dropColumn(['index_number', 'program']);
         });
 
-        DB::statement("
-            ALTER TABLE students
-            MODIFY COLUMN admission_status
-            ENUM('imported','form_pending','form_completed','documents_uploaded','admitted')
-            NOT NULL DEFAULT 'imported'
-        ");
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement("
+                ALTER TABLE students
+                MODIFY COLUMN admission_status
+                ENUM('imported','form_pending','form_completed','documents_uploaded','admitted')
+                NOT NULL DEFAULT 'imported'
+            ");
+        }
     }
 };

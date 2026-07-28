@@ -30,8 +30,8 @@ class AdmissionTest extends TestCase
         $this->artisan('db:seed', ['--class' => 'RolesPermissionsSeeder']);
 
         $this->school = School::factory()->create([
-            'name'    => 'Test SHS',
-            'code'    => 'TEST-SHS',
+            'name'      => 'Test SHS',
+            'emis_code' => 'TEST-SHS',
             'is_active' => true,
         ]);
 
@@ -80,7 +80,7 @@ class AdmissionTest extends TestCase
             'user_id'         => $studentUser->id,
             'class_id'        => $class->id,
             'house_id'        => $house->id,
-            'gender'          => 'male',
+            'gender_id'       => \App\Models\Gender::MALE,
             'status'          => 'Boarding',
             'admission_status'=> 'documents_uploaded',
             'is_active'       => false,
@@ -128,6 +128,7 @@ class AdmissionTest extends TestCase
         $year    = \App\Models\AcademicYear::factory()->create(['school_id' => $this->school->id, 'is_active' => true]);
         $term    = \App\Models\Term::factory()->create(['school_id' => $this->school->id, 'academic_year_id' => $year->id, 'is_active' => true]);
         $student = Student::factory()->create(['school_id' => $this->school->id, 'class_id' => $class->id, 'is_active' => true]);
+        $student->subjects()->attach($subject->id, ['class_id' => $class->id, 'subject_type' => 'core']);
 
         // Create a locked grade
         \App\Models\Grade::factory()->create([
@@ -139,7 +140,6 @@ class AdmissionTest extends TestCase
             'academic_year_id'=> $year->id,
             'class_score'     => 25,
             'exam_score'      => 60,
-            'total_score'     => 85,
             'grade'           => 'A1',
             'is_locked'       => true,
         ]);
@@ -181,23 +181,27 @@ class AdmissionTest extends TestCase
         $this->actingAs($this->admin);
 
         $p1 = $service->recordPayment([
-            'school_id'    => $this->school->id,
-            'student_id'   => $student->id,
-            'term_id'      => $term->id,
-            'category_id'  => $cat->id,
-            'amount'       => 500.00,
-            'payment_date' => today()->toDateString(),
-            'payment_method'=> 'cash',
+            'school_id'           => $this->school->id,
+            'finance_category_id' => $cat->id,
+            'term_id'             => $term->id,
+            'academic_year_id'    => $year->id,
+            'payer_name'          => 'Test Parent',
+            'student_id'          => $student->id,
+            'amount'              => 500.00,
+            'payment_date'        => today()->toDateString(),
+            'payment_method'      => 'cash',
         ]);
 
         $p2 = $service->recordPayment([
-            'school_id'    => $this->school->id,
-            'student_id'   => $student->id,
-            'term_id'      => $term->id,
-            'category_id'  => $cat->id,
-            'amount'       => 250.00,
-            'payment_date' => today()->toDateString(),
-            'payment_method'=> 'mobile_money',
+            'school_id'           => $this->school->id,
+            'finance_category_id' => $cat->id,
+            'term_id'             => $term->id,
+            'academic_year_id'    => $year->id,
+            'payer_name'          => 'Another Parent',
+            'student_id'          => $student->id,
+            'amount'              => 250.00,
+            'payment_date'        => today()->toDateString(),
+            'payment_method'      => 'mtn_momo',
         ]);
 
         $year = now()->year;

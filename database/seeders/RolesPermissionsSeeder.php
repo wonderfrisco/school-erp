@@ -96,6 +96,8 @@ class RolesPermissionsSeeder extends Seeder
             'manage_pta', 'view_pta',
             // Exeat
             'view_exeat', 'manage_exeat', 'approve_exeat',
+            // Visitors
+            'view_visitors', 'manage_visitors',
             // Calendar
             'manage_calendar',
             // Bulk fee operations
@@ -151,6 +153,7 @@ class RolesPermissionsSeeder extends Seeder
                 'manage_lms', 'view_lms', 'create_courses', 'manage_lms_settings',
                 'manage_pta', 'view_pta',
                 'view_exeat', 'manage_exeat', 'approve_exeat',
+                'view_visitors', 'manage_visitors',
                 'manage_calendar',
                 'manage_fee_waivers',
                 'apply_leave',
@@ -188,6 +191,7 @@ class RolesPermissionsSeeder extends Seeder
                 'manage_lms', 'view_lms', 'create_courses', 'manage_lms_settings',
                 'manage_pta', 'view_pta',
                 'view_exeat', 'manage_exeat', 'approve_exeat',
+                'view_visitors', 'manage_visitors',
                 'manage_calendar',
                 'manage_fee_waivers',
                 'apply_leave',
@@ -212,6 +216,7 @@ class RolesPermissionsSeeder extends Seeder
                 'vote_in_elections', 'view_election_results',
                 'view_timetable', 'manage_timetable', 'manage_substitutions', 'view_teaching_load',
                 'view_exeat', 'manage_exeat', 'approve_exeat',
+                'view_visitors', 'manage_visitors',
                 'manage_calendar',
                 'view_lms', 'view_pta',
                 'view_planning', 'approve_lesson_plans',

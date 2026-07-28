@@ -9,11 +9,15 @@ return new class extends Migration
     {
         // Pending issuances (awaiting approval) don't touch a batch until
         // approved, so this can no longer be a required column.
-        DB::statement('ALTER TABLE inventory_issuances MODIFY inventory_batch_id BIGINT UNSIGNED NULL');
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement('ALTER TABLE inventory_issuances MODIFY inventory_batch_id BIGINT UNSIGNED NULL');
+        }
     }
 
     public function down(): void
     {
-        DB::statement('ALTER TABLE inventory_issuances MODIFY inventory_batch_id BIGINT UNSIGNED NOT NULL');
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement('ALTER TABLE inventory_issuances MODIFY inventory_batch_id BIGINT UNSIGNED NOT NULL');
+        }
     }
 };

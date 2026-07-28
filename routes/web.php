@@ -64,6 +64,7 @@ use App\Http\Controllers\Student\PlannerController;
 use App\Http\Controllers\Student\TutoringController;
 use App\Http\Controllers\Student\VotingController as StudentVotingController;
 use App\Http\Controllers\SuperAdmin\SchoolController;
+use App\Http\Controllers\VisitorKioskController;
 use App\Http\Middleware\CheckMaintenanceMode;
 use App\Models\Certificate;
 use App\Models\GhanaDistrict;
@@ -95,6 +96,19 @@ Route::get('/verify/{type}/{token}', function (string $type, string $token) {
 // Public document access — scan QR to get the actual PDF (no auth, token is the credential)
 Route::get('/t/{token}', [PublicDocumentController::class, 'transcript'])->name('public.transcript');
 Route::get('/c/{token}', [PublicDocumentController::class, 'certificate'])->name('public.certificate');
+
+// Visitor sign-in kiosk — no auth, tenant resolved from the school's slug
+Route::prefix('visit/{school:slug}')
+    ->name('kiosk.visitors.')
+    ->middleware('SetKioskTenant')
+    ->group(function () {
+        Route::get('/', [VisitorKioskController::class, 'show'])->name('show');
+        Route::post('/', [VisitorKioskController::class, 'store'])->name('store');
+        Route::get('/pass/{badgeCode}', [VisitorKioskController::class, 'confirmation'])->name('confirmation');
+        Route::get('/checkout', [VisitorKioskController::class, 'checkoutForm'])->name('checkout-form');
+        Route::post('/checkout', [VisitorKioskController::class, 'checkout'])->name('checkout');
+        Route::get('/search/host-staff', [VisitorKioskController::class, 'searchHostStaff'])->name('search-host-staff');
+    });
 
 /*
 |--------------------------------------------------------------------------
@@ -1367,6 +1381,15 @@ Route::prefix('admin')
             Route::post('/{exeat}/mark-returned', [App\Http\Controllers\Admin\ExeatController::class, 'markReturned'])->name('mark-returned');
             Route::post('/bulk-approve', [App\Http\Controllers\Admin\ExeatController::class, 'bulkApprove'])->name('bulk-approve');
             Route::get('/search/students', [App\Http\Controllers\Admin\ExeatController::class, 'searchStudents'])->name('search-students');
+        });
+
+        /* --- VISITORS --- */
+        Route::prefix('visitors')->name('visitors.')->group(function () {
+            Route::get('/', [App\Http\Controllers\Admin\VisitorController::class, 'index'])->name('index');
+            Route::get('/{visitor}', [App\Http\Controllers\Admin\VisitorController::class, 'show'])->name('show');
+            Route::post('/{visitor}/check-out', [App\Http\Controllers\Admin\VisitorController::class, 'checkOut'])->name('check-out');
+            Route::get('/{visitor}/pass', [App\Http\Controllers\Admin\VisitorController::class, 'printPass'])->name('pass');
+            Route::get('/search/host-staff', [App\Http\Controllers\Admin\VisitorController::class, 'searchHostStaff'])->name('search-host-staff');
         });
 
         /* --- BULK OPERATIONS --- */

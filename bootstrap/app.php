@@ -20,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // Register all middleware aliases in one call
         $middleware->alias([
             'SetActiveTenant'       => \App\Http\Middleware\SetActiveTenant::class,
+            'SetKioskTenant'        => \App\Http\Middleware\SetKioskTenant::class,
             'auth.parent'           => \App\Http\Middleware\AuthenticateParent::class,
             'force.password.change' => \App\Http\Middleware\ForcePasswordChange::class,
         ]);

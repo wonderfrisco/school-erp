@@ -9,7 +9,9 @@ return new class extends Migration
 {
     public function up(): void
     {
-        DB::statement("ALTER TABLE library_stock_audits MODIFY status ENUM('in_progress','completed','cancelled') NOT NULL DEFAULT 'in_progress'");
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement("ALTER TABLE library_stock_audits MODIFY status ENUM('in_progress','completed','cancelled') NOT NULL DEFAULT 'in_progress'");
+        }
 
         Schema::table('library_stock_audits', function (Blueprint $table) {
             $table->string('scope_category')->nullable()->after('audit_date');
@@ -23,6 +25,8 @@ return new class extends Migration
             $table->dropColumn(['scope_category', 'adjustments_applied_at']);
         });
 
-        DB::statement("ALTER TABLE library_stock_audits MODIFY status ENUM('in_progress','completed') NOT NULL DEFAULT 'in_progress'");
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement("ALTER TABLE library_stock_audits MODIFY status ENUM('in_progress','completed') NOT NULL DEFAULT 'in_progress'");
+        }
     }
 };

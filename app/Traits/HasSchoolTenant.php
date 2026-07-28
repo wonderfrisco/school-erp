@@ -20,7 +20,10 @@ trait HasSchoolTenant
         });
 
         static::addGlobalScope('school', function (Builder $builder) {
-            if (app()->runningInConsole()) {
+            // Real Artisan commands/queue workers intentionally see all schools (see CLAUDE.md).
+            // PHPUnit is also a console process, but tests must exercise real tenant isolation,
+            // so the bypass excludes the 'testing' environment specifically.
+            if (app()->runningInConsole() && !app()->environment('testing')) {
                 return;
             }
             $user = auth()->user();

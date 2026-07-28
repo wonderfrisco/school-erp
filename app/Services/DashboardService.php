@@ -13,6 +13,7 @@ use App\Models\FeeSchedule;
 use App\Models\FinanceExpense;
 use App\Models\FinancePayment;
 use App\Models\HealthIncident;
+use App\Support\Sql;
 use App\Models\HealthRecord;
 use App\Models\House;
 use App\Models\InventoryBatch;
@@ -129,7 +130,7 @@ class DashboardService
         $subsToday = TimetableSubstitution::whereDate('date', $today)->count();
         $discipline = DisciplineRecord::whereMonth('created_at', now()->month)->count();
 
-        $monthlyIncome = FinancePayment::selectRaw('MONTH(payment_date) as m, SUM(amount) as t')
+        $monthlyIncome = FinancePayment::selectRaw(Sql::month('payment_date') . ' as m, SUM(amount) as t')
             ->where('payment_date', '>=', now()->subMonths(6))
             ->groupBy('m')->orderBy('m')->pluck('t', 'm')->toArray();
 
@@ -161,10 +162,10 @@ class DashboardService
             }
         }
 
-        $monthlyIncome = FinancePayment::selectRaw('MONTH(payment_date) as m, SUM(amount) as t')
+        $monthlyIncome = FinancePayment::selectRaw(Sql::month('payment_date') . ' as m, SUM(amount) as t')
             ->where('payment_date', '>=', now()->subMonths(6))
             ->groupBy('m')->orderBy('m')->pluck('t', 'm')->toArray();
-        $monthlyExpense = FinanceExpense::selectRaw('MONTH(expense_date) as m, SUM(amount) as t')
+        $monthlyExpense = FinanceExpense::selectRaw(Sql::month('expense_date') . ' as m, SUM(amount) as t')
             ->where('expense_date', '>=', now()->subMonths(6))
             ->groupBy('m')->orderBy('m')->pluck('t', 'm')->toArray();
 

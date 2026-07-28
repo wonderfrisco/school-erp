@@ -7,21 +7,26 @@ return new class extends Migration
 {
     public function up(): void
     {
-        DB::statement("
-            ALTER TABLE students
-            MODIFY COLUMN admission_status
-            ENUM('imported','form_pending','form_completed','documents_uploaded','admitted','graduated','withdrawn','transferred')
-            NOT NULL DEFAULT 'imported'
-        ");
+        // MySQL-only syntax (SQLite has no ENUM/MODIFY COLUMN); irrelevant for SQLite test runs.
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement("
+                ALTER TABLE students
+                MODIFY COLUMN admission_status
+                ENUM('imported','form_pending','form_completed','documents_uploaded','admitted','graduated','withdrawn','transferred')
+                NOT NULL DEFAULT 'imported'
+            ");
+        }
     }
 
     public function down(): void
     {
-        DB::statement("
-            ALTER TABLE students
-            MODIFY COLUMN admission_status
-            ENUM('imported','form_pending','form_completed','documents_uploaded','admitted','graduated')
-            NOT NULL DEFAULT 'imported'
-        ");
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement("
+                ALTER TABLE students
+                MODIFY COLUMN admission_status
+                ENUM('imported','form_pending','form_completed','documents_uploaded','admitted','graduated')
+                NOT NULL DEFAULT 'imported'
+            ");
+        }
     }
 };

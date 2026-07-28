@@ -3,12 +3,13 @@ namespace App\Models;
 
 use App\Services\GradingService;
 use App\Traits\HasSchoolTenant;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Grade extends Model
 {
-    use HasSchoolTenant, \App\Traits\Auditable;
+    use HasFactory, HasSchoolTenant, \App\Traits\Auditable;
     protected $guarded = ['id'];
     protected $casts   = [
         'class_score' => 'decimal:2',

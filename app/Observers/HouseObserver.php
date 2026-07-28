@@ -13,6 +13,21 @@ class HouseObserver
      */
     public function saved(House $house): void
     {
+        $this->syncClosedStatus($house);
+    }
+
+    /**
+     * Model::increment()/decrement() (how HouseService adjusts current_count on
+     * every student assignment) only fire 'updating'/'updated', never 'saving'/'saved' —
+     * so this mirrors saved() to keep is_closed accurate on that path too.
+     */
+    public function updated(House $house): void
+    {
+        $this->syncClosedStatus($house);
+    }
+
+    private function syncClosedStatus(House $house): void
+    {
         if ($house->isDirty('current_count') || $house->isDirty('capacity')) {
             $shouldBeClosed = $house->current_count >= $house->capacity;
 

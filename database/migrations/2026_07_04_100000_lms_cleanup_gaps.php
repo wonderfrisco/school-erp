@@ -14,7 +14,10 @@ return new class extends Migration
 
         // G-03: mcq is not implemented as an assignment submission type;
         //       MCQ belongs on Quiz. Remove it from the enum.
-        DB::statement("ALTER TABLE lms_assignments MODIFY COLUMN submission_type ENUM('text','file','url') NOT NULL");
+        // MySQL-only syntax (SQLite has no ENUM/MODIFY COLUMN); irrelevant for SQLite test runs.
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement("ALTER TABLE lms_assignments MODIFY COLUMN submission_type ENUM('text','file','url') NOT NULL");
+        }
 
         // G-07b: is_group_assignment has no backing model, routing, or UI.
         //        Remove to avoid misleading teacher expectations.
@@ -26,7 +29,9 @@ return new class extends Migration
 
         // G-15: matching question type has no render branch in quiz-take or admin builder.
         //       Remove until it is properly implemented.
-        DB::statement("ALTER TABLE lms_questions MODIFY COLUMN type ENUM('mcq_single','mcq_multi','true_false','short_answer','essay','fill_blank') NOT NULL");
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement("ALTER TABLE lms_questions MODIFY COLUMN type ENUM('mcq_single','mcq_multi','true_false','short_answer','essay','fill_blank') NOT NULL");
+        }
     }
 
     public function down(): void
@@ -41,12 +46,16 @@ return new class extends Migration
             $table->unique(['school_id', 'key']);
         });
 
-        DB::statement("ALTER TABLE lms_assignments MODIFY COLUMN submission_type ENUM('text','file','url','mcq') NOT NULL");
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement("ALTER TABLE lms_assignments MODIFY COLUMN submission_type ENUM('text','file','url','mcq') NOT NULL");
+        }
 
         Schema::table('lms_assignments', function (Blueprint $table) {
             $table->boolean('is_group_assignment')->default(false)->after('allow_resubmission');
         });
 
-        DB::statement("ALTER TABLE lms_questions MODIFY COLUMN type ENUM('mcq_single','mcq_multi','true_false','short_answer','essay','fill_blank','matching') NOT NULL");
+        if (DB::connection()->getDriverName() === 'mysql') {
+            DB::statement("ALTER TABLE lms_questions MODIFY COLUMN type ENUM('mcq_single','mcq_multi','true_false','short_answer','essay','fill_blank','matching') NOT NULL");
+        }
     }
 };
