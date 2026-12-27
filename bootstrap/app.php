@@ -28,6 +28,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'auth.parent'           => \App\Http\Middleware\AuthenticateParent::class,
             'auth.alumni'           => \App\Http\Middleware\AuthenticateAlumni::class,
             'force.password.change' => \App\Http\Middleware\ForcePasswordChange::class,
+            'school.required'       => \App\Http\Middleware\RequireSchoolContext::class,
         ]);
 
         // Apply SetActiveTenant to all web routes

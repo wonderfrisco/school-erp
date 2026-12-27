@@ -469,6 +469,19 @@ class SchoolErpTest extends TestCase
              ->assertOk();
     }
 
+    /** @test */
+    public function super_admin_without_school_is_sent_to_schools_list_from_school_pages(): void
+    {
+        $superAdmin = User::factory()->create(['school_id' => null, 'is_active' => true]);
+        $superAdmin->assignRole('super_admin');
+
+        $this->actingAs($superAdmin)
+             ->get(route('admin.settings.index'))
+             ->assertRedirect(route('super_admin.schools.index'));
+
+        $this->get(route('super_admin.schools.index'))->assertOk();
+    }
+
     // ─── GES Grade Scale ───────────────────────────────────────────────────
 
     /** @test */

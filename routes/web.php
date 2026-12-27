@@ -350,7 +350,7 @@ Route::prefix('student-portal')->name('student.')->group(function () {
 
 Route::prefix('admin')
     ->name('admin.')
-    ->middleware(['auth', 'SetActiveTenant', 'force.password.change'])
+    ->middleware(['auth', 'SetActiveTenant', 'force.password.change', 'school.required'])
     ->group(function () {
 
         // Dashboard
