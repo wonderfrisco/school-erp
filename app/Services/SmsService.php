@@ -11,7 +11,10 @@ use Illuminate\Support\Facades\Log;
 
 class SmsService
 {
-    public function send(string $phone, string $message, ?School $school = null): bool
+    /**
+     * @param  bool  $bypassQuietHours  for time-critical messages such as one-time login codes
+     */
+    public function send(string $phone, string $message, ?School $school = null, bool $bypassQuietHours = false): bool
     {
         if (! $school) {
             $schoolId = app()->bound('current_school_id') ? current_school_id() : null;
@@ -22,7 +25,7 @@ class SmsService
         }
 
         // Check quiet hours
-        if ($school->getSetting('sms_quiet_hours_enabled', 'false') === 'true') {
+        if (! $bypassQuietHours && $school->getSetting('sms_quiet_hours_enabled', 'false') === 'true') {
             $now = now()->format('H:i');
             $start = $school->getSetting('sms_quiet_start', '21:00');
             $end = $school->getSetting('sms_quiet_end', '06:00');

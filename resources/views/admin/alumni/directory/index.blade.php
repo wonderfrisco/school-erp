@@ -1,11 +1,11 @@
 @extends('layouts.app')
-@section('page_title','Alumni Registry')
+@section('page_title','Alumni Directory')
 
 @section('content')
 <div class="space-y-5" x-data="{
-    search: '{{ $search }}',
-    year: '{{ $yearFilter ?? '' }}',
-    program: '{{ $progFilter ?? '' }}',
+    search: @js($search),
+    year: @js((string) ($yearFilter ?? '')),
+    program: @js((string) ($progFilter ?? '')),
     results: [],
     total: {{ $alumni->total() }},
     loading: false,
@@ -34,7 +34,7 @@
             if (this.search)  p.set('search',  this.search);
             if (this.year)    p.set('year',     this.year);
             if (this.program) p.set('program',  this.program);
-            const res  = await fetch('{{ route('admin.alumni.index') }}?' + p.toString(), {
+            const res  = await fetch('{{ route('admin.alumni.directory.index') }}?' + p.toString(), {
                 headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
             });
             this.results = await res.json();
@@ -49,24 +49,33 @@
 {{-- ── Header ── --}}
 <div class="flex items-start justify-between gap-4 flex-wrap">
     <div>
-        <h1 class="text-xl font-bold text-gray-900 dark:text-white tracking-tight">Alumni Registry</h1>
+        <h1 class="text-xl font-bold text-gray-900 dark:text-white tracking-tight">Alumni Directory</h1>
         <p class="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Manage and track school graduates</p>
     </div>
     <div class="flex gap-2 flex-wrap">
-        <button @click="$dispatch('open-bulk-sms')"
+        @can('send_alumni_messages')
+        <a href="{{ route('admin.alumni.communication.index', array_filter(['year' => $yearFilter])) }}"
                 class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/10 transition-colors">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
             </svg>
-            Bulk SMS
-        </button>
-        <a href="{{ route('admin.alumni.create') }}"
+            Send SMS
+        </a>
+        @endcan
+        <a href="{{ route('admin.alumni.directory.export.excel', request()->only('search','year','program')) }}"
+           class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/10 transition-colors">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            Export
+        </a>
+        @can('manage_alumni')
+        <a href="{{ route('admin.alumni.directory.create') }}"
            class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition-colors">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
             </svg>
             Add Alumni
         </a>
+        @endcan
     </div>
 </div>
 
@@ -74,9 +83,9 @@
 <div class="grid grid-cols-3 gap-3">
     @php
     $kpis = [
-        ['Total Alumni',     $total,      'text-gray-900 dark:text-white',           'bg-gray-50 dark:bg-white/5',           'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z'],
-        [date('Y').' Cohort', $cohortSize, 'text-violet-600 dark:text-violet-400',    'bg-violet-50 dark:bg-violet-500/10',   'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z'],
-        ['Contactable',      $withPhone,  'text-emerald-600 dark:text-emerald-400',   'bg-emerald-50 dark:bg-emerald-500/10', 'M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z'],
+        ['Total Alumni',     $stats['total'],      'text-gray-900 dark:text-white',           'bg-gray-50 dark:bg-white/5',           'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z'],
+        [date('Y').' Cohort', $stats['this_year'], 'text-violet-600 dark:text-violet-400',    'bg-violet-50 dark:bg-violet-500/10',   'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z'],
+        ['Contactable',      $stats['with_phone'],  'text-emerald-600 dark:text-emerald-400',   'bg-emerald-50 dark:bg-emerald-500/10', 'M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z'],
     ];
     @endphp
     @foreach($kpis as [$lbl, $val, $valCls, $bg, $icon])
@@ -106,7 +115,7 @@
             All
         </button>
         @foreach($years as $yr)
-        <a href="{{ route('admin.alumni.index', array_merge(request()->except('year','page'), ['year'=>$yr])) }}"
+        <a href="{{ route('admin.alumni.directory.index', array_merge(request()->except('year','page'), ['year'=>$yr])) }}"
            class="px-3 py-1.5 rounded-full text-xs font-semibold mb-4 transition-all {{ $yearFilter == $yr ? 'bg-emerald-600 text-white shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/8' }}">
             {{ $yr }}
         </a>
@@ -116,6 +125,8 @@
 
     {{-- Filter toolbar --}}
     <form method="GET" id="alumniFilterForm" class="px-5 py-3 border-b border-gray-100 dark:border-white/5 flex flex-wrap items-center gap-3">
+        @if(request('industry'))<input type="hidden" name="industry" value="{{ request('industry') }}">@endif
+        @if($removalFilter)<input type="hidden" name="removal" value="1">@endif
 
         {{-- Live search --}}
         <div class="relative flex-1 min-w-52 max-w-sm">
@@ -159,8 +170,8 @@
         </div>
 
         {{-- Clear all filters --}}
-        @if($search || $yearFilter || $progFilter)
-        <a href="{{ route('admin.alumni.index') }}"
+        @if($search || $yearFilter || $progFilter || request('industry') || $removalFilter)
+        <a href="{{ route('admin.alumni.directory.index') }}"
            class="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 underline-offset-2 hover:underline whitespace-nowrap">
             Clear filters
         </a>
@@ -168,25 +179,37 @@
     </form>
 
     {{-- Active filter chips --}}
-    @if($search || $yearFilter || $progFilter)
+    @if($search || $yearFilter || $progFilter || request('industry') || $removalFilter)
     <div class="px-5 py-2 border-b border-gray-100 dark:border-white/5 flex flex-wrap gap-2">
         @if($search)
         <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/25">
             <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
             "{{ $search }}"
-            <a href="{{ route('admin.alumni.index', array_merge(request()->except('search','page'))) }}" class="ml-0.5 opacity-60 hover:opacity-100">✕</a>
+            <a href="{{ route('admin.alumni.directory.index', array_merge(request()->except('search','page'))) }}" class="ml-0.5 opacity-60 hover:opacity-100">✕</a>
         </span>
         @endif
         @if($yearFilter)
         <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/25">
             Cohort {{ $yearFilter }}
-            <a href="{{ route('admin.alumni.index', array_merge(request()->except('year','page'))) }}" class="ml-0.5 opacity-60 hover:opacity-100">✕</a>
+            <a href="{{ route('admin.alumni.directory.index', array_merge(request()->except('year','page'))) }}" class="ml-0.5 opacity-60 hover:opacity-100">✕</a>
+        </span>
+        @endif
+        @if(request('industry'))
+        <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/25">
+            {{ request('industry') }}
+            <a href="{{ route('admin.alumni.directory.index', request()->except('industry','page')) }}" class="ml-0.5 opacity-60 hover:opacity-100">✕</a>
+        </span>
+        @endif
+        @if($removalFilter)
+        <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-500/25">
+            Asked for removal
+            <a href="{{ route('admin.alumni.directory.index', request()->except('removal','page')) }}" class="ml-0.5 opacity-60 hover:opacity-100">✕</a>
         </span>
         @endif
         @if($progFilter)
         <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/25">
             {{ $progFilter }}
-            <a href="{{ route('admin.alumni.index', array_merge(request()->except('program','page'))) }}" class="ml-0.5 opacity-60 hover:opacity-100">✕</a>
+            <a href="{{ route('admin.alumni.directory.index', array_merge(request()->except('program','page'))) }}" class="ml-0.5 opacity-60 hover:opacity-100">✕</a>
         </span>
         @endif
     </div>
@@ -212,7 +235,7 @@
                     @foreach($alumni as $a)
                     @php $initial = strtoupper(substr($a->full_name, 0, 1)); @endphp
                     <tr class="hover:bg-gray-50/60 dark:hover:bg-white/[0.02] transition-colors group cursor-pointer"
-                        onclick="window.location='{{ route('admin.alumni.show', $a) }}'">
+                        onclick="window.location='{{ route('admin.alumni.directory.show', $a) }}'">
                         <td class="px-5 py-3.5">
                             <div class="flex items-center gap-3">
                                 <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-100 to-indigo-100 dark:from-violet-900/30 dark:to-indigo-900/30 text-violet-700 dark:text-violet-400 flex items-center justify-center text-sm font-bold flex-shrink-0">
@@ -262,14 +285,16 @@
                         </td>
                         <td class="px-5 py-3.5 text-right" onclick="event.stopPropagation()">
                             <div class="flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <a href="{{ route('admin.alumni.show', $a) }}" title="View profile"
+                                <a href="{{ route('admin.alumni.directory.show', $a) }}" title="View profile"
                                    class="w-8 h-8 inline-flex items-center justify-center rounded-lg text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-500/10 transition-colors">
                                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                                 </a>
-                                <a href="{{ route('admin.alumni.edit', $a) }}" title="Edit"
+                                @can('manage_alumni')
+                                <a href="{{ route('admin.alumni.directory.edit', $a) }}" title="Edit"
                                    class="w-8 h-8 inline-flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors">
                                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                                 </a>
+                                @endcan
                             </div>
                         </td>
                     </tr>
@@ -292,13 +317,13 @@
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
                 </svg>
             </div>
-            @if($search || $yearFilter || $progFilter)
+            @if($search || $yearFilter || $progFilter || request('industry') || $removalFilter)
             <p class="text-sm font-semibold text-gray-700 dark:text-gray-200">No alumni match your filters</p>
-            <p class="text-xs text-gray-400 mt-1">Try adjusting or <a href="{{ route('admin.alumni.index') }}" class="text-emerald-600 hover:underline">clearing the filters</a>.</p>
+            <p class="text-xs text-gray-400 mt-1">Try adjusting or <a href="{{ route('admin.alumni.directory.index') }}" class="text-emerald-600 hover:underline">clearing the filters</a>.</p>
             @else
             <p class="text-sm font-semibold text-gray-700 dark:text-gray-200">No alumni records yet</p>
             <p class="text-xs text-gray-400 mt-1">Graduate a final-year class to create alumni records automatically.</p>
-            <a href="{{ route('admin.alumni.create') }}" class="inline-flex items-center gap-2 mt-4 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors">
+            <a href="{{ route('admin.alumni.directory.create') }}" class="inline-flex items-center gap-2 mt-4 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Add manually
             </a>
@@ -365,9 +390,11 @@
                                     <a :href="a.show_url" title="View" class="w-8 h-8 inline-flex items-center justify-center rounded-lg text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-500/10 transition-colors">
                                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                                     </a>
+                                    @can('manage_alumni')
                                     <a :href="a.edit_url" title="Edit" class="w-8 h-8 inline-flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors">
                                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                                     </a>
+                                    @endcan
                                 </div>
                             </td>
                         </tr>
@@ -378,52 +405,6 @@
     </div>
 
 </div>{{-- end main card --}}
-
-{{-- Bulk SMS Modal --}}
-<div x-data="{ open:false, year:'{{ $yearFilter ?? '' }}' }" @open-bulk-sms.window="open=true" x-show="open" x-cloak
-     class="fixed inset-0 z-50 flex items-center justify-center p-4"
-     @keydown.escape.window="open=false">
-    <div class="fixed inset-0 bg-black/50 backdrop-blur-sm" @click="open=false"></div>
-    <div class="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl max-w-md w-full p-6 z-10 border border-gray-200 dark:border-white/10" @click.stop>
-        <div class="flex items-center gap-3 mb-5">
-            <div class="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/30 flex items-center justify-center flex-shrink-0">
-                <svg class="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
-            </div>
-            <div>
-                <h3 class="text-base font-bold text-gray-900 dark:text-white">Bulk SMS to Alumni</h3>
-                <p class="text-xs text-gray-500 mt-0.5">Send a message to all alumni or a specific cohort</p>
-            </div>
-            <button @click="open=false" class="ml-auto w-8 h-8 flex items-center justify-center rounded-xl text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-            </button>
-        </div>
-        <form method="POST" action="{{ route('admin.alumni.bulk-sms') }}" class="space-y-4">
-            @csrf
-            <div>
-                <label class="form-label">Cohort Year <span class="text-gray-400 font-normal">(optional)</span></label>
-                <select name="year" x-model="year" class="form-input w-full">
-                    <option value="">All cohorts</option>
-                    @foreach($years as $yr)
-                    <option value="{{ $yr }}">{{ $yr }}</option>
-                    @endforeach
-                </select>
-                <p class="text-xs text-gray-400 mt-1" x-text="year ? 'Sending to ' + year + ' cohort only' : 'Sending to all alumni with phone numbers'"></p>
-            </div>
-            <div>
-                <label class="form-label">Message <span class="text-red-500">*</span></label>
-                <textarea name="message" required rows="4" maxlength="320" class="form-input w-full resize-none" placeholder="Type your message…"></textarea>
-                <p class="text-xs text-gray-400 mt-1">Max 320 characters · {{ $withPhone }} alumni have phone numbers</p>
-            </div>
-            <div class="flex gap-3 pt-1">
-                <button type="button" @click="open=false" class="btn-secondary flex-1">Cancel</button>
-                <button type="submit" class="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
-                    Send SMS
-                </button>
-            </div>
-        </form>
-    </div>
-</div>
 
 </div>
 @endsection

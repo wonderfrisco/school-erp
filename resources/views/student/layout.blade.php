@@ -34,6 +34,9 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>@yield('title', 'Student Portal') — {{ current_school()?->name ?? 'School ERP' }}</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
     <script src="https://cdn.tailwindcss.com"></script>
     <script>tailwind.config = { darkMode: 'class' }</script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -217,6 +220,20 @@
                 <span x-show="!sidebarCollapsed" x-cloak>My Planner</span>
             </a>
 
+            <a href="{{ route('student.mentors') }}" data-flyout="Alumni Mentors"
+               class="flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-colors {{ str_starts_with($r,'student.mentors') ? 'bg-green-600 text-white' : 'text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800' }}"
+               :class="sidebarCollapsed ? 'justify-center' : ''">
+                <svg class="w-5 h-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422A12.083 12.083 0 0121 17.5c-2.67.97-5.53 1.5-9 1.5s-6.33-.53-9-1.5a12.083 12.083 0 012.84-6.922L12 14z"/></svg>
+                <span x-show="!sidebarCollapsed" x-cloak>Alumni Mentors</span>
+            </a>
+
+            <a href="{{ route('student.opportunities') }}" data-flyout="Opportunities"
+               class="flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-colors {{ str_starts_with($r,'student.opportunities') ? 'bg-green-600 text-white' : 'text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800' }}"
+               :class="sidebarCollapsed ? 'justify-center' : ''">
+                <svg class="w-5 h-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+                <span x-show="!sidebarCollapsed" x-cloak>Opportunities</span>
+            </a>
+
             <a href="{{ route('student.tutoring') }}" data-flyout="Peer Tutoring"
                class="flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-colors {{ str_starts_with($r,'student.tutoring') ? 'bg-green-600 text-white' : 'text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800' }}"
                :class="sidebarCollapsed ? 'justify-center' : ''">
@@ -267,23 +284,8 @@
             @endif {{-- end admitted --}}
         </nav>
 
-        {{-- Bottom: dark toggle + logout --}}
+        {{-- Bottom: logout --}}
         <div class="p-3 border-t border-gray-200 dark:border-slate-700/60 flex-shrink-0 space-y-1">
-            {{-- Dark mode toggle --}}
-            <button @click="toggleDark()" data-flyout="Toggle Theme"
-                    class="flex items-center gap-3 w-full px-3 py-2 rounded-xl text-sm font-medium text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors"
-                    :class="sidebarCollapsed ? 'justify-center' : ''">
-                {{-- Moon (show in light mode) --}}
-                <svg x-show="!darkMode" class="w-5 h-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
-                </svg>
-                {{-- Sun (show in dark mode) --}}
-                <svg x-show="darkMode" x-cloak class="w-5 h-5 flex-shrink-0 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707M17.657 17.657l-.707-.707M6.343 6.343l-.707-.707M12 8a4 4 0 100 8 4 4 0 000-8z"/>
-                </svg>
-                <span x-show="!sidebarCollapsed" x-cloak x-text="darkMode ? 'Light Mode' : 'Dark Mode'"></span>
-            </button>
-
             {{-- Logout --}}
             <form method="POST" action="{{ route('student.logout') }}">
                 @csrf
@@ -308,8 +310,8 @@
             <h1 class="text-base font-semibold text-gray-900 dark:text-white">@yield('page_title', 'Dashboard')</h1>
 
             <div class="flex items-center gap-1">
-                {{-- Dark toggle (header — visible when sidebar collapsed) --}}
-                <button @click="toggleDark()" x-show="sidebarCollapsed || isMobile"
+                {{-- Dark toggle --}}
+                <button @click="toggleDark()"
                         class="p-1.5 rounded-lg text-gray-500 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors">
                     <svg x-show="!darkMode" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>

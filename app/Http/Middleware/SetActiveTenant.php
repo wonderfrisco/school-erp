@@ -13,7 +13,8 @@ class SetActiveTenant
         // Check all guards — admin/staff use 'web', students use 'student_portal', parents use 'parent_portal'
         $user = $request->user()                          // web guard
              ?? auth('student_portal')->user()             // student portal guard
-             ?? auth('parent_portal')->user();             // parent portal guard
+             ?? auth('parent_portal')->user()              // parent portal guard
+             ?? auth('alumni_portal')->user();             // alumni portal guard
 
         if ($user && $user->school_id) {
             $school = School::find($user->school_id);

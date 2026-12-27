@@ -30,6 +30,7 @@ use App\Models\StudentDownload;
 use App\Repositories\Contracts\StudentRepositoryContract;
 use App\Services\AdmissionLetterService;
 use App\Services\AdmissionService;
+use App\Services\AlumniService;
 use App\Services\AuditService;
 use App\Services\EnrolmentService;
 use App\Services\HouseService;
@@ -65,6 +66,7 @@ class AdmissionController extends Controller
         private AdmissionService $admissionService,
         private AuditService $auditService,
         private EnrolmentService $enrolment,
+        private AlumniService $alumni,
     ) {}
 
     /**
@@ -1318,7 +1320,6 @@ class AdmissionController extends Controller
         $request->validate([
             'type' => 'required|in:graduate,withdraw,transfer',
             'graduation_year' => 'nullable|integer|min:1980|max:'.(date('Y') + 1),
-            'create_alumni' => 'nullable|boolean',
             'reason' => 'nullable|string|max:500',
             'destination_school' => 'nullable|string|max:200',
             'certificate_number' => 'nullable|string|max:100',
@@ -1357,23 +1358,12 @@ class AdmissionController extends Controller
 
         $this->enrolment->graduateAll([$student->id]);
 
-        if ($request->boolean('create_alumni', true)) {
-            Alumni::firstOrCreate(
-                ['school_id' => $student->school_id, 'student_id' => $student->id],
-                [
-                    'full_name' => $student->full_name,
-                    'index_number' => $student->index_number,
-                    'graduation_year' => (string) $gradYear,
-                    'phone_number' => $student->contact,
-                    'program' => $student->program?->name,
-                    'status' => 'active',
-                ]
-            );
-        }
+        // Every graduate becomes an alumnus automatically (record + portal account).
+        $this->alumni->createFromGraduation($student, $gradYear);
 
         $this->auditService->log('student.graduated', $student, null, [
             'graduation_year' => $gradYear,
-            'create_alumni' => $request->boolean('create_alumni', true),
+            'alumni_created' => true,
         ]);
     }
 

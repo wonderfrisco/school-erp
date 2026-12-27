@@ -871,16 +871,76 @@ $f = function (string $title, array $links): string {
 {{-- ── ALUMNI ── --}}
 @can('view_alumni')
 <div class="nav-section">Alumni</div>
-    <a href="{{ route('admin.alumni.index') }}" class="nav-item {{ $is('admin.alumni') ? 'active' : '' }}"
-        data-flyout="{{ $f('Alumni', ['Registry' => route('admin.alumni.index'), 'Overview' => route('admin.alumni.index')]) }}">
-        <div class="nav-icon {{ $ic['cyan'] }}">
+    @php
+        $alumniOpen = $is('admin.alumni');
+        $alumniPending = auth()->user()->can('approve_alumni_signups') ? \App\Models\Alumni::pending()->count() : 0;
+        $canManageAlumni = auth()->user()->can('manage_alumni');
+        $alumniMentorsPending = $canManageAlumni ? \App\Models\AlumniMentor::where('status', 'pending')->count() : 0;
+        $alumniOppsPending = $canManageAlumni ? \App\Models\AlumniOpportunity::where('status', 'pending')->count() : 0;
+    @endphp
+    <div x-data="{ open: {{ $alumniOpen ? 'true' : 'false' }} }">
+        <button @click="open=!open" class="nav-item {{ $alumniOpen ? 'active' : '' }}"
+            data-flyout="{{ $f('Alumni', array_filter([
+                'Overview' => route('admin.alumni.overview'),
+                'Analytics' => route('admin.alumni.analytics'),
+                'Directory' => route('admin.alumni.directory.index'),
+                'Year Groups' => route('admin.alumni.year-groups.index'),
+                'Association' => route('admin.alumni.association.index'),
+                'Dues' => auth()->user()->can('manage_alumni_finance') ? route('admin.alumni.dues.index') : null,
+                'Fundraising' => auth()->user()->can('manage_alumni_finance') ? route('admin.alumni.fundraising.index') : null,
+                'Mentorship' => auth()->user()->can('manage_alumni') ? route('admin.alumni.mentorship.index') : null,
+                'Opportunities' => auth()->user()->can('manage_alumni') ? route('admin.alumni.opportunities.index') : null,
+                'Communication' => auth()->user()->can('send_alumni_messages') ? route('admin.alumni.communication.index') : null,
+                'Import' => auth()->user()->can('manage_alumni') ? route('admin.alumni.import.index') : null,
+                'Settings' => route('admin.alumni.settings'),
+            ])) }}">
+            <div class="nav-icon {{ $ic['cyan'] }}">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                     d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
             </svg>
         </div>
-        <span class="nav-item-text">Alumni</span>
-    </a>
+            <span class="nav-item-text">
+                Alumni
+                @if($alumniPending > 0)<span class="nav-badge">{{ $alumniPending }}</span>@endif
+            </span>
+            <svg :class="{ 'rotate-90': open }" class="nav-chevron" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <div x-show="open" x-collapse class="nav-sub-group mt-0.5 space-y-0.5">
+            <a href="{{ route('admin.alumni.overview') }}" class="nav-sub-item {{ $is('admin.alumni.overview') ? 'active' : '' }}">Overview</a>
+            <a href="{{ route('admin.alumni.analytics') }}" class="nav-sub-item {{ $is('admin.alumni.analytics') ? 'active' : '' }}">Analytics</a>
+            <a href="{{ route('admin.alumni.directory.index') }}" class="nav-sub-item {{ $is('admin.alumni.directory') ? 'active' : '' }}">Directory</a>
+            <a href="{{ route('admin.alumni.year-groups.index') }}" class="nav-sub-item {{ $is('admin.alumni.year-groups') ? 'active' : '' }}">Year Groups</a>
+            <a href="{{ route('admin.alumni.association.index') }}" class="nav-sub-item {{ $is('admin.alumni.association') ? 'active' : '' }}">Association</a>
+            @can('manage_alumni_finance')
+            <a href="{{ route('admin.alumni.dues.index') }}" class="nav-sub-item {{ $is('admin.alumni.dues') ? 'active' : '' }}">Dues</a>
+            <a href="{{ route('admin.alumni.fundraising.index') }}" class="nav-sub-item {{ $is('admin.alumni.fundraising') ? 'active' : '' }}">Fundraising</a>
+            @endcan
+            @can('approve_alumni_signups')
+            <a href="{{ route('admin.alumni.signups.index') }}" class="nav-sub-item {{ $is('admin.alumni.signups') ? 'active' : '' }}">
+                Pending Sign-ups
+                @if($alumniPending > 0)<span class="nav-badge" style="background:rgba(245,158,11,.85)">{{ $alumniPending }}</span>@endif
+            </a>
+            @endcan
+            @can('manage_alumni')
+            <a href="{{ route('admin.alumni.mentorship.index') }}" class="nav-sub-item {{ $is('admin.alumni.mentorship') ? 'active' : '' }}">
+                Mentorship
+                @if($alumniMentorsPending > 0)<span class="nav-badge" style="background:rgba(245,158,11,.85)">{{ $alumniMentorsPending }}</span>@endif
+            </a>
+            <a href="{{ route('admin.alumni.opportunities.index') }}" class="nav-sub-item {{ $is('admin.alumni.opportunities') ? 'active' : '' }}">
+                Opportunities
+                @if($alumniOppsPending > 0)<span class="nav-badge" style="background:rgba(245,158,11,.85)">{{ $alumniOppsPending }}</span>@endif
+            </a>
+            @endcan
+            @can('send_alumni_messages')
+            <a href="{{ route('admin.alumni.communication.index') }}" class="nav-sub-item {{ $is('admin.alumni.communication') ? 'active' : '' }}">Communication</a>
+            @endcan
+            @can('manage_alumni')
+            <a href="{{ route('admin.alumni.import.index') }}" class="nav-sub-item {{ $is('admin.alumni.import') ? 'active' : '' }}">Import</a>
+            @endcan
+            <a href="{{ route('admin.alumni.settings') }}" class="nav-sub-item {{ $is('admin.alumni.settings') ? 'active' : '' }}">Settings</a>
+        </div>
+    </div>
 @endcan
 
 {{-- ── LETTERS ── --}}

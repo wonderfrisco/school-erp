@@ -61,7 +61,7 @@ class RolesPermissionsSeeder extends Seeder
             // Staff
             'manage_staff', 'view_staff',
             // Alumni
-            'manage_alumni', 'view_alumni',
+            'manage_alumni', 'view_alumni', 'send_alumni_messages', 'approve_alumni_signups', 'manage_alumni_finance',
             // Events
             'manage_events', 'view_events',
             // Certificates & Transcripts
@@ -134,7 +134,7 @@ class RolesPermissionsSeeder extends Seeder
                 'send_sms', 'send_announcements', 'manage_messaging',
                 'manage_documents', 'view_documents', 'approve_documents', 'upload_documents',
                 'manage_staff', 'view_staff',
-                'manage_alumni', 'view_alumni',
+                'manage_alumni', 'view_alumni', 'send_alumni_messages', 'approve_alumni_signups', 'manage_alumni_finance',
                 'manage_events', 'view_events',
                 'generate_certificates', 'generate_transcripts', 'approve_transcript_requests',
                 'generate_id_cards',

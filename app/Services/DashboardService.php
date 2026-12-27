@@ -47,7 +47,7 @@ class DashboardService
             $user->can('manage_finance') => 'finance',
             $user->can('manage_health') => 'health',
             $user->can('manage_library') => 'librarian',
-            $user->can('manage_inventory') => 'storekeeper',
+            $user->can('view_inventory') => 'storekeeper',
             $user->can('manage_pta') => 'pta',
             $user->can('manage_houses') && ! $user->staff?->house_id => 'senior_house',
             (bool) $user->staff?->house_id => 'house_master',

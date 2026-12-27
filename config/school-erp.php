@@ -108,6 +108,64 @@ return [
         'max_consecutive_periods' => 4,
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Alumni profiles
+    |--------------------------------------------------------------------------
+    | Fixed lists so career and education data can be counted and charted.
+    */
+    'alumni' => [
+        // Estimated cost of one SMS part (GHS), for campaign cost estimates. Schools can override it.
+        'sms_price' => 0.03,
+
+        // Ready-made campaign messages; staff edit before sending.
+        'sms_templates' => [
+            'Homecoming'      => 'Dear old student, our homecoming is on [DATE] at the school. Come and reconnect with your year group! ',
+            'AGM notice'      => 'Notice: The association AGM takes place on [DATE] at [VENUE]. All members are invited.',
+            'Dues reminder'   => 'Reminder: association dues for this year are now due. You can pay on the alumni portal. Thank you!',
+            'Fundraising'     => 'Help us give back! Support our latest school project on the alumni portal. Every gift counts.',
+            'Condolence'      => 'With deep sorrow we announce the passing of [NAME], Class of [YEAR]. Funeral details: [DETAILS].',
+        ],
+
+        // Online donation limits (GHS)
+        'donation_min' => 1,
+        'donation_max' => 100000,
+
+        // Suggested titles; any title can be typed in.
+        'officer_positions' => [
+            'President', 'Vice President', 'General Secretary', 'Assistant Secretary',
+            'Treasurer', 'Financial Secretary', 'Organiser', 'Public Relations Officer',
+            "Women's Commissioner", 'Year Group Leader', 'Assistant Year Group Leader',
+        ],
+        'industries' => [
+            'Agriculture', 'Banking & Finance', 'Construction & Real Estate', 'Creative Arts & Media',
+            'Education', 'Energy & Mining', 'Engineering', 'Government & Public Service', 'Healthcare',
+            'Hospitality & Tourism', 'Information Technology', 'Law', 'Manufacturing', 'Military & Security',
+            'NGO & Development', 'Religious Ministry', 'Retail & Trade', 'Science & Research',
+            'Telecommunications', 'Transport & Logistics', 'Self-employed / Entrepreneur', 'Student', 'Other',
+        ],
+        'education_levels' => [
+            'certificate' => 'Certificate',
+            'diploma'     => 'Diploma',
+            'hnd'         => 'HND',
+            'bachelor'    => "Bachelor's degree",
+            'master'      => "Master's degree",
+            'doctorate'   => 'Doctorate (PhD)',
+            'professional'=> 'Professional qualification',
+            'other'       => 'Other',
+        ],
+        // What other alumni see once someone opts into the directory.
+        'privacy_defaults' => [
+            'show_phone'    => false,
+            'show_email'    => false,
+            'show_work'     => true,
+            'show_location' => true,
+            'show_photo'    => true,
+        ],
+        'max_education_entries' => 10,
+        'photo_max_kb'          => 2048,
+    ],
+
     'documents' => [
         'currency'           => 'GHS',
         'pdf_system_name'    => 'School ERP',

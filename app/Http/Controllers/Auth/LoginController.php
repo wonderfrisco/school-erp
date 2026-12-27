@@ -45,13 +45,19 @@ class LoginController extends Controller {
             throw ValidationException::withMessages(['login' => 'Your account is inactive. Contact admin.']);
         }
 
-        $request->session()->regenerate();
-
-        // Redirect parent users to parent portal, not admin panel
-        if ($user->role === 'parent') {
+        // Portal accounts (parents, students, alumni) must never reach the staff panel.
+        // Student accounts have predictable emails and date-of-birth passwords.
+        $portalMessages = [
+            'parent'  => 'Please use the Parent Portal to log in.',
+            'student' => 'Please use the Student Portal to log in.',
+            'alumni'  => 'Please use the Alumni Portal to log in.',
+        ];
+        if (isset($portalMessages[$user->role])) {
             Auth::logout();
-            throw ValidationException::withMessages(['login' => 'Please use the Parent Portal to log in.']);
+            throw ValidationException::withMessages(['login' => $portalMessages[$user->role]]);
         }
+
+        $request->session()->regenerate();
 
         return redirect()->intended(route('admin.dashboard'));
     }

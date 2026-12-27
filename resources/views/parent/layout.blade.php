@@ -8,6 +8,9 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>@yield('page_title','Dashboard') — Parent Portal</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
     <script src="https://cdn.tailwindcss.com"></script>
     <script>tailwind.config = { darkMode: 'class' }</script>
     <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -109,9 +112,19 @@
 
         {{-- Smart child switcher (multi-child) --}}
         @if($allGuardians->count() > 1)
-        <div class="px-3 py-2 border-b border-gray-100 dark:border-slate-700/60">
-            <p class="text-[9px] font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider mb-1.5">Other Children</p>
-            <div class="space-y-1">
+        <div class="px-3 py-2 border-b border-gray-100 dark:border-slate-700/60" x-data="{ childrenOpen: false }">
+            <button type="button" @click="childrenOpen = !childrenOpen"
+                    class="w-full flex items-center justify-between mb-1.5">
+                <span class="text-[9px] font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider">
+                    Other Children ({{ $allGuardians->count() - 1 }})
+                </span>
+                <svg class="w-3 h-3 text-gray-400 transition-transform flex-shrink-0" :class="childrenOpen ? 'rotate-180' : ''"
+                     fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+                </svg>
+            </button>
+            <div x-show="childrenOpen" x-cloak x-transition
+                 class="space-y-1 max-h-[160px] overflow-y-auto">
                 @foreach($allGuardians as $g)
                 @if($g->student && $g->id != $activeGId)
                 @php
@@ -186,16 +199,8 @@
             @endforeach
         </nav>
 
-        {{-- Dark mode + User + logout --}}
+        {{-- User + logout --}}
         <div class="px-3 py-3 border-t border-gray-100 dark:border-slate-700/60 space-y-1">
-            {{-- Dark mode toggle --}}
-            <button @click="darkMode = !darkMode; localStorage.setItem('parent-dark', darkMode)"
-                    class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors">
-                <svg x-show="!darkMode" class="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
-                <svg x-show="darkMode" x-cloak class="w-4 h-4 flex-shrink-0 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707M17.657 17.657l-.707-.707M6.343 6.343l-.707-.707M12 8a4 4 0 100 8 4 4 0 000-8z"/></svg>
-                <span x-text="darkMode ? 'Light Mode' : 'Dark Mode'"></span>
-            </button>
-
             <div class="flex items-center gap-2.5 px-2 py-2">
                 <div class="w-7 h-7 rounded-full bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 flex items-center justify-center text-[11px] font-bold flex-shrink-0">
                     {{ strtoupper(substr($user->name,0,1)) }}
@@ -238,6 +243,11 @@
                 @endif
             </div>
             <div class="flex items-center gap-3">
+                <button @click="darkMode = !darkMode; localStorage.setItem('parent-dark', darkMode)"
+                        class="w-8 h-8 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 transition-colors">
+                    <svg x-show="!darkMode" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+                    <svg x-show="darkMode" x-cloak class="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707M17.657 17.657l-.707-.707M6.343 6.343l-.707-.707M12 8a4 4 0 100 8 4 4 0 000-8z"/></svg>
+                </button>
                 <a href="{{ route('parent.notifications') }}"
                    class="w-8 h-8 flex items-center justify-center rounded-xl hover:bg-slate-100 text-slate-500 transition-colors">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>

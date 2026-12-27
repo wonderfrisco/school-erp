@@ -2,36 +2,36 @@
 namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
-use App\Models\{Student, AdmissionPayment};
+use App\Models\{Student, AdmissionPayment, AlumniDonation, AlumniDuePayment, FeePayment};
+use App\Services\AlumniDonationService;
+use App\Services\AlumniDuesService;
+use App\Services\PaymentGatewayService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\{Auth, Http, Log};
+use Illuminate\Support\Facades\{Auth, DB, Http, Log};
 use Illuminate\Support\Str;
 
 class PaymentController extends Controller
 {
+    public function __construct(private PaymentGatewayService $gateways) {}
+
     private function gatewayFor(object $school): string
     {
-        return $school->getSetting('default_payment_gateway', 'paystack');
+        return $this->gateways->gatewayFor($school);
     }
 
     private function paystackSecretFor(object $school): string
     {
-        $key = $school->getSetting('paystack_secret_key', '');
-        return $key ?: config('services.paystack.secret_key', '');
+        return $this->gateways->paystackSecret($school);
     }
 
     private function paystackPublicFor(object $school): string
     {
-        $key = $school->getSetting('paystack_public_key', '');
-        return $key ?: config('services.paystack.public_key', '');
+        return $this->gateways->paystackPublic($school);
     }
 
     private function hubtelCredentials(object $school): array
     {
-        return [
-            'id'     => $school->getSetting('hubtel_client_id', ''),
-            'secret' => $school->getSetting('hubtel_client_secret', ''),
-        ];
+        return $this->gateways->hubtelCredentials($school);
     }
 
     private function resolveFee(Student $student): float
@@ -177,7 +177,7 @@ class PaymentController extends Controller
                     'callbackUrl'           => route('paystack.webhook'),
                     'returnUrl'             => route('student.payment.callback'),
                     'cancellationUrl'       => route('student.payment'),
-                    'merchantAccountNumber' => $creds['id'],
+                    'merchantAccountNumber' => $creds['merchant'],
                     'clientReference'       => $reference,
                 ]);
         } catch (\Throwable $e) {
@@ -200,18 +200,14 @@ class PaymentController extends Controller
         return back()->withErrors(['payment' => $errMsg . ' Please try again or contact support.']);
     }
 
-    /** Callback after payment redirect (both gateways) */
+    /**
+     * Where the gateway sends the payer's browser back to. The query string is
+     * only used to find the reference: whether it was paid is asked of the
+     * gateway itself, server to server.
+     */
     public function callback(Request $request)
     {
-        if ($request->has('clientReference')) {
-            return $this->callbackHubtel($request);
-        }
-        return $this->callbackPaystack($request);
-    }
-
-    private function callbackPaystack(Request $request)
-    {
-        $reference = $request->query('reference') ?? $request->query('trxref');
+        $reference = $request->query('clientReference') ?? $request->query('reference') ?? $request->query('trxref');
 
         if (!$reference) {
             return redirect()->route('student.login')
@@ -220,225 +216,136 @@ class PaymentController extends Controller
 
         $payment = AdmissionPayment::where('reference', $reference)->first();
         if (!$payment) {
-            Log::warning('Paystack callback: payment record not found', ['reference' => $reference]);
+            Log::warning('Admission payment callback: record not found', ['reference' => $reference]);
             return redirect()->route('student.login')->with('info', 'Payment received — please log in to continue.');
         }
 
-        // Get the school from the payment record to read the correct secret key
-        $school    = $payment->student?->school;
-        $secretKey = $school ? $this->paystackSecretFor($school)
-                             : config('services.paystack.secret_key', '');
+        $school  = $this->gateways->schoolOf($payment);
+        $gateway = $request->has('clientReference') ? 'hubtel' : 'paystack';
 
-        try {
-            $response = Http::timeout(15)
-                ->withToken($secretKey)
-                ->get("https://api.paystack.co/transaction/verify/{$reference}");
-        } catch (\Throwable $e) {
-            Log::error('Paystack verify connection error', ['error' => $e->getMessage()]);
-            return redirect()->route('student.login')->with('info', 'Payment received — please log in to continue.');
-        }
+        if ($payment->status !== 'success') {
+            $result = $school
+                ? $this->gateways->verify($school, $gateway, $reference, (float) $payment->amount)
+                : $this->gateways->verifyPaystack(null, $reference, (float) $payment->amount);
 
-        $data   = $response->json('data') ?? [];
-        $status = $data['status'] ?? 'failed';
-
-        if ($status === 'success') {
-            $payment->update([
-                'status'         => 'success',
-                'transaction_id' => $data['id'] ?? null,
-                'channel'        => $data['channel'] ?? null,
-                'paystack_data'  => $data,
-                'paid_at'        => now(),
-            ]);
-
-            $student = $payment->student;
-            if ($student && $student->admission_status === 'imported') {
-                $student->update(['admission_status' => 'form_pending']);
+            if ($result->isError()) {
+                // No answer from the gateway: change nothing; the webhook (or a retry) will settle it.
+                return redirect()->route('student.login')
+                    ->with('info', 'We are confirming your payment with the payment provider. Please log in again in a few minutes.');
             }
 
-            $user = Auth::guard('student_portal')->user();
-            if (!$user && $student?->user) {
-                Auth::guard('student_portal')->login($student->user);
-                $request->session()->regenerate();
+            if ($result->isUnpaid()) {
+                $payment->update(['status' => 'failed', 'paystack_data' => $result->data ?: null]);
+                return redirect()->route('student.login')
+                    ->withErrors(['index_number' => 'Payment was not successful. Please log in and try again.']);
             }
 
-            Auth::guard('student_portal')->logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
-
-            return redirect()->route('student.login')
-                ->with('success', 'Payment of ' . school_currency() . ' ' . number_format($payment->amount, 2) . ' confirmed! Please log in again to complete your admission form.');
+            $this->confirmAdmissionPayment($payment, $result->transactionId, $result->channel ?? $gateway, $result->data);
         }
 
-        $payment->update(['status' => 'failed', 'paystack_data' => $data]);
+        // Paid: send them back through login so the session picks up the new admission status.
+        Auth::guard('student_portal')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
         return redirect()->route('student.login')
-            ->withErrors(['index_number' => 'Payment was not successful. Please log in and try again.']);
+            ->with('success', 'Payment of ' . school_currency() . ' ' . number_format($payment->amount, 2) . ' confirmed! Please log in again to complete your admission form.');
     }
 
-    private function callbackHubtel(Request $request)
-    {
-        $reference = $request->query('clientReference');
-        $status    = strtolower($request->query('status', ''));
-
-        if (!$reference) {
-            return redirect()->route('student.login')
-                ->withErrors(['index_number' => 'Invalid payment reference. Please log in and try again.']);
-        }
-
-        $payment = AdmissionPayment::where('reference', $reference)->first();
-
-        if (!$payment) {
-            Log::warning('Hubtel callback: payment record not found', ['reference' => $reference]);
-            return redirect()->route('student.login')->with('info', 'Payment received — please log in to continue.');
-        }
-
-        if ($status === 'successful') {
-            $payment->update([
-                'status'         => 'success',
-                'transaction_id' => $request->query('transactionId'),
-                'channel'        => 'hubtel',
-                'paid_at'        => now(),
-            ]);
-
-            $student = $payment->student;
-            if ($student && $student->admission_status === 'imported') {
-                $student->update(['admission_status' => 'form_pending']);
-            }
-
-            $user = Auth::guard('student_portal')->user();
-            if (!$user && $student?->user) {
-                Auth::guard('student_portal')->login($student->user);
-                $request->session()->regenerate();
-            }
-
-            Auth::guard('student_portal')->logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
-
-            return redirect()->route('student.login')
-                ->with('success', 'Payment of ' . school_currency() . ' ' . number_format($payment->amount, 2) . ' confirmed! Please log in again to complete your admission form.');
-        }
-
-        $payment->update(['status' => 'failed']);
-        return redirect()->route('student.login')
-            ->withErrors(['index_number' => 'Payment was not successful. Please log in and try again.']);
-    }
-
-    /** Server-to-server webhook (Paystack + Hubtel) — handles both admission and fee payments */
+    /**
+     * Server-to-server notifications from both gateways, for admission and fee payments.
+     *  - Paystack: the body is trusted only with a valid HMAC signature, and the
+     *    amount/reference inside it must match our record.
+     *  - Hubtel: the body is NOT signed, so it is only a hint — the transaction
+     *    is looked up with Hubtel's status API before anything changes.
+     */
     public function webhook(Request $request)
     {
-        // Hubtel server-to-server callback
-        if ($request->has('Data') || $request->has('data')) {
-            $reference = $request->input('Data.ClientReference') ?? $request->input('data.ClientReference');
-            $status    = strtolower($request->input('Data.Status') ?? $request->input('ResponseCode', ''));
-            $txId      = $request->input('Data.TransactionId') ?? $request->input('data.TransactionId');
-
-            if ($reference && in_array($status, ['successful', '0000'])) {
-                if (str_starts_with($reference, 'FEE-')) {
-                    $this->webhookFeePayment($reference, $txId, 'hubtel');
-                } else {
-                    $this->webhookAdmissionPayment($reference, $txId);
-                }
-            }
-
-            return response('OK', 200);
+        if ($request->has('Data') || $request->has('data.ClientReference')) {
+            return $this->hubtelWebhook($request);
         }
 
-        // Paystack server-to-server webhook
         $rawBody   = $request->getContent();
-        $reference = $request->input('data.reference');
+        $reference = (string) $request->input('data.reference', '');
+        $payment   = $reference !== '' ? $this->gateways->findPayment($reference) : null;
+        $school    = $payment ? $this->gateways->schoolOf($payment) : null;
 
-        // Resolve the payment record (either admission or fee) to get the school's secret key
-        $payment = null;
-        $school  = null;
-        if ($reference) {
-            if (str_starts_with($reference, 'FEE-')) {
-                $payment = \App\Models\FeePayment::where('reference', $reference)->first();
-            } else {
-                $payment = AdmissionPayment::where('reference', $reference)->first();
-            }
-            $school = $payment?->student?->school;
-        }
-
-        $secretKey = $school ? $this->paystackSecretFor($school)
-                             : config('services.paystack.secret_key', '');
-
-        $hash = hash_hmac('sha512', $rawBody, $secretKey);
-        if ($hash !== $request->header('x-paystack-signature')) {
-            Log::warning('Paystack webhook signature mismatch');
+        $expected = hash_hmac('sha512', $rawBody, $this->gateways->paystackSecret($school));
+        if (!hash_equals($expected, (string) $request->header('x-paystack-signature'))) {
+            Log::warning('Paystack webhook signature mismatch', ['reference' => $reference]);
             return response('Invalid signature', 400);
         }
 
-        if ($request->input('event') === 'charge.success') {
-            $data = $request->input('data');
-            if ($payment && $payment->status !== 'success') {
-                if ($payment instanceof \App\Models\FeePayment) {
-                    $receiptNum = 'ONL-' . str_pad($payment->student_id, 4, '0', STR_PAD_LEFT)
-                                . '-' . now()->format('Ymd') . '-' . strtoupper(\Illuminate\Support\Str::random(4));
-                    $payment->update([
-                        'status'         => 'success',
-                        'transaction_id' => $data['id'] ?? null,
-                        'channel'        => $data['channel'] ?? null,
-                        'gateway_data'   => $data,
-                        'receipt_number' => $receiptNum,
-                        'paid_at'        => now(),
-                    ]);
-                    app(FeePaymentController::class)->createFinanceRecordFromWebhook($payment, $data['channel'] ?? null);
-                } else {
-                    $payment->update([
-                        'status'         => 'success',
-                        'transaction_id' => $data['id'] ?? null,
-                        'channel'        => $data['channel'] ?? null,
-                        'paystack_data'  => $data,
-                        'paid_at'        => now(),
-                    ]);
-                    $student = $payment->student;
-                    if ($student && $student->admission_status === 'imported') {
-                        $student->update(['admission_status' => 'form_pending']);
-                    }
-                }
-                Log::info('Paystack webhook processed', ['reference' => $reference, 'type' => $payment instanceof \App\Models\FeePayment ? 'fee' : 'admission']);
+        if ($request->input('event') === 'charge.success' && $payment && $payment->status !== 'success') {
+            $result = $this->gateways->checkPaystackData((array) $request->input('data'), $reference, (float) $payment->amount);
+            if ($result->isPaid()) {
+                $this->confirm($payment, $result->transactionId, $result->channel, $result->data);
+                Log::info('Paystack webhook processed', ['reference' => $reference]);
             }
         }
 
         return response('OK', 200);
     }
 
-    private function webhookAdmissionPayment(string $reference, ?string $txId): void
+    private function hubtelWebhook(Request $request)
     {
-        $payment = AdmissionPayment::where('reference', $reference)->first();
-        if ($payment && $payment->status !== 'success') {
-            $payment->update([
-                'status'         => 'success',
-                'transaction_id' => $txId,
-                'channel'        => 'hubtel',
-                'paid_at'        => now(),
-            ]);
-            $student = $payment->student;
-            if ($student && $student->admission_status === 'imported') {
-                $student->update(['admission_status' => 'form_pending']);
+        $reference = (string) ($request->input('Data.ClientReference') ?? $request->input('data.ClientReference') ?? '');
+        $payment   = $reference !== '' ? $this->gateways->findPayment($reference) : null;
+        $school    = $payment ? $this->gateways->schoolOf($payment) : null;
+
+        if ($payment && $school && $payment->status !== 'success') {
+            $result = $this->gateways->verifyHubtel($school, $reference, (float) $payment->amount);
+            if ($result->isPaid()) {
+                $this->confirm($payment, $result->transactionId, 'hubtel', $result->data);
+                Log::info('Hubtel webhook: payment confirmed', ['reference' => $reference]);
+            } else {
+                Log::warning('Hubtel webhook: status check did not confirm payment', ['reference' => $reference, 'state' => $result->state]);
             }
-            Log::info('Hubtel webhook: admission payment', ['reference' => $reference]);
         }
+
+        // Always 200 so Hubtel does not retry forever; nothing changes without a confirmed status.
+        return response('OK', 200);
     }
 
-    private function webhookFeePayment(string $reference, ?string $txId, string $channel): void
+    private function confirm(AdmissionPayment|FeePayment|AlumniDuePayment|AlumniDonation $payment, ?string $txId, ?string $channel, array $data): void
     {
-        $payment = \App\Models\FeePayment::where('reference', $reference)->first();
-        if ($payment && $payment->status !== 'success') {
-            $receiptNum = 'ONL-' . str_pad($payment->student_id, 4, '0', STR_PAD_LEFT)
-                        . '-' . now()->format('Ymd') . '-' . strtoupper(\Illuminate\Support\Str::random(4));
-            $payment->update([
+        match (true) {
+            $payment instanceof FeePayment       => app(FeePaymentController::class)->confirmOnlinePayment($payment, $txId, $channel, $data),
+            $payment instanceof AlumniDuePayment => app(AlumniDuesService::class)->confirm($payment, $txId, $channel, $data),
+            $payment instanceof AlumniDonation   => app(AlumniDonationService::class)->confirm($payment, $txId, $channel, $data),
+            default                              => $this->confirmAdmissionPayment($payment, $txId, $channel, $data),
+        };
+    }
+
+    /**
+     * Mark an admission payment paid exactly once, even if the browser return
+     * and the webhook arrive at the same moment. Returns false if it was
+     * already confirmed.
+     */
+    public function confirmAdmissionPayment(AdmissionPayment $payment, ?string $txId, ?string $channel, array $data = []): bool
+    {
+        return DB::transaction(function () use ($payment, $txId, $channel, $data) {
+            $locked = AdmissionPayment::withoutGlobalScopes()->lockForUpdate()->find($payment->id);
+            if (!$locked || $locked->status === 'success') {
+                return false;
+            }
+
+            $locked->update([
                 'status'         => 'success',
                 'transaction_id' => $txId,
                 'channel'        => $channel,
-                'receipt_number' => $receiptNum,
+                'paystack_data'  => $data ?: null,
                 'paid_at'        => now(),
             ]);
 
-            // Create FinancePayment so admin dashboard picks it up
-            app(FeePaymentController::class)->createFinanceRecordFromWebhook($payment, $channel);
+            $student = $locked->student;
+            if ($student && $student->admission_status === 'imported') {
+                $student->update(['admission_status' => 'form_pending']);
+            }
 
-            Log::info('Hubtel webhook: fee payment', ['reference' => $reference]);
-        }
+            $payment->setRawAttributes($locked->getAttributes(), true);
+
+            return true;
+        });
     }
 }

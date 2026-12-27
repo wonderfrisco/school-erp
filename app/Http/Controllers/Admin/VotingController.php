@@ -226,7 +226,7 @@ class VotingController extends Controller {
             $selectedVote->positions_count = $positions->count();
         }
 
-        $admittedStudents   = Student::admitted()->with('class')->orderBy('full_name')->get();
+        $admittedStudents   = $this->candidatePool($selectedVote);
         $excludedByPosition = $positions->mapWithKeys(fn($p) => [
             $p->id => $p->candidates->pluck('student_id')->all(),
         ]);
@@ -415,7 +415,7 @@ class VotingController extends Controller {
         $vote->positions_count = $positions->count();
         $filterPositionId = (int) request('position_id');
 
-        $admittedStudents   = Student::admitted()->with('class')->orderBy('full_name')->get();
+        $admittedStudents   = $this->candidatePool($vote);
         $excludedByPosition = $positions->mapWithKeys(fn($p) => [
             $p->id => $p->candidates->pluck('student_id')->all(),
         ]);
@@ -1101,6 +1101,21 @@ class VotingController extends Controller {
     }
 
     // ── Internal helpers ──────────────────────────────────────────────────────
+
+    /**
+     * Who can stand. Alumni elections: former students who are now active alumni
+     * (a candidate is linked to a student record). Otherwise: admitted students.
+     */
+    private function candidatePool(?Vote $vote)
+    {
+        if ($vote?->eligible_voters === 'alumni') {
+            $ids = \App\Models\Alumni::where('status', \App\Models\Alumni::STATUS_ACTIVE)->whereNotNull('student_id')->pluck('student_id');
+
+            return Student::whereIn('id', $ids)->with('class')->orderBy('full_name')->get();
+        }
+
+        return Student::admitted()->with('class')->orderBy('full_name')->get();
+    }
 
     private function notifyEligibleVoters(Vote $vote, $notification): void
     {

@@ -407,6 +407,7 @@ class SettingsController extends Controller
         $pgFlutterwaveEncKey = $school->getSetting('flutterwave_encryption_key', '');
         $pgHubtelClientId = $school->getSetting('hubtel_client_id', '');
         $pgHubtelClientSecret = $school->getSetting('hubtel_client_secret', '');
+        $pgHubtelMerchant = $school->getSetting('hubtel_merchant_account', '');
 
         // SMS gateway — per-provider credentials stored in school_settings
         $smsProvider = $school->getSetting('sms_provider', $school->sms_gateway ?? 'arkesel');
@@ -429,7 +430,7 @@ class SettingsController extends Controller
             'pgGateway',
             'pgPaystackPublic', 'pgPaystackSecret',
             'pgFlutterwavePublic', 'pgFlutterwaveSecret', 'pgFlutterwaveEncKey',
-            'pgHubtelClientId', 'pgHubtelClientSecret',
+            'pgHubtelClientId', 'pgHubtelClientSecret', 'pgHubtelMerchant',
             'smsProvider',
             'smsArkeselKey', 'smsArkeselSender',
             'smsHubtelClientId', 'smsHubtelClientSecret', 'smsHubtelSender',
@@ -452,6 +453,7 @@ class SettingsController extends Controller
             'flutterwave_encryption_key' => 'nullable|string|max:255',
             'hubtel_client_id' => 'nullable|string|max:255',
             'hubtel_client_secret' => 'nullable|string|max:255',
+            'hubtel_merchant_account' => 'nullable|string|max:50',
         ]);
 
         foreach ($data as $key => $value) {

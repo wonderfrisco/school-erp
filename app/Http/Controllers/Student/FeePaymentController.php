@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
 use App\Models\{Student, FeePayment, FeeCategory, FeeSchedule, FinanceCategory, FinancePayment};
+use App\Services\PaymentGatewayService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{Auth, DB, Http, Log};
 use Illuminate\Support\Str;
@@ -18,23 +19,21 @@ class FeePaymentController extends Controller
         return Student::where('user_id', $user->id)->with('school')->firstOrFail();
     }
 
+    public function __construct(private PaymentGatewayService $gateways) {}
+
     private function gatewayFor(object $school): string
     {
-        return $school->getSetting('default_payment_gateway', 'paystack');
+        return $this->gateways->gatewayFor($school);
     }
 
     private function paystackSecretFor(object $school): string
     {
-        $key = $school->getSetting('paystack_secret_key', '');
-        return $key ?: config('services.paystack.secret_key', env('PAYSTACK_SECRET_KEY', ''));
+        return $this->gateways->paystackSecret($school);
     }
 
     private function hubtelCredentials(object $school): array
     {
-        return [
-            'id'     => $school->getSetting('hubtel_client_id', ''),
-            'secret' => $school->getSetting('hubtel_client_secret', ''),
-        ];
+        return $this->gateways->hubtelCredentials($school);
     }
 
     /**
@@ -215,7 +214,7 @@ class FeePaymentController extends Controller
                     'callbackUrl'           => route('paystack.webhook'), // shared webhook handles both Paystack & Hubtel
                     'returnUrl'             => route('student.fees.pay.callback'),
                     'cancellationUrl'       => route('student.fees'),
-                    'merchantAccountNumber' => $creds['id'],
+                    'merchantAccountNumber' => $creds['merchant'],
                     'clientReference'       => $reference,
                 ]);
         } catch (\Throwable $e) {
@@ -233,17 +232,13 @@ class FeePaymentController extends Controller
 
     // ── Callbacks ────────────────────────────────────────────────
 
+    /**
+     * Where the gateway sends the payer back to. The query string only names
+     * the reference; whether it was paid is asked of the gateway itself.
+     */
     public function callback(Request $request)
     {
-        if ($request->has('clientReference')) {
-            return $this->callbackHubtel($request);
-        }
-        return $this->callbackPaystack($request);
-    }
-
-    private function callbackPaystack(Request $request)
-    {
-        $reference = $request->query('reference') ?? $request->query('trxref');
+        $reference = $request->query('clientReference') ?? $request->query('reference') ?? $request->query('trxref');
         if (!$reference) {
             return redirect()->route('student.fees')->withErrors(['payment' => 'Invalid payment reference.']);
         }
@@ -253,83 +248,80 @@ class FeePaymentController extends Controller
             return redirect()->route('student.fees')->with('info', 'Payment received — your balance will update shortly.');
         }
 
-        $school    = $payment->student?->school;
-        $secretKey = $school ? $this->paystackSecretFor($school)
-                             : config('services.paystack.secret_key', env('PAYSTACK_SECRET_KEY', ''));
+        $back = fn () => redirect()->route('student.fees', ['term_id' => $payment->term_id]);
 
-        try {
-            $response = Http::timeout(15)
-                ->withToken($secretKey)
-                ->get("https://api.paystack.co/transaction/verify/{$reference}");
-        } catch (\Throwable $e) {
-            Log::error('Fee payment verify error', ['error' => $e->getMessage()]);
-            return redirect()->route('student.fees')->with('info', 'Payment received — your balance will update shortly.');
-        }
+        return match ($this->settleFromCallback($payment, $request->has('clientReference') ? 'hubtel' : 'paystack')) {
+            'paid'    => $back()->with('success', 'Payment of ' . school_currency() . ' ' . number_format($payment->amount, 2) . ' confirmed!'),
+            'pending' => $back()->with('info', 'We are confirming your payment with the payment provider. Your balance will update shortly.'),
+            default   => $back()->withErrors(['payment' => 'Payment was not successful. Please try again.']),
+        };
+    }
 
-        $data   = $response->json('data') ?? [];
-        $status = $data['status'] ?? 'failed';
-
-        if ($status === 'success' && $payment->status !== 'success') {
-            $this->markSuccess($payment, $data['id'] ?? null, $data['channel'] ?? null, $data);
-
-            $msg = 'Payment of ' . school_currency() . ' ' . number_format($payment->amount, 2) . ' confirmed!';
-
-            return redirect()->route('student.fees', ['term_id' => $payment->term_id])
-                ->with('success', $msg);
-        }
-
+    /**
+     * Shared by the student and parent return pages.
+     * Returns 'paid', 'pending' (gateway did not answer — nothing changed) or 'failed'.
+     */
+    public function settleFromCallback(FeePayment $payment, string $gateway): string
+    {
         if ($payment->status === 'success') {
-            return redirect()->route('student.fees', ['term_id' => $payment->term_id])
-                ->with('success', 'Payment already confirmed.');
+            return 'paid';
         }
 
-        $payment->update(['status' => 'failed', 'gateway_data' => $data]);
-        return redirect()->route('student.fees', ['term_id' => $payment->term_id])
-            ->withErrors(['payment' => 'Payment was not successful. Please try again.']);
-    }
+        $school = $this->gateways->schoolOf($payment);
+        $result = $school
+            ? $this->gateways->verify($school, $gateway, $payment->reference, (float) $payment->amount)
+            : $this->gateways->verifyPaystack(null, $payment->reference, (float) $payment->amount);
 
-    private function callbackHubtel(Request $request)
-    {
-        $reference = $request->query('clientReference');
-        $status    = strtolower($request->query('status', ''));
-
-        if (!$reference) {
-            return redirect()->route('student.fees')->withErrors(['payment' => 'Invalid payment reference.']);
+        if ($result->isError()) {
+            return 'pending';
+        }
+        if ($result->isUnpaid()) {
+            $payment->update(['status' => 'failed', 'gateway_data' => $result->data ?: null]);
+            return 'failed';
         }
 
-        $payment = FeePayment::where('reference', $reference)->first();
-        if (!$payment) {
-            return redirect()->route('student.fees')->with('info', 'Payment received — your balance will update shortly.');
-        }
+        $this->confirmOnlinePayment($payment, $result->transactionId, $result->channel ?? $gateway, $result->data);
 
-        if ($status === 'successful' && $payment->status !== 'success') {
-            $this->markSuccess($payment, $request->query('transactionId'), 'hubtel', null);
-            return redirect()->route('student.fees', ['term_id' => $payment->term_id])
-                ->with('success', 'Payment of ' . school_currency() . ' ' . number_format($payment->amount, 2) . ' confirmed!');
-        }
-
-        if ($payment->status !== 'success') {
-            $payment->update(['status' => 'failed']);
-        }
-        return redirect()->route('student.fees', ['term_id' => $payment->term_id])
-            ->withErrors(['payment' => 'Payment was not successful. Please try again.']);
+        return 'paid';
     }
 
     // ── Mark Success + Allocate ──────────────────────────────────
 
-    private function markSuccess(FeePayment $payment, ?string $txId, ?string $channel, ?array $data): void
+    /**
+     * Mark an online fee payment paid and post it to Finance exactly once,
+     * even if the browser return and the webhook arrive together.
+     * Returns false if it was already confirmed.
+     */
+    public function confirmOnlinePayment(FeePayment $payment, ?string $txId, ?string $channel, ?array $data = null): bool
     {
-        $receiptNum = 'ONL-' . str_pad($payment->student_id, 4, '0', STR_PAD_LEFT)
-                    . '-' . now()->format('Ymd') . '-' . strtoupper(Str::random(4));
+        $receiptNum = null;
 
-        $payment->update([
-            'status'         => 'success',
-            'transaction_id' => $txId,
-            'channel'        => $channel,
-            'gateway_data'   => $data,
-            'receipt_number' => $receiptNum,
-            'paid_at'        => now(),
-        ]);
+        $confirmed = DB::transaction(function () use ($payment, $txId, $channel, $data, &$receiptNum) {
+            $locked = FeePayment::withoutGlobalScopes()->lockForUpdate()->find($payment->id);
+            if (!$locked || $locked->status === 'success') {
+                return false;
+            }
+
+            $receiptNum = 'ONL-' . str_pad($locked->student_id, 4, '0', STR_PAD_LEFT)
+                        . '-' . now()->format('Ymd') . '-' . strtoupper(Str::random(4));
+
+            $locked->update([
+                'status'         => 'success',
+                'transaction_id' => $txId,
+                'channel'        => $channel,
+                'gateway_data'   => $data ?: null,
+                'receipt_number' => $receiptNum,
+                'paid_at'        => now(),
+            ]);
+
+            $payment->setRawAttributes($locked->getAttributes(), true);
+
+            return true;
+        });
+
+        if (!$confirmed) {
+            return false;
+        }
 
         try {
             $this->allocateAndCreateFinanceRecords($payment, $channel);
@@ -347,20 +339,10 @@ class FeePaymentController extends Controller
                 'channel'  => $channel,
                 'receipt'  => $receiptNum,
                 'student'  => $payment->student?->full_name,
-            ], "Online payment of " . number_format($payment->amount, 2) . " via " . ucfirst($payment->gateway));
+            ], "Online payment of " . number_format($payment->amount, 2) . " via " . ucfirst((string) $payment->gateway));
         } catch (\Throwable $e) {}
-    }
 
-    public function createFinanceRecordFromWebhook(FeePayment $payment, ?string $channel): void
-    {
-        try {
-            $this->allocateAndCreateFinanceRecords($payment, $channel);
-        } catch (\Throwable $e) {
-            Log::error('Webhook: failed to allocate fee payment', [
-                'fee_payment_id' => $payment->id,
-                'error'          => $e->getMessage(),
-            ]);
-        }
+        return true;
     }
 
     /**

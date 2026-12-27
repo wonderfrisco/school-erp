@@ -24,6 +24,12 @@ return [
             'driver'   => 'session',
             'provider' => 'users',
         ],
+
+        // Alumni portal guard (SMS-code login)
+        'alumni_portal' => [
+            'driver'   => 'session',
+            'provider' => 'users',
+        ],
     ],
 
     'providers' => [

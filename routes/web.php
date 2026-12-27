@@ -2,7 +2,28 @@
 
 use App\Http\Controllers\Admin\AcademicController;
 use App\Http\Controllers\Admin\AdmissionController;
-use App\Http\Controllers\Admin\AlumniController;
+use App\Http\Controllers\Admin\Alumni\AssociationController as AlumniAssociationController;
+use App\Http\Controllers\Admin\Alumni\CommunicationController as AlumniCommunicationController;
+use App\Http\Controllers\Admin\Alumni\DuesController as AlumniDuesAdminController;
+use App\Http\Controllers\Admin\Alumni\FundraisingController as AlumniFundraisingController;
+use App\Http\Controllers\Admin\Alumni\ImportController as AlumniImportController;
+use App\Http\Controllers\Admin\Alumni\AnalyticsController as AlumniAnalyticsController;
+use App\Http\Controllers\Admin\Alumni\MentorshipController as AlumniMentorshipAdminController;
+use App\Http\Controllers\Admin\Alumni\OpportunityController as AlumniOpportunityAdminController;
+use App\Http\Controllers\Admin\Alumni\DirectoryController as AlumniDirectoryController;
+use App\Http\Controllers\Admin\Alumni\OverviewController as AlumniOverviewController;
+use App\Http\Controllers\Admin\Alumni\SignupController as AlumniSignupAdminController;
+use App\Http\Controllers\Admin\Alumni\YearGroupController as AlumniYearGroupController;
+use App\Http\Controllers\Alumni\AuthController as AlumniAuthController;
+use App\Http\Controllers\Alumni\DuesController as AlumniDuesController;
+use App\Http\Controllers\Alumni\ElectionController as AlumniElectionController;
+use App\Http\Controllers\Alumni\GivingController as AlumniGivingController;
+use App\Http\Controllers\Alumni\MentoringController as AlumniMentoringController;
+use App\Http\Controllers\Alumni\OpportunityController as AlumniOpportunityController;
+use App\Http\Controllers\Student\MentorController as StudentMentorController;
+use App\Http\Controllers\Student\OpportunityController as StudentOpportunityController;
+use App\Http\Controllers\Alumni\PortalController as AlumniPortalController;
+use App\Http\Controllers\Alumni\SignupController as AlumniSignupController;
 use App\Http\Controllers\Admin\AnnouncementController;
 use App\Http\Controllers\Admin\AttendanceCertificateController;
 use App\Http\Controllers\Admin\AttendanceController;
@@ -307,6 +328,10 @@ Route::prefix('student-portal')->name('student.')->group(function () {
         Route::delete('/planner/tasks/{task}', [PlannerController::class, 'destroyTask'])->name('planner.tasks.destroy');
 
         // Peer Tutoring
+        Route::get('/mentors', [StudentMentorController::class, 'index'])->name('mentors');
+        Route::post('/mentors/{mentor}/request', [StudentMentorController::class, 'store'])->name('mentors.request')->middleware('throttle:10,10');
+        Route::post('/mentors/requests/{mentorshipRequest}/cancel', [StudentMentorController::class, 'cancel'])->name('mentors.cancel');
+        Route::get('/opportunities', [StudentOpportunityController::class, 'index'])->name('opportunities');
         Route::get('/tutoring', [TutoringController::class, 'index'])->name('tutoring');
         Route::get('/tutoring/create', [TutoringController::class, 'create'])->name('tutoring.create');
         Route::post('/tutoring', [TutoringController::class, 'store'])->name('tutoring.store');
@@ -1238,14 +1263,96 @@ Route::prefix('admin')
 
         /* --- ALUMNI --- */
         Route::prefix('alumni')->name('alumni.')->group(function () {
-            Route::get('/', [AlumniController::class, 'index'])->name('index');
-            Route::get('/export/excel', [AlumniController::class, 'exportExcel'])->name('export.excel');
-            Route::get('/create', [AlumniController::class, 'create'])->name('create');
-            Route::post('/', [AlumniController::class, 'store'])->name('store');
-            Route::get('/{alumni}', [AlumniController::class, 'show'])->name('show');
-            Route::get('/{alumni}/edit', [AlumniController::class, 'edit'])->name('edit');
-            Route::put('/{alumni}', [AlumniController::class, 'update'])->name('update');
-            Route::post('/bulk-sms', [AlumniController::class, 'bulkSms'])->name('bulk-sms');
+            Route::get('/', [AlumniOverviewController::class, 'index'])->name('overview');
+
+            Route::prefix('directory')->name('directory.')->group(function () {
+                Route::get('/', [AlumniDirectoryController::class, 'index'])->name('index');
+                Route::get('/export/excel', [AlumniDirectoryController::class, 'exportExcel'])->name('export.excel');
+                Route::get('/create', [AlumniDirectoryController::class, 'create'])->name('create');
+                Route::post('/', [AlumniDirectoryController::class, 'store'])->name('store');
+                Route::get('/{alumni}', [AlumniDirectoryController::class, 'show'])->name('show');
+                Route::get('/{alumni}/edit', [AlumniDirectoryController::class, 'edit'])->name('edit');
+                Route::get('/{alumni}/photo', [AlumniDirectoryController::class, 'photo'])->name('photo');
+                Route::get('/{alumni}/merge', [AlumniDirectoryController::class, 'mergePreview'])->name('merge.preview');
+                Route::post('/{alumni}/merge/{duplicate}', [AlumniDirectoryController::class, 'merge'])->name('merge');
+                Route::put('/{alumni}', [AlumniDirectoryController::class, 'update'])->name('update');
+                Route::delete('/{alumni}', [AlumniDirectoryController::class, 'destroy'])->name('destroy');
+            });
+
+            Route::prefix('signups')->name('signups.')->group(function () {
+                Route::get('/', [AlumniSignupAdminController::class, 'index'])->name('index');
+                Route::post('/{alumni}/approve', [AlumniSignupAdminController::class, 'approve'])->name('approve');
+                Route::post('/{alumni}/reject', [AlumniSignupAdminController::class, 'reject'])->name('reject');
+            });
+
+            Route::get('/import', [AlumniImportController::class, 'index'])->name('import.index');
+            Route::get('/import/template', [AlumniImportController::class, 'template'])->name('import.template');
+            Route::post('/import', [AlumniImportController::class, 'store'])->name('import.store')->middleware('throttle:10,1');
+            Route::get('/analytics', [AlumniAnalyticsController::class, 'index'])->name('analytics');
+            Route::get('/settings', [AlumniAssociationController::class, 'settings'])->name('settings');
+
+            Route::prefix('communication')->name('communication.')->group(function () {
+                Route::get('/', [AlumniCommunicationController::class, 'index'])->name('index');
+                Route::post('/sms', [AlumniCommunicationController::class, 'send'])->name('send')->middleware('throttle:10,1');
+                Route::post('/opt-outs', [AlumniCommunicationController::class, 'storeOptOut'])->name('opt-outs.store');
+                Route::delete('/opt-outs/{optOut}', [AlumniCommunicationController::class, 'destroyOptOut'])->name('opt-outs.destroy');
+            });
+
+            Route::prefix('year-groups')->name('year-groups.')->group(function () {
+                Route::get('/', [AlumniYearGroupController::class, 'index'])->name('index');
+                Route::get('/{year}', [AlumniYearGroupController::class, 'show'])->name('show')->where('year', '\d{4}');
+                Route::put('/{year}', [AlumniYearGroupController::class, 'update'])->name('update')->where('year', '\d{4}');
+                Route::post('/{year}/leaders', [AlumniYearGroupController::class, 'storeLeader'])->name('leaders.store')->where('year', '\d{4}');
+            });
+
+            Route::prefix('association')->name('association.')->group(function () {
+                Route::get('/', [AlumniAssociationController::class, 'index'])->name('index');
+                Route::put('/settings', [AlumniAssociationController::class, 'updateSettings'])->name('settings');
+                Route::post('/officers', [AlumniAssociationController::class, 'storeOfficer'])->name('officers.store');
+                Route::post('/officers/{officer}/end', [AlumniAssociationController::class, 'endOfficer'])->name('officers.end');
+                Route::delete('/officers/{officer}', [AlumniAssociationController::class, 'destroyOfficer'])->name('officers.destroy');
+            });
+
+            Route::prefix('fundraising')->name('fundraising.')->group(function () {
+                Route::get('/', [AlumniFundraisingController::class, 'index'])->name('index');
+                Route::get('/create', [AlumniFundraisingController::class, 'create'])->name('create');
+                Route::post('/', [AlumniFundraisingController::class, 'store'])->name('store');
+                Route::get('/{project}', [AlumniFundraisingController::class, 'show'])->name('show');
+                Route::get('/{project}/edit', [AlumniFundraisingController::class, 'edit'])->name('edit');
+                Route::put('/{project}', [AlumniFundraisingController::class, 'update'])->name('update');
+                Route::delete('/{project}', [AlumniFundraisingController::class, 'destroy'])->name('destroy');
+                Route::post('/{project}/donations', [AlumniFundraisingController::class, 'recordDonation'])->name('donations.store');
+                Route::get('/{project}/donations.csv', [AlumniFundraisingController::class, 'exportDonations'])->name('donations.export');
+            });
+
+            Route::prefix('mentorship')->name('mentorship.')->group(function () {
+                Route::get('/', [AlumniMentorshipAdminController::class, 'index'])->name('index');
+                Route::post('/mentors/{mentor}/review', [AlumniMentorshipAdminController::class, 'review'])->name('review');
+                Route::post('/requests/{mentorshipRequest}/close', [AlumniMentorshipAdminController::class, 'closeRequest'])->name('requests.close');
+            });
+
+            Route::prefix('opportunities')->name('opportunities.')->group(function () {
+                Route::get('/', [AlumniOpportunityAdminController::class, 'index'])->name('index');
+                Route::get('/create', [AlumniOpportunityAdminController::class, 'create'])->name('create');
+                Route::post('/', [AlumniOpportunityAdminController::class, 'store'])->name('store');
+                Route::get('/{opportunity}/edit', [AlumniOpportunityAdminController::class, 'edit'])->name('edit');
+                Route::put('/{opportunity}', [AlumniOpportunityAdminController::class, 'update'])->name('update');
+                Route::post('/{opportunity}/review', [AlumniOpportunityAdminController::class, 'review'])->name('review');
+                Route::delete('/{opportunity}', [AlumniOpportunityAdminController::class, 'destroy'])->name('destroy');
+            });
+
+            Route::prefix('dues')->name('dues.')->group(function () {
+                Route::get('/', [AlumniDuesAdminController::class, 'index'])->name('index');
+                Route::get('/create', [AlumniDuesAdminController::class, 'create'])->name('create');
+                Route::post('/', [AlumniDuesAdminController::class, 'store'])->name('store');
+                Route::get('/{due}', [AlumniDuesAdminController::class, 'show'])->name('show');
+                Route::get('/{due}/edit', [AlumniDuesAdminController::class, 'edit'])->name('edit');
+                Route::put('/{due}', [AlumniDuesAdminController::class, 'update'])->name('update');
+                Route::delete('/{due}', [AlumniDuesAdminController::class, 'destroy'])->name('destroy');
+                Route::post('/{due}/payments', [AlumniDuesAdminController::class, 'recordPayment'])->name('payments.store');
+                Route::get('/{due}/owing.csv', [AlumniDuesAdminController::class, 'exportOwing'])->name('owing.export');
+                Route::post('/{due}/remind', [AlumniDuesAdminController::class, 'remind'])->name('remind')->middleware('throttle:5,1');
+            });
         });
 
         /* --- LETTERS --- */
@@ -1442,6 +1549,71 @@ Route::prefix('admin')
         /* --- AUDIT LOGS --- */
         Route::get('/audit-logs', [AuditController::class, 'index'])->name('audit.index');
         Route::get('/login-history', [AuditController::class, 'loginHistory'])->name('audit.login-history');
+    });
+
+// ═══════════════════ ALUMNI PORTAL ═══════════════════
+// Index numbers are unique per school only, so the school slug is part of every URL.
+// SetKioskTenant resolves the tenant from the slug (also for logged-in alumni).
+Route::prefix('alumni-portal/{school:slug}')
+    ->name('alumni.')
+    ->middleware('SetKioskTenant')
+    ->group(function () {
+        // SMS-code login
+        Route::get('/login', [AlumniAuthController::class, 'showLogin'])->name('login');
+        Route::post('/login', [AlumniAuthController::class, 'sendCode'])->name('login.post')->middleware('throttle:5,1');
+        Route::get('/login/verify', [AlumniAuthController::class, 'showVerify'])->name('verify');
+        Route::post('/login/verify', [AlumniAuthController::class, 'verify'])->name('verify.post')->middleware('throttle:10,1');
+        Route::post('/login/resend', [AlumniAuthController::class, 'resend'])->name('resend')->middleware('throttle:3,1');
+
+        // Sign-up for alumni without an account (e.g. graduated before the system)
+        Route::get('/signup', [AlumniSignupController::class, 'show'])->name('signup');
+        Route::post('/signup', [AlumniSignupController::class, 'submit'])->name('signup.post')->middleware('throttle:5,10');
+        Route::get('/signup/verify', [AlumniSignupController::class, 'showVerify'])->name('signup.verify');
+        Route::post('/signup/verify', [AlumniSignupController::class, 'verify'])->name('signup.verify.post')->middleware('throttle:10,1');
+        Route::get('/signup/pending', [AlumniSignupController::class, 'pending'])->name('signup.pending');
+
+        // Paystack return — verified with Paystack, outside auth so a lost session still settles the payment
+        Route::get('/dues/callback', [AlumniDuesController::class, 'callback'])->name('dues.callback');
+        Route::get('/give/callback', [AlumniGivingController::class, 'callback'])->name('giving.callback');
+
+        Route::middleware(['auth.alumni', CheckMaintenanceMode::class])->group(function () {
+            Route::get('/', [AlumniPortalController::class, 'dashboard'])->name('dashboard');
+            Route::get('/profile', [AlumniPortalController::class, 'profile'])->name('profile');
+            Route::put('/profile', [AlumniPortalController::class, 'updateProfile'])->name('profile.update');
+            Route::post('/profile/photo', [AlumniPortalController::class, 'updatePhoto'])->name('profile.photo')->middleware('throttle:10,10');
+            Route::delete('/profile/photo', [AlumniPortalController::class, 'removePhoto'])->name('profile.photo.remove');
+            Route::put('/profile/privacy', [AlumniPortalController::class, 'updatePrivacy'])->name('profile.privacy');
+            Route::put('/profile/sms', [AlumniPortalController::class, 'updateSmsPreference'])->name('profile.sms');
+            Route::post('/profile/education', [AlumniPortalController::class, 'storeEducation'])->name('profile.education.store');
+            Route::delete('/profile/education/{education}', [AlumniPortalController::class, 'destroyEducation'])->name('profile.education.destroy');
+            Route::post('/profile/removal', [AlumniPortalController::class, 'requestRemoval'])->name('profile.removal');
+            Route::delete('/profile/removal', [AlumniPortalController::class, 'cancelRemoval'])->name('profile.removal.cancel');
+            Route::get('/directory', [AlumniPortalController::class, 'directory'])->name('directory');
+            Route::get('/year-group', [AlumniPortalController::class, 'yearGroup'])->name('year-group');
+            Route::get('/dues', [AlumniDuesController::class, 'index'])->name('dues');
+            Route::post('/dues/{due}/pay', [AlumniDuesController::class, 'pay'])->name('dues.pay')->middleware('throttle:10,1');
+            Route::get('/dues/receipts/{payment}', [AlumniDuesController::class, 'receipt'])->name('dues.receipt');
+            Route::get('/elections', [AlumniElectionController::class, 'index'])->name('elections');
+            Route::get('/elections/{vote}', [AlumniElectionController::class, 'show'])->name('elections.show');
+            Route::post('/elections/{vote}', [AlumniElectionController::class, 'cast'])->name('elections.cast')->middleware('throttle:10,1');
+            Route::get('/elections/{vote}/results', [AlumniElectionController::class, 'results'])->name('elections.results');
+            Route::get('/mentoring', [AlumniMentoringController::class, 'index'])->name('mentoring');
+            Route::put('/mentoring', [AlumniMentoringController::class, 'save'])->name('mentoring.save');
+            Route::post('/mentoring/requests/{mentorshipRequest}/respond', [AlumniMentoringController::class, 'respond'])->name('mentoring.respond');
+            Route::post('/mentoring/requests/{mentorshipRequest}/end', [AlumniMentoringController::class, 'end'])->name('mentoring.end');
+            Route::get('/opportunities', [AlumniOpportunityController::class, 'index'])->name('opportunities');
+            Route::post('/opportunities', [AlumniOpportunityController::class, 'store'])->name('opportunities.store')->middleware('throttle:10,10');
+            Route::delete('/opportunities/{opportunity}', [AlumniOpportunityController::class, 'destroy'])->name('opportunities.destroy');
+            Route::get('/give', [AlumniGivingController::class, 'index'])->name('giving');
+            Route::get('/give/{project}', [AlumniGivingController::class, 'show'])->name('giving.show');
+            Route::post('/give/{project}', [AlumniGivingController::class, 'donate'])->name('giving.donate')->middleware('throttle:10,1');
+            Route::get('/give/receipts/{donation}', [AlumniGivingController::class, 'receipt'])->name('giving.receipt');
+            Route::get('/people/{person}/photo', [AlumniPortalController::class, 'photo'])->name('photo');
+            Route::post('/profile/phone', [AlumniPortalController::class, 'requestPhoneChange'])->name('profile.phone')->middleware('throttle:3,10');
+            Route::post('/profile/phone/confirm', [AlumniPortalController::class, 'confirmPhoneChange'])->name('profile.phone.confirm')->middleware('throttle:10,1');
+            Route::post('/profile/phone/cancel', [AlumniPortalController::class, 'cancelPhoneChange'])->name('profile.phone.cancel');
+            Route::post('/logout', [AlumniAuthController::class, 'logout'])->name('logout');
+        });
     });
 
 // ═══════════════════ PARENT PORTAL ═══════════════════

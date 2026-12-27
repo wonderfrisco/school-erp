@@ -33,8 +33,9 @@
 <meta name="color-scheme" content="{{ $isDark ? 'dark' : 'light' }}" id="colorSchemeMeta">
 <meta name="csrf-token" content="{{ csrf_token() }}">
 <meta name="theme-color" content="#059669">
-<link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="alternate icon" href="/favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.json">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -591,7 +592,7 @@
     if($authu2->can('send_announcements')) $paletteLinks[]=(['label'=>'Communication','url'=>route('admin.communication.index'),'sec'=>'Administration']);
     if($authu2->can('view_events')) $paletteLinks[]=(['label'=>'Events','url'=>route('admin.events.index'),'sec'=>'Administration']);
     if($authu2->can('manage_elections')) $paletteLinks[]=(['label'=>'Elections','url'=>route('admin.elections.index'),'sec'=>'Administration']);
-    if($authu2->can('view_alumni')) $paletteLinks[]=(['label'=>'Alumni','url'=>route('admin.alumni.index'),'sec'=>'Administration']);
+    if($authu2->can('view_alumni')) $paletteLinks[]=(['label'=>'Alumni','url'=>route('admin.alumni.overview'),'sec'=>'Administration']);
     $paletteLinks[]=(['label'=>'Exeat','url'=>route('admin.exeat.index'),'sec'=>'Administration']);
     $paletteLinks[]=(['label'=>'New Exeat Request','url'=>route('admin.exeat.create'),'sec'=>'Administration']);
     if($authu2->can('view_inventory')) $paletteLinks[]=(['label'=>'Inventory','url'=>route('admin.inventory.index'),'sec'=>'Resources']);

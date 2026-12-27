@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sign In — {{ config('app.name', 'School ERP') }}</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
@@ -117,18 +120,13 @@
         }
 
         .brand-icon {
-            width: 38px;
-            height: 38px;
-            border-radius: 10px;
-            background: linear-gradient(135deg, var(--green), var(--green-dark));
+            width: 42px;
+            height: 42px;
             display: flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
-            box-shadow: 0 0 20px rgba(5,150,105,.4);
         }
-
-        .brand-icon svg { width: 20px; height: 20px; color: #fff; }
 
         .brand-name {
             font-size: 15px;
@@ -595,10 +593,7 @@
             {{-- Brand --}}
             <div class="brand">
                 <div class="brand-icon">
-                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0112 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z" />
-                    </svg>
+                    <img src="{{ asset('images/logo.png') }}" alt="{{ config('app.name', 'School ERP') }}" style="width:100%;height:100%;object-fit:contain">
                 </div>
                 <div>
                     <div class="brand-name">{{ config('app.name', 'School ERP') }}</div>

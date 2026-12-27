@@ -64,7 +64,8 @@ class User extends Authenticatable
      * Check if account is locked.
      */
     public function isParent(): bool { return $this->role === 'parent'; }
-    public function isAdmin(): bool  { return !in_array($this->role, ['parent','student']); }
+    public function isAdmin(): bool  { return !in_array($this->role, ['parent','student','alumni']); }
+    public function isAlumni(): bool { return $this->role === 'alumni'; }
     public function isLocked(): bool
     {
         if ($this->locked_until === null) {

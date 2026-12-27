@@ -18,6 +18,8 @@ class SetKioskTenant
             ? $param
             : School::where('slug', $param)->where('is_active', true)->firstOrFail();
 
+        abort_unless($school->is_active, 404);
+
         $request->attributes->set('current_school_id', $school->id);
         $request->attributes->set('current_school', $school);
 

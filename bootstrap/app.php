@@ -17,11 +17,16 @@ return Application::configure(basePath: dirname(__DIR__))
     ])
     ->withMiddleware(function (Middleware $middleware) {
 
+        // Gateways post here server-to-server; authenticity is checked by
+        // signature (Paystack) or by asking the gateway (Hubtel).
+        $middleware->validateCsrfTokens(except: ['paystack/webhook']);
+
         // Register all middleware aliases in one call
         $middleware->alias([
             'SetActiveTenant'       => \App\Http\Middleware\SetActiveTenant::class,
             'SetKioskTenant'        => \App\Http\Middleware\SetKioskTenant::class,
             'auth.parent'           => \App\Http\Middleware\AuthenticateParent::class,
+            'auth.alumni'           => \App\Http\Middleware\AuthenticateAlumni::class,
             'force.password.change' => \App\Http\Middleware\ForcePasswordChange::class,
         ]);
 

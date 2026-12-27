@@ -63,6 +63,15 @@ class AuthController extends Controller
             $user = $student->user;
         }
 
+        // Graduates' accounts have become alumni accounts.
+        if ($user->role === 'alumni') {
+            $slug = $student->school?->slug;
+
+            return back()
+                ->withInput(['index_number' => $request->index_number])
+                ->withErrors(['index_number' => 'You have graduated. Please log in to the Alumni Portal'.($slug ? ' at '.route('alumni.login', $slug) : '').'.']);
+        }
+
         if (!$user->is_active) {
             return back()
                 ->withInput(['index_number' => $request->index_number])

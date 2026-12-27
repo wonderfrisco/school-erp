@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\AdmissionStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicYear;
-use App\Models\Alumni;
 use App\Models\AuditLog;
 use App\Models\Department;
 use App\Models\Program;
@@ -15,6 +14,7 @@ use App\Models\Stream;
 use App\Models\Student;
 use App\Models\Subject;
 use App\Models\Term;
+use App\Services\AlumniService;
 use App\Services\AuditService;
 use App\Services\EnrolmentService;
 use Illuminate\Http\Request;
@@ -26,6 +26,7 @@ class AcademicController extends Controller
     public function __construct(
         private AuditService $audit,
         private EnrolmentService $enrolment,
+        private AlumniService $alumni,
     ) {}
 
     // ─── Academic Years ───────────────────────────────────────────────────
@@ -822,14 +823,11 @@ class AcademicController extends Controller
         $request->validate([
             'class_id'      => 'required|exists:classes,id',
             'from_year_id'  => 'nullable|integer|exists:academic_years,id',
-            'create_alumni' => 'nullable|boolean',
         ]);
 
         $class        = SchoolClass::findOrFail($request->class_id);
         $fromYearId   = $request->integer('from_year_id') ?: null;
         $fromYear     = $fromYearId ? AcademicYear::find($fromYearId) : null;
-        $createAlumni = $request->boolean('create_alumni', true);
-        $schoolId     = $class->school_id;
 
         // Derive a 4-digit graduation year from the academic year name (e.g. "2024/2025" → 2025)
         $gradYear = $fromYear
@@ -846,7 +844,7 @@ class AcademicController extends Controller
             return back()->with('info', 'No active students match the selected criteria.');
         }
 
-        DB::transaction(function () use ($students, $schoolId, $gradYear, $createAlumni, $class, $fromYear) {
+        DB::transaction(function () use ($students, $gradYear, $class, $fromYear) {
             $studentIds = $students->pluck('id')->toArray();
 
             Student::whereIn('id', $studentIds)->update([
@@ -856,20 +854,9 @@ class AcademicController extends Controller
 
             $this->enrolment->graduateAll($studentIds);
 
-            if ($createAlumni) {
-                foreach ($students as $student) {
-                    Alumni::firstOrCreate(
-                        ['school_id' => $schoolId, 'student_id' => $student->id],
-                        [
-                            'full_name'       => $student->full_name,
-                            'index_number'    => $student->index_number,
-                            'graduation_year' => (string) $gradYear,
-                            'phone_number'    => $student->contact,
-                            'program'         => $student->program?->name,
-                            'status'          => 'active',
-                        ]
-                    );
-                }
+            // Every graduate becomes an alumnus automatically (record + portal account).
+            foreach ($students as $student) {
+                $this->alumni->createFromGraduation($student, $gradYear);
             }
 
             $this->audit->log('students.graduated', null,
@@ -880,16 +867,14 @@ class AcademicController extends Controller
                 [
                     'count'          => count($studentIds),
                     'grad_year'      => $gradYear,
-                    'alumni_created' => $createAlumni,
+                    'alumni_created' => true,
                 ]
             );
         });
 
         $count = $students->count();
         $msg   = "{$count} student" . ($count !== 1 ? 's' : '') . " graduated from {$class->name}.";
-        if ($createAlumni) {
-            $msg .= " Alumni records created/updated.";
-        }
+        $msg  .= ' They are now alumni and have been invited to the alumni portal.';
         return back()->with('success', $msg);
     }
 }

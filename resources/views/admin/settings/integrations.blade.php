@@ -470,6 +470,16 @@
                         </button>
                     </div>
                 </div>
+                <div>
+                    <label class="form-label">Merchant Account Number <span class="text-gray-400 font-normal text-xs">(POS Sales ID)</span></label>
+                    <input type="text" name="hubtel_merchant_account" value="{{ $pgHubtelMerchant }}"
+                           class="form-input font-mono text-sm" placeholder="e.g. 2017101">
+                </div>
+                <div class="md:col-span-2 text-xs text-gray-500 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                    Every Hubtel payment is confirmed by asking Hubtel's Transaction Status API before it is recorded.
+                    Ask Hubtel to whitelist this server's IP address for that API, or payments will stay pending
+                    until it can be reached.
+                </div>
             </div>
         </div>
 

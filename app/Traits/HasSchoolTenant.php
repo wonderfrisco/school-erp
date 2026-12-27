@@ -58,7 +58,8 @@ trait HasSchoolTenant
             // Strategy 2: directly from authenticated user across all guards (most reliable for POST)
             $user = auth()->user()
                  ?? auth('student_portal')->user()
-                 ?? auth('parent_portal')->user();
+                 ?? auth('parent_portal')->user()
+                 ?? auth('alumni_portal')->user();
             if ($user && $user->school_id && !$user->hasRole('super_admin')) {
                 return (int) $user->school_id;
             }

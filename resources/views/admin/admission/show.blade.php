@@ -121,7 +121,6 @@
     deactivateOpen: false,
     deactivateType: 'graduate',
     deactivateYear: {{ date('Y') }},
-    deactivateCreateAlumni: true,
 }" class="space-y-5">
 
 {{-- ══════════════════ HERO CARD ══════════════════ --}}
@@ -366,7 +365,7 @@
                 <div>
                     <p class="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Alumni Record</p>
                     @if($alumniRecord)
-                    <a href="{{ route('admin.alumni.show', $alumniRecord) }}"
+                    <a href="{{ route('admin.alumni.directory.show', $alumniRecord) }}"
                        class="text-sm font-semibold text-teal-600 dark:text-teal-400 hover:underline mt-0.5 inline-flex items-center gap-1">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
                         View Alumni Profile
@@ -978,12 +977,9 @@
                            min="1980" max="{{ date('Y') + 1 }}"
                            class="form-input w-full">
                 </div>
-                <label class="flex items-center gap-2.5 cursor-pointer">
-                    <input type="checkbox" name="create_alumni" value="1"
-                           x-model="deactivateCreateAlumni"
-                           class="rounded border-gray-300 text-teal-600 focus:ring-teal-500">
-                    <span class="text-sm text-gray-700 dark:text-gray-300">Create Alumni record automatically</span>
-                </label>
+                <p class="text-xs text-gray-500 dark:text-gray-400">
+                    The student becomes an alumnus automatically: their login becomes an alumni portal login and they are texted a portal link.
+                </p>
             </div>
 
             {{-- Withdraw fields --}}

@@ -169,17 +169,15 @@
             {{-- ── OPTIONS ──────────────────────────────────────────────── --}}
             <div class="card p-4">
                 <h2 class="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">Options</h2>
-                <label class="flex items-start gap-3 cursor-pointer">
-                    <input type="checkbox" name="create_alumni" value="1"
-                           x-model="createAlumni"
-                           class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500">
+                <div class="flex items-start gap-3">
+                    <svg class="w-4 h-4 mt-0.5 text-teal-600 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                     <div>
-                        <p class="text-sm font-medium text-gray-800 dark:text-gray-200">Create Alumni records automatically</p>
+                        <p class="text-sm font-medium text-gray-800 dark:text-gray-200">Graduates become alumni automatically</p>
                         <p class="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5">
-                            Each graduated student will get an Alumni profile with their name, index number, program, and contact. Records already linked to a student are skipped.
+                            Each graduate gets an alumni record, their student login becomes an alumni portal login, and they are texted a link to the alumni portal. Existing alumni records are kept.
                         </p>
                     </div>
-                </label>
+                </div>
             </div>
 
             {{-- Submit --}}
@@ -251,7 +249,6 @@ function graduationManager() {
     return {
         classId:      '',
         yearId:       '{{ $activeYear?->id ?? '' }}',
-        createAlumni: true,
 
         academicYears: @json($academicYearsJs),
 
@@ -312,9 +309,7 @@ function graduationManager() {
             const countHtml   = this.loaded && this.students.length > 0
                 ? `<strong>${this.students.length} student(s)</strong>`
                 : `the matching students`;
-            const alumniNote  = this.createAlumni
-                ? `<br><small class="text-gray-500">Alumni records will be created automatically.</small>`
-                : '';
+            const alumniNote  = `<br><small class="text-gray-500">They will become alumni and be invited to the alumni portal.</small>`;
 
             _showModal({
                 title: 'Confirm Graduation',
