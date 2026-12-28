@@ -642,6 +642,33 @@ class SchoolErpTest extends TestCase
     }
 
     /** @test */
+    public function sender_is_told_when_an_incoming_letter_is_received(): void
+    {
+        $sms = new \Tests\Support\FakeSmsService();
+        $this->app->instance(\App\Services\SmsService::class, $sms);
+        \Illuminate\Support\Facades\Mail::fake();
+        $this->actingAs($this->admin);
+
+        $base = [
+            'letter_type' => 'incoming', 'sender_name' => 'Kofi Boateng', 'sender_type' => 'parent',
+            'sender_phone' => '0244123456', 'sender_email' => 'kofi@example.com',
+            'received_date' => today()->toDateString(), 'priority' => 'normal', 'notification_method' => 'both',
+        ];
+
+        $this->post(route('admin.letters.store'), $base + ['subject' => 'Request for transcript'])->assertRedirect();
+
+        $letter = \App\Models\Letter::sole();
+        $this->assertCount(1, $sms->sent);
+        $this->assertStringContainsString($letter->reference_number, $sms->sent[0]['message']);
+        $this->assertStringContainsString('received your letter', $sms->sent[0]['message']);
+
+        // Outgoing letters and "none" send nothing.
+        $this->post(route('admin.letters.store'), array_merge($base, ['subject' => 'Our reply', 'letter_type' => 'outgoing']))->assertRedirect();
+        $this->post(route('admin.letters.store'), array_merge($base, ['subject' => 'No notice', 'notification_method' => 'none']))->assertRedirect();
+        $this->assertCount(1, $sms->sent);
+    }
+
+    /** @test */
     public function letter_attachment_is_streamed_from_private_disk(): void
     {
         \Illuminate\Support\Facades\Storage::fake('private');

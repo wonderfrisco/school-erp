@@ -145,6 +145,12 @@ class LetterController extends Controller
 
             $this->activity->log($letter, 'created');
             $this->audit->log('letter.created', $letter);
+
+            // Acknowledge receipt to the sender (SMS/email per notification_method), once saved.
+            if ($letter->letter_type === 'incoming' && $letter->notification_method !== 'none') {
+                \App\Jobs\SendLetterReceivedNotificationJob::dispatch($letter->id)
+                    ->onQueue('notifications')->afterCommit();
+            }
         });
 
         return redirect()->route('admin.letters.index')->with('success', 'Letter logged successfully.');
