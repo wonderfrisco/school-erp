@@ -514,8 +514,9 @@ class PtaController extends Controller
     {
         $result = $this->ptaService->autoEnrollParents(auth()->user()->school_id);
         $msg = "{$result['enrolled']} parents enrolled.";
-        if ($result['accounts_created'] ?? 0) $msg .= " {$result['accounts_created']} new parent accounts created (default password: changeme123).";
+        if ($result['accounts_created'] ?? 0) $msg .= " {$result['accounts_created']} new parent accounts created — parents with an email set their password via \"Forgot password\" on the parent login.";
         $msg .= " {$result['already_members']} already members.";
+        if ($result['skipped'] ?? 0) $msg .= " {$result['skipped']} guardians skipped (no phone/email or invalid data).";
         return back()->with('success', $msg);
     }
 

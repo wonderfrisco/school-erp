@@ -198,52 +198,65 @@ class PtaService
             ->get();
 
         $createdAccounts = 0;
+        $skipped = 0;
         foreach ($guardiansWithoutAccount as $g) {
-            if (!$g->phone_number && !$g->email) continue;
+            $phone = trim((string) $g->phone_number) ?: null;
+            $email = trim((string) $g->email) ?: null;
+            if (!$phone && !$email) { $skipped++; continue; }
 
-            $identifier = $g->phone_number ?: $g->email;
-            $existingUser = \App\Models\User::where('phone', $g->phone_number)->orWhere('email', $g->email)->first();
+            try {
+                DB::transaction(function () use ($g, $phone, $email, $schoolId, &$enrolled, &$createdAccounts) {
+                    // Match only on the identifiers we actually have — a NULL phone must
+                    // never match every user whose phone is also NULL.
+                    $existingUser = \App\Models\User::query()
+                        ->where(function ($q) use ($phone, $email) {
+                            if ($phone) $q->orWhere('phone', $phone)->orWhere('username', $phone);
+                            if ($email) $q->orWhere('email', $email);
+                        })
+                        ->first();
 
-            if ($existingUser) {
-                DB::table('guardians')->where('id', $g->guardian_id)->update(['user_id' => $existingUser->id]);
-                if (!PtaMember::where('school_id', $schoolId)->where('user_id', $existingUser->id)->exists()) {
-                    PtaMember::create([
-                        'school_id' => $schoolId, 'user_id' => $existingUser->id,
-                        'role' => 'member', 'status' => 'active', 'joined_at' => now(),
-                        'occupation' => $g->occupation,
-                    ]);
-                    $enrolled++;
-                }
-                continue;
+                    if (!$existingUser) {
+                        // users.email is required and unique. Guardians without an email get a
+                        // reserved, non-deliverable placeholder (RFC 2606 ".invalid") so they can
+                        // still be PTA members; they can use the parent portal once a real email is added.
+                        $existingUser = \App\Models\User::create([
+                            'school_id' => $schoolId,
+                            'name'      => $g->name ?: 'Parent',
+                            'email'     => $email ?: 'guardian-' . $g->guardian_id . '-' . \Illuminate\Support\Str::lower(\Illuminate\Support\Str::random(6)) . '@no-email.invalid',
+                            'phone'     => $phone,
+                            'username'  => $phone ?: \Illuminate\Support\Str::slug($g->name ?: 'parent', '') . $g->guardian_id,
+                            // Random password: parents set their own via "Forgot password" on the parent login.
+                            'password'  => \Illuminate\Support\Facades\Hash::make(\Illuminate\Support\Str::password(24)),
+                            'role'      => 'parent',
+                            'is_active' => true,
+                            'force_password_change' => true,
+                        ]);
+                        $createdAccounts++;
+                    }
+
+                    DB::table('guardians')->where('id', $g->guardian_id)->update(['user_id' => $existingUser->id]);
+
+                    if (!PtaMember::where('school_id', $schoolId)->where('user_id', $existingUser->id)->exists()) {
+                        PtaMember::create([
+                            'school_id' => $schoolId, 'user_id' => $existingUser->id,
+                            'role' => 'member', 'status' => 'active', 'joined_at' => now(),
+                            'occupation' => $g->occupation,
+                        ]);
+                        $enrolled++;
+                    }
+                });
+            } catch (\Throwable $e) {
+                // One bad guardian row must not abort the whole enrolment run.
+                $skipped++;
+                \Illuminate\Support\Facades\Log::warning("PTA auto-enroll skipped guardian {$g->guardian_id}: " . $e->getMessage());
             }
-
-            $user = \App\Models\User::create([
-                'school_id' => $schoolId,
-                'name'      => $g->name ?? 'Parent',
-                'email'     => $g->email,
-                'phone'     => $g->phone_number,
-                'username'  => $g->phone_number ?: \Illuminate\Support\Str::slug($g->name, '') . rand(100, 999),
-                'password'  => bcrypt('changeme123'),
-                'role'      => 'parent',
-                'is_active' => true,
-                'force_password_change' => true,
-            ]);
-
-            DB::table('guardians')->where('id', $g->guardian_id)->update(['user_id' => $user->id]);
-
-            PtaMember::create([
-                'school_id' => $schoolId, 'user_id' => $user->id,
-                'role' => 'member', 'status' => 'active', 'joined_at' => now(),
-                'occupation' => $g->occupation,
-            ]);
-            $enrolled++;
-            $createdAccounts++;
         }
 
         return [
             'enrolled' => $enrolled,
             'already_members' => count($existingUserIds),
             'accounts_created' => $createdAccounts,
+            'skipped' => $skipped,
         ];
     }
 
