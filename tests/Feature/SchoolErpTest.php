@@ -761,4 +761,42 @@ class SchoolErpTest extends TestCase
         $res->assertRedirect(route('admin.letters.show', $second));
         $this->assertSame($first->id, (int) $second->duplicate_of_id);
     }
+
+    /** @test */
+    public function edit_letter_updates_sender_moves_deadline_and_enforces_status_rights(): void
+    {
+        $this->actingAs($this->admin);
+        $this->post(route('admin.letters.store'), [
+            'subject' => 'Edit me', 'letter_type' => 'incoming', 'sender_type' => 'parent', 'sender_name' => 'Kofi',
+            'received_date' => today()->toDateString(), 'priority' => 'normal', 'notification_method' => 'none',
+        ])->assertSessionHasNoErrors();
+        $letter = \App\Models\Letter::where('subject', 'Edit me')->firstOrFail();
+
+        $this->get(route('admin.letters.edit', $letter))->assertOk()->assertSee('Edit letter')->assertSee('Changes');
+
+        $payload = [
+            'subject' => 'Edit me', 'status' => 'received', 'priority' => 'urgent', 'notification_method' => 'sms',
+            'letter_category' => 'request', 'sender_name' => 'Kofi Boateng', 'sender_type' => 'parent',
+            'sender_phone' => '0244555666', 'received_date' => today()->toDateString(), 'recalc_sla' => 1,
+        ];
+        $this->put(route('admin.letters.update', $letter), $payload)->assertRedirect(route('admin.letters.show', $letter));
+        $letter->refresh();
+        $this->assertSame('Kofi Boateng', $letter->sender_name);
+        $this->assertSame('0244555666', $letter->sender_phone);
+        $this->assertTrue($letter->sla_deadline->equalTo(today()->addHours(24)));   // urgent = 24h from the letter date
+
+        // A staff member with manage_letters but no head/admin role cannot decide via the edit page
+        $this->teacher->givePermissionTo('manage_letters');
+        $this->actingAs($this->teacher)
+            ->put(route('admin.letters.update', $letter), ['status' => 'approved'] + $payload)
+            ->assertSessionHasErrors('status');
+        $this->assertSame('received', $letter->fresh()->status);
+
+        // The reply composer on the show page still saves with its partial payload
+        $this->actingAs($this->admin)->put(route('admin.letters.update', $letter), [
+            'subject' => 'Edit me', 'status' => 'received', 'priority' => 'urgent', 'notification_method' => 'sms', 'body_html' => 'Dear Kofi',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('Dear Kofi', $letter->fresh()->body_html);
+        $this->assertSame('Kofi Boateng', $letter->fresh()->sender_name);
+    }
 }

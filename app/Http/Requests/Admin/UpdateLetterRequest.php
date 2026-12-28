@@ -19,6 +19,15 @@ class UpdateLetterRequest extends FormRequest {
             'body_html'           => 'nullable|string',
             'notification_method' => 'required|in:sms,email,both,none',
             'confidential'        => 'boolean',
+            'sender_name'         => 'sometimes|required|string|max:255',
+            'sender_type'         => 'sometimes|required|in:' . implode(',', array_keys(Letter::senderTypes())),
+            'sender_phone'        => 'nullable|string|max:20',
+            'sender_email'        => 'nullable|email|max:255',
+            'sender_address'      => 'nullable|string',
+            'received_date'       => 'sometimes|required|date|before_or_equal:today',
+            'recalc_sla'          => 'nullable|boolean',
+            'attachments'         => 'nullable|array|max:5',
+            'attachments.*'       => 'file|mimes:pdf,jpg,jpeg,png|max:5120',
         ];
     }
 }

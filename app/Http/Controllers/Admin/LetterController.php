@@ -258,13 +258,21 @@ class LetterController extends Controller
         $students = \App\Models\Student::where('is_active', true)->orderBy('full_name')->get(['id', 'full_name']);
         $staff    = \App\Models\Staff::where('status', 'active')->orderBy('full_name')->get(['id', 'full_name']);
         $users    = \App\Models\User::where('is_active', true)->orderBy('name')->get(['id', 'name']);
-        return view('admin.letters.edit', compact('letter', 'students', 'staff', 'users'));
+        $letter->load('attachments');
+        $allowedStatuses = $this->allowedStatuses();
+        return view('admin.letters.edit', compact('letter', 'students', 'staff', 'users', 'allowedStatuses'));
     }
 
     public function update(UpdateLetterRequest $request, Letter $letter)
     {
         $this->authorize('manage_letters');
         $oldStatus = $letter->status;
+        $data      = collect($request->validated())->except(['attachments', 'recalc_sla'])->all();
+
+        // Same role rule as the quick status update: only the head/school admin may decide.
+        if (isset($data['status']) && $data['status'] !== $oldStatus && !in_array($data['status'], $this->allowedStatuses(), true)) {
+            return back()->withInput()->withErrors(['status' => 'Only the head or school admin can set this status.']);
+        }
 
         // Snapshot response if changed
         if ($request->filled('response_note') && $request->response_note !== $letter->response_note) {
@@ -277,7 +285,38 @@ class LetterController extends Controller
             ]);
         }
 
-        $letter->update($request->validated());
+        // Priority or date changed → move the reply deadline (unless the user opted out)
+        $priority = $data['priority'] ?? $letter->priority;
+        $received = isset($data['received_date']) ? \Carbon\Carbon::parse($data['received_date']) : $letter->received_date;
+        if ($request->boolean('recalc_sla', true)
+            && ($priority !== $letter->priority || ($received && !$received->isSameDay($letter->received_date)))) {
+            $data['sla_deadline'] = $this->sla->calculateDeadline($priority, $received->copy()->startOfDay());
+            $data['sla_breached'] = $data['sla_deadline']->isPast();
+        }
+
+        // A decision made from the edit page is still a response
+        if (isset($data['status']) && $data['status'] !== $oldStatus
+            && in_array($data['status'], ['responded', 'approved', 'rejected'], true)) {
+            $data['responded_by'] = Auth::id();
+            $data['responded_at'] = now();
+        }
+
+        $letter->update($data);
+
+        if ($request->hasFile('attachments')) {
+            $room = max(0, 10 - $letter->attachments()->count());
+            foreach (array_slice($request->file('attachments'), 0, $room) as $file) {
+                $path = $file->store("letters/{$letter->school_id}/{$letter->id}", 'private');
+                $att  = $letter->attachments()->create([
+                    'school_id'   => $letter->school_id,
+                    'file_path'   => $path,
+                    'file_name'   => $file->getClientOriginalName(),
+                    'file_type'   => $file->getMimeType(),
+                    'uploaded_by' => Auth::id(),
+                ]);
+                $this->activity->logAttachment($letter, $att->file_name);
+            }
+        }
 
         if ($letter->wasChanged('status')) {
             $this->activity->logStatusChange($letter, $oldStatus, $letter->status);
@@ -287,14 +326,20 @@ class LetterController extends Controller
         return redirect()->route('admin.letters.show', $letter)->with('success', 'Letter updated.');
     }
 
+    /** Statuses the current user may move a letter to. */
+    private function allowedStatuses(): array
+    {
+        /** @var \App\Models\User $user */
+        $user = Auth::user();
+        return $user->hasAnyRole(['school_admin', 'headmaster'])
+            ? ['received', 'under_review', 'responded', 'approved', 'rejected', 'archived']
+            : ['received', 'under_review', 'archived'];
+    }
+
     // ── QUICK STATUS UPDATE ──────────────────────────────────────────────────
     public function updateStatus(Request $request, Letter $letter)
     {
-        /** @var \App\Models\User $user */
-        $user    = Auth::user();
-        $allowed = $user->hasAnyRole(['school_admin', 'headmaster'])
-            ? ['received', 'under_review', 'responded', 'approved', 'rejected', 'archived']
-            : ['received', 'under_review', 'archived'];
+        $allowed = $this->allowedStatuses();
 
         $request->validate([
             'status'        => 'required|in:' . implode(',', $allowed),
