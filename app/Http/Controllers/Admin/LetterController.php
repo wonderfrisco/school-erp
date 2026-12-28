@@ -17,6 +17,7 @@ use App\Services\LetterSlaService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Storage;
 
 class LetterController extends Controller
@@ -35,31 +36,70 @@ class LetterController extends Controller
     {
         $this->authorize('view_letters');
 
-        $letters = Letter::with(['assignedTo', 'watchers'])
+        $letters = Letter::with(['assignedTo:id,name'])
+            ->withCount(['watchers', 'attachments'])
             ->latest()
             ->get();
 
-        // Global stats (unfiltered — always reflects totals for the whole school)
-        $stats = Letter::selectRaw('
-            COUNT(*) as total,
-            SUM(status IN ("received","under_review")) as open,
-            SUM(sla_breached = 1 AND status NOT IN ("responded","approved","rejected","archived")) as overdue,
-            SUM(priority = "urgent" AND status IN ("received","under_review")) as urgent
-        ')->first();
+        $categories = Letter::categories();
+        $closed     = ['responded', 'approved', 'rejected', 'archived'];
 
-        // Per-status counts for tab badges (unfiltered)
-        $statusCounts = Letter::selectRaw('status, COUNT(*) as count')
-            ->groupBy('status')
-            ->pluck('count', 'status');
+        // One flat, view-ready record per letter — the page filters, sorts,
+        // groups and previews client-side from this.
+        $lettersJson = $letters->map(fn (Letter $l) => [
+            'id'          => $l->id,
+            'ref'         => $l->reference_number,
+            'subject'     => $l->subject,
+            'snippet'     => $l->confidential ? null : Str::limit(trim(preg_replace('/\s+/', ' ', (string) $l->description)), 160),
+            'type'        => $l->letter_type,
+            'category'    => $l->letter_category ?? 'other',
+            'categoryLbl' => $categories[$l->letter_category] ?? 'Other',
+            'priority'    => $l->priority,
+            'status'      => $l->status,
+            'open'        => !in_array($l->status, $closed, true),
+            'sender'      => $l->sender_name,
+            'senderType'  => str_replace('_', ' ', $l->sender_type),
+            'phone'       => $l->confidential ? null : $l->sender_phone,
+            'email'       => $l->confidential ? null : $l->sender_email,
+            'received'    => $l->received_date?->toDateString(),
+            'created'     => $l->created_at?->toIso8601String(),
+            'sla'         => $l->sla_deadline?->toIso8601String(),
+            'overdue'     => (bool) $l->is_overdue,
+            'assigneeId'  => $l->assigned_to,
+            'assignee'    => $l->assignedTo?->name,
+            'watchers'    => $l->watchers_count,
+            'files'       => $l->attachments_count,
+            'confidential'=> (bool) $l->confidential,
+            'score'       => $l->urgency_score,
+            'notify'      => $l->notification_method,
+            'url'         => route('admin.letters.show', $l),
+            'statusUrl'   => route('admin.letters.status', $l),
+        ])->values();
 
-        // Count of SLA-breached open letters
-        $overdueCount = Letter::where('sla_breached', true)
-            ->whereNotIn('status', ['responded', 'approved', 'rejected', 'archived'])
-            ->count();
+        // Intake: letters received per day for the last 14 days
+        $from   = now()->startOfDay()->subDays(13);
+        $byDay  = $letters->filter(fn ($l) => $l->received_date && $l->received_date->gte($from))
+                          ->countBy(fn ($l) => $l->received_date->toDateString());
+        $intake = collect(range(0, 13))->map(function ($i) use ($from, $byDay) {
+            $d = $from->copy()->addDays($i);
+            return ['date' => $d->toDateString(), 'label' => $d->format('D j M'), 'count' => (int) ($byDay[$d->toDateString()] ?? 0)];
+        })->values();
+
+        // Average time to first response over the last 90 days (hours)
+        $responded   = $letters->filter(fn ($l) => $l->responded_at && $l->created_at && $l->responded_at->gte(now()->subDays(90)));
+        $avgResponse = $responded->isNotEmpty()
+            ? round($responded->avg(fn ($l) => max(0, $l->created_at->diffInMinutes($l->responded_at)) / 60), 1)
+            : null;
 
         $users = \App\Models\User::where('is_active', true)->orderBy('name')->get(['id', 'name']);
 
-        return view('admin.letters.index', compact('letters', 'stats', 'statusCounts', 'overdueCount', 'users'));
+        /** @var \App\Models\User $me */
+        $me = Auth::user();
+        $fullStatusRights = $me->hasAnyRole(['school_admin', 'headmaster']);
+
+        return view('admin.letters.index', compact(
+            'lettersJson', 'intake', 'avgResponse', 'users', 'categories', 'fullStatusRights'
+        ));
     }
 
     // ── KANBAN DATA ──────────────────────────────────────────────────────────
@@ -175,7 +215,11 @@ class LetterController extends Controller
 
         $this->activity->log($letter, 'viewed');
 
-        return view('admin.letters.show', compact('letter', 'templates', 'users'));
+        /** @var \App\Models\User $me */
+        $me = Auth::user();
+        $fullStatusRights = $me->hasAnyRole(['school_admin', 'headmaster']);
+
+        return view('admin.letters.show', compact('letter', 'templates', 'users', 'fullStatusRights'));
     }
 
     // ── EDIT / UPDATE ────────────────────────────────────────────────────────

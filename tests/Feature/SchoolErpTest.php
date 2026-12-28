@@ -688,4 +688,48 @@ class SchoolErpTest extends TestCase
         $attachment = \App\Models\LetterAttachment::sole();
         $this->get(route('admin.letters.attachment.serve', $attachment))->assertOk();
     }
+
+    /** @test */
+    public function letters_desk_and_detail_pages_render_and_status_moves_by_json(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('private');
+        $this->actingAs($this->admin);
+
+        $base = [
+            'letter_type' => 'incoming', 'sender_type' => 'parent', 'received_date' => today()->toDateString(),
+            'priority' => 'high', 'notification_method' => 'none', 'letter_category' => 'request',
+        ];
+        $this->post(route('admin.letters.store'), $base + [
+            'subject' => 'Request for transcript', 'sender_name' => 'Ama Mensah',
+            'description' => 'Please send my ward transcript.',
+            'attachments' => [\Illuminate\Http\UploadedFile::fake()->image('scan.jpg')],
+        ])->assertSessionHasNoErrors();
+        $this->post(route('admin.letters.store'), $base + [
+            'subject' => 'Private matter', 'sender_name' => 'Kofi Boateng',
+            'description' => 'TOP-SECRET-DETAILS', 'confidential' => 1,
+        ])->assertSessionHasNoErrors();
+
+        // Desk: renders both, never leaks a confidential description into the page data
+        $this->get(route('admin.letters.index'))
+            ->assertOk()
+            ->assertSee('Correspondence desk')
+            ->assertSee('Request for transcript')
+            ->assertSee('Please send my ward transcript.')
+            ->assertDontSee('TOP-SECRET-DETAILS');
+
+        $letter = \App\Models\Letter::where('subject', 'Request for transcript')->firstOrFail();
+        $this->postJson(route('admin.letters.comments.store', $letter), ['body' => 'Checking records'])->assertOk();
+
+        $this->get(route('admin.letters.show', $letter))
+            ->assertOk()
+            ->assertSee('Please send my ward transcript.')
+            ->assertSee('Checking records')
+            ->assertSee('scan.jpg')
+            ->assertSee('Update status');
+
+        // Board drag-and-drop / drawer use the JSON status endpoint
+        $this->patchJson(route('admin.letters.status', $letter), ['status' => 'under_review'])
+            ->assertOk()->assertJson(['success' => true, 'status' => 'under_review']);
+        $this->assertSame('under_review', $letter->fresh()->status);
+    }
 }
