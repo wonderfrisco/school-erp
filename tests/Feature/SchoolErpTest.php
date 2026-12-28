@@ -612,4 +612,32 @@ class SchoolErpTest extends TestCase
         $this->assertDatabaseHas('letters', ['reference_number' => "LTR-{$year}-00001"]);
         $this->assertDatabaseHas('letters', ['reference_number' => "LTR-{$year}-00002"]);
     }
+
+    /** @test */
+    public function letter_with_auto_detect_category_is_saved_and_sender_matches_guardian(): void
+    {
+        $this->actingAs($this->admin);
+
+        $this->post(route('admin.letters.store'), [
+            'subject'             => 'School fees payment plan',
+            'letter_type'         => 'incoming',
+            'letter_category'     => '',              // "Auto-detect" in the form
+            'sender_name'         => 'Kwame Asante',
+            'sender_type'         => 'parent',
+            'received_date'       => today()->toDateString(),
+            'priority'            => 'normal',
+            'notification_method' => 'none',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertNotNull(\App\Models\Letter::sole()->letter_category);
+
+        $student = Student::factory()->create(['school_id' => $this->school->id, 'is_active' => true, 'full_name' => 'Ama Owusu']);
+        \App\Models\Guardian::create([
+            'school_id' => $this->school->id, 'student_id' => $student->id,
+            'name' => 'Yaw Owusu', 'phone_number' => '0244000111', 'relationship' => 'father',
+        ]);
+
+        $this->getJson(route('admin.letters.match-sender', ['name' => 'yaw owusu']))
+             ->assertOk()->assertJsonFragment(['id' => $student->id]);
+    }
 }

@@ -89,7 +89,8 @@ class LetterClassificationService
             ->where('is_active', true)
             ->where(function ($q) use ($name) {
                 $q->whereRaw('LOWER(full_name) LIKE ?', ["%{$name}%"])
-                  ->orWhereRaw('LOWER(guardian_name) LIKE ?', ["%{$name}%"]);
+                  // Guardian names live in the guardians table, not on students.
+                  ->orWhereHas('guardians', fn ($g) => $g->whereRaw('LOWER(name) LIKE ?', ["%{$name}%"]));
             })
             ->first(['id', 'full_name']);
 

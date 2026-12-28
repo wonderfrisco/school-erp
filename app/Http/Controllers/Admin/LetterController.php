@@ -103,6 +103,12 @@ class LetterController extends Controller
             // Auto-routing (may override assigned_to, priority, category)
             $data = $this->routing->apply($data, $schoolId);
 
+            // "Auto-detect" posts an empty category: classify it, falling back to 'other'
+            // (the column is NOT NULL, so an empty value must never reach the insert).
+            if (empty($data['letter_category'])) {
+                $data['letter_category'] = $this->classifier->classify($data['subject'] ?? '', $data['description'] ?? '')['category'] ?? 'other';
+            }
+
             // SLA deadline
             $data['sla_deadline'] = $this->sla->calculateDeadline(
                 $data['priority'],
