@@ -127,14 +127,36 @@ class LetterController extends Controller
         $staff     = \App\Models\Staff::where('status', 'active')->orderBy('full_name')->get(['id', 'full_name']);
         $users     = \App\Models\User::where('is_active', true)->orderBy('name')->get(['id', 'name']);
         $templates = \App\Models\LetterTemplate::where('is_active', true)->orderBy('name')->get(['id', 'name', 'letter_category', 'letter_type']);
-        return view('admin.letters.create', compact('students', 'staff', 'users', 'templates'));
+
+        // Recent (non-confidential) senders, so repeat correspondents autofill in one click
+        $recentSenders = Letter::where('confidential', false)
+            ->latest()->limit(400)
+            ->get(['sender_name', 'sender_type', 'sender_phone', 'sender_email', 'sender_address', 'related_student_id', 'related_staff_id', 'received_date'])
+            ->unique(fn ($l) => mb_strtolower(trim($l->sender_name)))
+            ->take(150)
+            ->map(fn ($l) => [
+                'name'    => $l->sender_name,
+                'type'    => $l->sender_type,
+                'phone'   => $l->sender_phone,
+                'email'   => $l->sender_email,
+                'address' => $l->sender_address,
+                'student' => $l->related_student_id,
+                'staff'   => $l->related_staff_id,
+                'last'    => $l->received_date?->format('j M Y'),
+            ])->values();
+
+        // Expected next reference (the real one is allocated under a lock on save)
+        $lastRef = Letter::where('reference_number', 'like', 'LTR-' . now()->year . '-%')->orderByDesc('id')->value('reference_number');
+        $nextRef = sprintf('LTR-%d-%05d', now()->year, $lastRef ? ((int) last(explode('-', $lastRef))) + 1 : 1);
+
+        return view('admin.letters.create', compact('students', 'staff', 'users', 'templates', 'recentSenders', 'nextRef'));
     }
 
     public function store(StoreLetterRequest $request)
     {
         $this->authorize('manage_letters');
 
-        DB::transaction(function () use ($request) {
+        $letter = DB::transaction(function () use ($request) {
             /** @var \App\Models\User $user */
             $user     = Auth::user();
             $schoolId = $user->school_id;
@@ -191,9 +213,16 @@ class LetterController extends Controller
                 \App\Jobs\SendLetterReceivedNotificationJob::dispatch($letter->id)
                     ->onQueue('notifications')->afterCommit();
             }
+
+            return $letter;
         });
 
-        return redirect()->route('admin.letters.index')->with('success', 'Letter logged successfully.');
+        $msg = "Letter {$letter->reference_number} logged successfully.";
+        return match ($request->input('after')) {
+            'another' => redirect()->route('admin.letters.create')->with('success', $msg),
+            'view'    => redirect()->route('admin.letters.show', $letter)->with('success', $msg),
+            default   => redirect()->route('admin.letters.index')->with('success', $msg),
+        };
     }
 
     // ── SHOW ────────────────────────────────────────────────────────────────
@@ -414,7 +443,14 @@ class LetterController extends Controller
         $user   = Auth::user();
         $dup    = $this->classifier->detectDuplicate($request->only(['sender_email', 'sender_phone']), $user->school_id);
         if ($dup) {
-            return response()->json(['reference_number' => $dup->reference_number, 'id' => $dup->id]);
+            return response()->json([
+                'reference_number' => $dup->reference_number,
+                'id'               => $dup->id,
+                'subject'          => $dup->confidential ? 'Confidential letter' : $dup->subject,
+                'received'         => $dup->received_date?->format('j M Y'),
+                'status'           => str_replace('_', ' ', $dup->status),
+                'url'              => route('admin.letters.show', $dup),
+            ]);
         }
         return response()->json([]);
     }

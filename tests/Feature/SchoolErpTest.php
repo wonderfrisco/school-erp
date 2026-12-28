@@ -732,4 +732,33 @@ class SchoolErpTest extends TestCase
             ->assertOk()->assertJson(['success' => true, 'status' => 'under_review']);
         $this->assertSame('under_review', $letter->fresh()->status);
     }
+
+    /** @test */
+    public function log_letter_page_renders_flags_follow_ups_and_honours_after_save_choice(): void
+    {
+        $this->actingAs($this->admin);
+
+        $this->get(route('admin.letters.create'))->assertOk()->assertSee('Log a letter')->assertSee('LTR-' . now()->year . '-00001');
+
+        $base = [
+            'letter_type' => 'incoming', 'sender_type' => 'parent', 'received_date' => today()->toDateString(),
+            'priority' => 'normal', 'notification_method' => 'none', 'sender_name' => 'Ama Mensah',
+            'sender_phone' => '0244000111', 'confidential' => 0,
+        ];
+        $this->post(route('admin.letters.store'), $base + ['subject' => 'First letter', 'after' => 'another'])
+            ->assertRedirect(route('admin.letters.create'));
+        $first = \App\Models\Letter::where('subject', 'First letter')->firstOrFail();
+
+        // The duplicate check now receives the field names the service actually reads
+        $this->getJson(route('admin.letters.check-duplicate', ['sender_phone' => '0244000111']))
+            ->assertOk()->assertJson(['reference_number' => $first->reference_number, 'id' => $first->id]);
+
+        // Recent sender shows up for autofill on the next visit
+        $this->get(route('admin.letters.create'))->assertSee('0244000111');
+
+        $res = $this->post(route('admin.letters.store'), $base + ['subject' => 'Follow-up letter', 'duplicate_of_id' => $first->id, 'after' => 'view']);
+        $second = \App\Models\Letter::where('subject', 'Follow-up letter')->firstOrFail();
+        $res->assertRedirect(route('admin.letters.show', $second));
+        $this->assertSame($first->id, (int) $second->duplicate_of_id);
+    }
 }

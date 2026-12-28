@@ -6,515 +6,660 @@
     <span class="mx-2">/</span><span>Log Letter</span>
 @endsection
 
+@include('admin.letters._styles')
+
+@php
+    $categories  = \App\Models\Letter::categories();
+    $senderTypes = \App\Models\Letter::senderTypes();
+    $slaService  = app(\App\Services\LetterSlaService::class);
+    $slaHours    = collect(['low', 'normal', 'high', 'urgent'])->mapWithKeys(fn ($p) => [
+        $p => (int) now()->startOfDay()->diffInHours($slaService->calculateDeadline($p, now()->startOfDay())),
+    ]);
+    $catColors = ['complaint'=>'#e11d48','inquiry'=>'#0284c7','request'=>'#7c3aed','notification'=>'#0891b2','disciplinary'=>'#ea580c','financial'=>'#059669','academic'=>'#2563eb','administrative'=>'#64748b','other'=>'#94a3b8'];
+    $initial = [
+        'letter_type'         => old('letter_type', 'incoming'),
+        'received_date'       => old('received_date', today()->toDateString()),
+        'subject'             => old('subject', ''),
+        'description'         => old('description', ''),
+        'letter_category'     => old('letter_category', ''),
+        'priority'            => old('priority', 'normal'),
+        'assigned_to'         => (string) old('assigned_to', ''),
+        'notification_method' => old('notification_method', 'none'),
+        'confidential'        => (bool) old('confidential', false),
+        'sender_name'         => old('sender_name', ''),
+        'sender_type'         => old('sender_type', 'parent'),
+        'sender_phone'        => old('sender_phone', ''),
+        'sender_email'        => old('sender_email', ''),
+        'sender_address'      => old('sender_address', ''),
+        'related_student_id'  => (string) old('related_student_id', ''),
+        'related_staff_id'    => (string) old('related_staff_id', ''),
+        'duplicate_of_id'     => (string) old('duplicate_of_id', ''),
+        'after'               => old('after', 'view'),
+    ];
+    $types = [
+        'incoming' => ['Incoming', 'Received from a parent, body or person', 'M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-4l-2 3h-4l-2-3H4'],
+        'outgoing' => ['Outgoing', 'Sent out by the school', 'M12 19l9 2-9-18-9 18 9-2zm0 0v-8'],
+        'internal' => ['Internal', 'Memo between staff or departments', 'M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.42-4.03 8-9 8a9.86 9.86 0 01-4.26-.95L3 20l1.4-3.72C3.51 15.04 3 13.57 3 12c0-4.42 4.03-8 9-8s9 3.58 9 8z'],
+    ];
+@endphp
+
 @section('content')
-<div class="max-w-4xl pb-24" x-data="letterCreate()">
+<div class="lx" x-data="letterForm()" @keydown.window.ctrl.enter.prevent="submit()" @keydown.window.meta.enter.prevent="submit()">
 
-    {{-- ── PAGE HEADER ──────────────────────────────────────────────────────── --}}
-    <div class="flex items-center justify-between mb-6">
-        <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-2xl flex items-center justify-center shadow-sm flex-shrink-0"
-                 style="background:linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 70%, white))">
-                <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
-                </svg>
-            </div>
-            <div>
-                <h1 class="text-xl font-extrabold text-gray-900 dark:text-white leading-tight">Log New Letter</h1>
-                <p class="text-xs text-gray-400 mt-0.5">Fill in the details below to register new correspondence.</p>
-            </div>
+    <a href="{{ route('admin.letters.index') }}" class="lx-back">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6"/></svg>
+        All letters
+    </a>
+
+    <header class="lx-head" style="margin-bottom:16px">
+        <div>
+            <div class="lx-eyebrow">Correspondence desk</div>
+            <h1 class="lx-title">Log a letter</h1>
+            <div class="lx-summary">Will be filed as <span class="lx-ref" style="color:var(--lx-text);font-size:13px">{{ $nextRef }}</span> · deadlines, routing and sender receipts are handled automatically.</div>
         </div>
-        <a href="{{ route('admin.letters.index') }}"
-           class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors shadow-sm">
-            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
-            Back
-        </a>
+    </header>
+
+    {{-- Draft restore --}}
+    <div class="lx-smart" x-show="draft" x-cloak style="margin:0 0 16px">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <span>You have an unsaved draft<span x-show="draft && draft.f.subject">: “<strong x-text="draft && draft.f.subject"></strong>”</span> from <span x-text="draft && draft.when"></span>.</span>
+        <span class="lx-smart-act">
+            <button type="button" @click="discardDraft()">Discard</button>
+            <button type="button" class="go" @click="restoreDraft()">Restore</button>
+        </span>
     </div>
 
-    {{-- ── SMART BANNERS ────────────────────────────────────────────────────── --}}
-    <div x-show="hint.category || hint.priority" x-transition x-cloak
-         class="mb-4 flex items-center gap-3 p-3.5 bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-800 rounded-2xl">
-        <div class="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 flex items-center justify-center flex-shrink-0">
-            <svg class="w-4 h-4 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
-        </div>
-        <div class="flex-1 text-sm">
-            <span class="font-bold text-indigo-700 dark:text-indigo-300">Smart suggestion —</span>
-            <span class="text-indigo-600 dark:text-indigo-400 ml-1">
-                Category: <strong x-text="hint.category"></strong>
-                · Priority: <strong x-text="hint.priority"></strong>
-                <span x-show="hint.confidence > 0" class="text-xs text-indigo-400 ml-1">(<span x-text="hint.confidence"></span>% confidence)</span>
-            </span>
-        </div>
-        <button type="button" @click="applyHint()"
-                class="text-xs font-bold bg-indigo-600 text-white px-3 py-1.5 rounded-lg hover:bg-indigo-700 transition-colors">Apply</button>
-        <button type="button" @click="hint={}" class="text-indigo-300 hover:text-indigo-500 text-xl leading-none ml-1">&times;</button>
+    @if($errors->any())
+    <div class="lx-errbox" role="alert">
+        <strong>Please fix {{ $errors->count() === 1 ? 'this problem' : 'these ' . $errors->count() . ' problems' }}:</strong>
+        <ul>@foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul>
+        @if(collect($errors->keys())->contains(fn ($k) => str_starts_with($k, 'attachments')))
+        <div style="margin-top:6px">Files can't be kept after an error — please attach them again.</div>
+        @endif
     </div>
+    @endif
 
-    <div x-show="duplicate.ref" x-transition x-cloak
-         class="mb-4 flex items-center gap-3 p-3.5 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl">
-        <div class="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-900/40 flex items-center justify-center flex-shrink-0">
-            <svg class="w-4 h-4 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-        </div>
-        <div class="flex-1 text-sm text-amber-800 dark:text-amber-300">
-            A recent letter from this sender may already exist: <strong x-text="duplicate.ref"></strong>. Check before logging.
-        </div>
-        <input type="hidden" name="duplicate_of_id" :value="duplicate.id">
-    </div>
-
-    <div x-show="senderMatch.name" x-transition x-cloak
-         class="mb-4 flex items-center gap-3 p-3.5 bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 rounded-2xl">
-        <div class="w-8 h-8 rounded-xl bg-teal-100 dark:bg-teal-900/40 flex items-center justify-center flex-shrink-0">
-            <svg class="w-4 h-4 text-teal-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
-        </div>
-        <div class="flex-1 text-sm text-teal-800 dark:text-teal-300">
-            Possible match in <strong x-text="senderMatch.type"></strong> records: <strong x-text="senderMatch.name"></strong>
-        </div>
-        <button type="button" @click="linkSender()"
-                class="text-xs font-bold bg-teal-600 text-white px-3 py-1.5 rounded-lg hover:bg-teal-700 transition-colors">Link</button>
-        <button type="button" @click="senderMatch={}" class="text-teal-300 hover:text-teal-500 text-xl leading-none ml-1">&times;</button>
-    </div>
-
-    <form id="letter-form" method="POST" action="{{ route('admin.letters.store') }}"
-          enctype="multipart/form-data" class="space-y-4">
+    <form id="letter-form" x-ref="form" method="POST" action="{{ route('admin.letters.store') }}" enctype="multipart/form-data" @submit="onSubmit($event)" novalidate>
         @csrf
+        {{-- Values driven by custom controls --}}
+        <input type="hidden" name="letter_type" :value="f.letter_type">
+        <input type="hidden" name="letter_category" :value="f.letter_category">
+        <input type="hidden" name="priority" :value="f.priority">
+        <input type="hidden" name="notification_method" :value="f.notification_method">
+        <input type="hidden" name="sender_type" :value="f.sender_type">
+        <input type="hidden" name="confidential" :value="f.confidential ? 1 : 0">
+        <input type="hidden" name="related_student_id" :value="f.related_student_id">
+        <input type="hidden" name="related_staff_id" :value="f.related_staff_id">
+        <input type="hidden" name="duplicate_of_id" :value="f.duplicate_of_id">
+        <input type="hidden" name="after" :value="f.after">
 
-        {{-- ── SECTION 1 · LETTER DETAILS ──────────────────────────────────── --}}
-        <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-white/[0.06] shadow-sm overflow-hidden">
-            <div class="border-l-[3px] border-blue-400 px-5 py-5 space-y-5">
-                <div class="flex items-center gap-2.5">
-                    <div class="w-7 h-7 rounded-xl flex items-center justify-center text-xs font-black text-white flex-shrink-0"
-                         style="background:#3b82f6">1</div>
-                    <h2 class="text-sm font-bold text-gray-800 dark:text-gray-200">Letter Details</h2>
-                </div>
+        <div class="lx-detail">
+            <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
 
-                {{-- Letter Type — visual toggle --}}
-                <div>
-                    <label class="form-label mb-2 block">Letter Type <span class="text-red-500">*</span></label>
-                    <input type="hidden" name="letter_type" :value="form.letter_type">
-                    <div class="flex gap-2 flex-wrap">
-                        @foreach([
-                            ['value'=>'incoming','label'=>'Incoming','color'=>'#3b82f6','bg'=>'rgba(59,130,246,0.1)','icon'=>'M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z'],
-                            ['value'=>'outgoing','label'=>'Outgoing','color'=>'#6366f1','bg'=>'rgba(99,102,241,0.1)','icon'=>'M12 19l9 2-9-18-9 18 9-2zm0 0v-8'],
-                            ['value'=>'internal','label'=>'Internal','color'=>'#0d9488','bg'=>'rgba(13,148,136,0.1)','icon'=>'M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z'],
-                        ] as $lt)
-                        <button type="button"
-                                @click="form.letter_type = '{{ $lt['value'] }}'"
-                                :style="form.letter_type === '{{ $lt['value'] }}'
-                                    ? 'background:{{ $lt['bg'] }};border-color:{{ $lt['color'] }};color:{{ $lt['color'] }}'
-                                    : ''"
-                                :class="form.letter_type === '{{ $lt['value'] }}'
-                                    ? 'border-2 font-bold shadow-sm'
-                                    : 'border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 bg-white dark:bg-gray-800 hover:border-gray-300 dark:hover:border-gray-600'"
-                                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm transition-all">
-                            <svg class="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="{{ $lt['icon'] }}"/>
-                            </svg>
-                            {{ $lt['label'] }}
+                {{-- ═══ 1 · THE LETTER ═══ --}}
+                <section class="lx-card lx-sec">
+                    <div class="lx-sec-h">
+                        <div class="lx-sec-n" :class="{ ok: f.subject.trim() }">1</div>
+                        <div><h2>The letter</h2><p>What it is and what it's about.</p></div>
+                    </div>
+
+                    <div class="lx-types" role="radiogroup" aria-label="Letter type">
+                        @foreach($types as $key => [$label, $hint, $icon])
+                        <button type="button" class="lx-type" role="radio" :aria-checked="f.letter_type === '{{ $key }}'"
+                                :class="{ 'is-on': f.letter_type === '{{ $key }}' }" @click="f.letter_type = '{{ $key }}'">
+                            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="{{ $icon }}"/></svg>
+                            <div><b>{{ $label }}</b><span>{{ $hint }}</span></div>
                         </button>
                         @endforeach
                     </div>
-                </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                        <label class="form-label">Date Received <span class="text-red-500">*</span></label>
-                        <input type="date" name="received_date" required value="{{ today()->toDateString() }}" class="form-input w-full">
-                    </div>
-                    <div>
-                        <label class="form-label">Notification Method</label>
-                        <select name="notification_method" class="form-input w-full">
-                            @foreach(['none'=>'None','sms'=>'SMS','email'=>'Email','both'=>'SMS + Email'] as $v=>$l)
-                            <option value="{{ $v }}" {{ old('notification_method','none')===$v?'selected':'' }}>{{ $l }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="md:col-span-2">
-                        <label class="form-label">Subject <span class="text-red-500">*</span></label>
-                        <input type="text" name="subject" required x-model="form.subject"
-                               @input.debounce.600ms="classifyLetter()"
-                               value="{{ old('subject') }}" class="form-input w-full"
-                               placeholder="Brief subject of the letter">
-                    </div>
-                    <div class="md:col-span-2">
-                        <label class="form-label">Description / Notes</label>
-                        <textarea name="description" rows="3" x-model="form.description"
-                                  @input.debounce.800ms="classifyLetter()"
-                                  class="form-input w-full" placeholder="Summary or additional notes…">{{ old('description') }}</textarea>
-                    </div>
-                    <div>
-                        <label class="form-label">Category</label>
-                        <select name="letter_category" x-model="form.letter_category" class="form-input w-full">
-                            <option value="">Auto-detect</option>
-                            @foreach(\App\Models\Letter::categories() as $v=>$l)
-                            <option value="{{ $v }}" {{ old('letter_category')===$v?'selected':'' }}>{{ $l }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div>
-                        <label class="form-label">Assigned To</label>
-                        <select name="assigned_to" class="form-input w-full">
-                            <option value="">Unassigned (auto-routing may assign)</option>
-                            @foreach($users as $u)
-                            <option value="{{ $u->id }}" {{ old('assigned_to')==$u->id?'selected':'' }}>{{ $u->name }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                </div>
+                    <div class="lx-fgrid">
+                        <div class="lx-span2">
+                            <label class="lx-label" for="f-subject">
+                                <span>Subject<em>*</em></span>
+                                <small x-text="f.subject.length + ' / 255'"></small>
+                            </label>
+                            <input id="f-subject" name="subject" type="text" maxlength="255" x-model="f.subject" x-ref="subject"
+                                   @input.debounce.600ms="classify()" autocomplete="off"
+                                   class="lx-input lx-input-lg @error('subject') is-err @enderror"
+                                   placeholder="e.g. Request for transfer to Science class">
+                            @error('subject')<p class="lx-err">{{ $message }}</p>@enderror
+                        </div>
 
-                {{-- Priority — visual toggle --}}
-                <div>
-                    <label class="form-label mb-2 block">Priority <span class="text-red-500">*</span></label>
-                    <input type="hidden" name="priority" :value="form.priority">
-                    <div class="flex gap-2 flex-wrap">
-                        @foreach([
-                            ['value'=>'low',    'label'=>'Low',    'color'=>'#6b7280','bg'=>'rgba(107,114,128,0.1)','dot'=>false],
-                            ['value'=>'normal', 'label'=>'Normal', 'color'=>'#3b82f6','bg'=>'rgba(59,130,246,0.1)', 'dot'=>false],
-                            ['value'=>'high',   'label'=>'High',   'color'=>'#f59e0b','bg'=>'rgba(245,158,11,0.1)', 'dot'=>false],
-                            ['value'=>'urgent', 'label'=>'Urgent', 'color'=>'#ef4444','bg'=>'rgba(239,68,68,0.1)',  'dot'=>true],
-                        ] as $prio)
-                        <button type="button"
-                                @click="form.priority = '{{ $prio['value'] }}'"
-                                :style="form.priority === '{{ $prio['value'] }}'
-                                    ? 'background:{{ $prio['bg'] }};border-color:{{ $prio['color'] }};color:{{ $prio['color'] }}'
-                                    : ''"
-                                :class="form.priority === '{{ $prio['value'] }}'
-                                    ? 'border-2 font-bold shadow-sm'
-                                    : 'border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 bg-white dark:bg-gray-800 hover:border-gray-300 dark:hover:border-gray-600'"
-                                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm transition-all">
-                            @if($prio['dot'])
-                            <span class="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse flex-shrink-0"></span>
-                            @else
-                            <span class="w-1.5 h-1.5 rounded-full flex-shrink-0" style="background:{{ $prio['color'] }}"></span>
-                            @endif
-                            {{ $prio['label'] }}
-                        </button>
-                        @endforeach
-                    </div>
-                </div>
+                        <div class="lx-span2">
+                            <label class="lx-label" for="f-desc"><span>Summary / contents</span><small>Helps auto-detect the category</small></label>
+                            <textarea id="f-desc" name="description" rows="4" x-model="f.description" @input.debounce.800ms="classify()"
+                                      class="lx-input" placeholder="Key points of the letter, what the sender is asking for…"></textarea>
 
-                <div>
-                    <label class="flex items-center gap-2.5 cursor-pointer select-none w-fit">
-                        <input type="hidden" name="confidential" value="0">
-                        <input type="checkbox" name="confidential" value="1"
-                               class="w-4 h-4 rounded border-gray-300 text-red-600 focus:ring-red-500">
-                        <span class="text-sm font-medium text-gray-700 dark:text-gray-300">🔒 Mark as Confidential</span>
-                    </label>
-                </div>
-            </div>
-        </div>
+                            <div class="lx-smart" x-show="hint && hint.category && (hint.category !== f.letter_category || hint.priority !== f.priority)" x-cloak>
+                                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9.66 17h4.67M12 3v1m6.36 1.64l-.7.7M21 12h-1M4 12H3m3.34-5.66l-.7-.7m2.83 9.9a5 5 0 117.07 0l-.55.55A3.37 3.37 0 0014 18.47V19a2 2 0 11-4 0v-.53c0-.9-.36-1.75-.99-2.39l-.55-.55z"/></svg>
+                                <span>Looks like <strong x-text="categories[hint.category] || hint.category"></strong> · <strong style="text-transform:capitalize" x-text="hint.priority"></strong> priority
+                                    <span x-show="hint.confidence" style="color:var(--lx-faint)" x-text="'(' + hint.confidence + '% sure)'"></span></span>
+                                <span class="lx-smart-act">
+                                    <button type="button" @click="hint = null">Dismiss</button>
+                                    <button type="button" class="go" @click="applyHint()">Apply</button>
+                                </span>
+                            </div>
+                        </div>
 
-        {{-- ── SECTION 2 · SENDER INFORMATION ─────────────────────────────── --}}
-        <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-white/[0.06] shadow-sm overflow-hidden">
-            <div class="border-l-[3px] border-purple-400 px-5 py-5 space-y-4">
-                <div class="flex items-center gap-2.5">
-                    <div class="w-7 h-7 rounded-xl flex items-center justify-center text-xs font-black text-white flex-shrink-0"
-                         style="background:#8b5cf6">2</div>
-                    <h2 class="text-sm font-bold text-gray-800 dark:text-gray-200">Sender Information</h2>
-                </div>
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                        <label class="form-label">Sender Name <span class="text-red-500">*</span></label>
-                        <input type="text" name="sender_name" required x-model="form.sender_name"
-                               @input.debounce.700ms="matchSender(); checkDuplicate()"
-                               value="{{ old('sender_name') }}" class="form-input w-full" placeholder="Full name">
-                    </div>
-                    <div>
-                        <label class="form-label">Sender Type <span class="text-red-500">*</span></label>
-                        <select name="sender_type" required class="form-input w-full">
-                            @foreach(\App\Models\Letter::senderTypes() as $v=>$l)
-                            <option value="{{ $v }}" {{ old('sender_type')===$v?'selected':'' }}>{{ $l }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div>
-                        <label class="form-label">Phone</label>
-                        <input type="tel" name="sender_phone" x-model="form.sender_phone"
-                               @input.debounce.800ms="checkDuplicate()"
-                               value="{{ old('sender_phone') }}" class="form-input w-full" placeholder="0244…">
-                    </div>
-                    <div>
-                        <label class="form-label">Email</label>
-                        <input type="email" name="sender_email" x-model="form.sender_email"
-                               @input.debounce.800ms="checkDuplicate()"
-                               value="{{ old('sender_email') }}" class="form-input w-full" placeholder="sender@example.com">
-                    </div>
-                    <div class="md:col-span-2">
-                        <label class="form-label">Address</label>
-                        <input type="text" name="sender_address" value="{{ old('sender_address') }}"
-                               class="form-input w-full" placeholder="Physical address (optional)">
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        {{-- ── SECTION 3 · RELATED PARTIES ─────────────────────────────────── --}}
-        <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-white/[0.06] shadow-sm overflow-hidden">
-            <div class="border-l-[3px] border-teal-400 px-5 py-5 space-y-4">
-                <div class="flex items-center gap-2.5">
-                    <div class="w-7 h-7 rounded-xl flex items-center justify-center text-xs font-black text-white flex-shrink-0"
-                         style="background:#0d9488">3</div>
-                    <div>
-                        <h2 class="text-sm font-bold text-gray-800 dark:text-gray-200">Related Parties</h2>
-                        <p class="text-[10px] text-gray-400 mt-0.5">Optional — links this letter to a student or staff record</p>
-                    </div>
-                </div>
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                        <label class="form-label">Related Student</label>
-                        <select name="related_student_id" x-ref="studentSelect" class="form-input w-full">
-                            <option value="">None</option>
-                            @foreach($students as $s)
-                            <option value="{{ $s->id }}" {{ old('related_student_id')==$s->id?'selected':'' }}>{{ $s->full_name }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div>
-                        <label class="form-label">Related Staff</label>
-                        <select name="related_staff_id" x-ref="staffSelect" class="form-input w-full">
-                            <option value="">None</option>
-                            @foreach($staff as $s)
-                            <option value="{{ $s->id }}" {{ old('related_staff_id')==$s->id?'selected':'' }}>{{ $s->full_name }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        {{-- ── SECTION 4 · ATTACHMENTS ─────────────────────────────────────── --}}
-        <div class="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-white/[0.06] shadow-sm overflow-hidden">
-            <div class="border-l-[3px] border-amber-400 px-5 py-5 space-y-4">
-                <div class="flex items-center gap-2.5">
-                    <div class="w-7 h-7 rounded-xl flex items-center justify-center text-xs font-black text-white flex-shrink-0"
-                         style="background:#f59e0b">4</div>
-                    <div>
-                        <h2 class="text-sm font-bold text-gray-800 dark:text-gray-200">Attachments</h2>
-                        <p class="text-[10px] text-gray-400 mt-0.5">Up to 5 files · PDF, JPG, PNG · 5 MB each</p>
-                    </div>
-                </div>
-
-                {{-- Drop zone --}}
-                <div @dragover.prevent="dragging = true"
-                     @dragleave.prevent="dragging = false"
-                     @drop.prevent="onDrop($event)"
-                     @click="$refs.fileInput.click()"
-                     :class="dragging
-                         ? 'border-primary-400 bg-primary-50/60 dark:bg-primary-900/20'
-                         : 'border-gray-200 dark:border-gray-700 bg-gray-50/40 dark:bg-gray-700/20 hover:border-gray-300 dark:hover:border-gray-600'"
-                     class="border-2 border-dashed rounded-2xl p-8 text-center transition-all cursor-pointer">
-                    <input type="file" name="attachments[]" multiple accept=".pdf,.jpg,.jpeg,.png"
-                           x-ref="fileInput" @change="onFileChange($event)" class="hidden">
-                    <div class="flex flex-col items-center gap-2.5 pointer-events-none">
-                        <div class="w-12 h-12 rounded-2xl flex items-center justify-center transition-colors"
-                             :style="dragging ? 'background:rgba(var(--primary-rgb,16,185,129),0.15)' : 'background:rgba(245,158,11,0.08)'">
-                            <svg class="w-5 h-5 transition-colors"
-                                 :style="dragging ? 'color:var(--primary)' : 'color:#f59e0b'"
-                                 fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
-                            </svg>
+                        <div>
+                            <label class="lx-label" for="f-date"><span x-text="f.letter_type === 'incoming' ? 'Date received' : 'Letter date'"></span><em style="margin-right:auto">*</em></label>
+                            <input id="f-date" name="received_date" type="date" x-model="f.received_date" max="{{ today()->toDateString() }}"
+                                   class="lx-input @error('received_date') is-err @enderror">
+                            <div class="lx-quick">
+                                <button type="button" :class="{ 'is-on': f.received_date === dayISO(0) }" @click="f.received_date = dayISO(0)">Today</button>
+                                <button type="button" :class="{ 'is-on': f.received_date === dayISO(1) }" @click="f.received_date = dayISO(1)">Yesterday</button>
+                                <button type="button" :class="{ 'is-on': f.received_date === dayISO(2) }" @click="f.received_date = dayISO(2)">2 days ago</button>
+                            </div>
+                            @error('received_date')<p class="lx-err">{{ $message }}</p>@enderror
                         </div>
                         <div>
-                            <p class="text-sm font-semibold text-gray-600 dark:text-gray-300">
-                                Drop files here or <span style="color:var(--primary)">browse</span>
-                            </p>
-                            <p class="text-xs text-gray-400 mt-0.5">PDF, JPG, PNG · max 5 MB each</p>
+                            <span class="lx-label"><span>Confidentiality</span></span>
+                            <div class="lx-switch" :class="{ 'is-on': f.confidential }" role="switch" tabindex="0" :aria-checked="f.confidential"
+                                 @click="f.confidential = !f.confidential" @keydown.space.prevent="f.confidential = !f.confidential">
+                                <span class="lx-switch-t"></span>
+                                <div><b x-text="f.confidential ? 'Confidential' : 'Normal visibility'"></b>
+                                    <span x-text="f.confidential ? 'Contents hidden in lists and previews' : 'Visible to letter staff'"></span></div>
+                            </div>
                         </div>
                     </div>
-                </div>
+                </section>
 
-                {{-- File list preview --}}
-                <template x-if="files.length > 0">
-                    <ul class="space-y-2">
-                        <template x-for="(f, i) in files" :key="i">
-                            <li class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-700/40 border border-gray-100 dark:border-white/[0.05]">
-                                <div class="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0"
-                                     style="background:rgba(245,158,11,0.1)">
-                                    <svg class="w-4 h-4" style="color:#f59e0b" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
-                                    </svg>
-                                </div>
-                                <div class="flex-1 min-w-0">
-                                    <p class="text-xs font-semibold text-gray-700 dark:text-gray-300 truncate" x-text="f.name"></p>
-                                    <p class="text-[10px] text-gray-400 mt-0.5" x-text="formatSize(f.size)"></p>
-                                </div>
-                                <button type="button" @click.stop="removeFile(i)"
-                                        class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-300 hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex-shrink-0">
-                                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                {{-- ═══ 2 · SENDER ═══ --}}
+                <section class="lx-card lx-sec">
+                    <div class="lx-sec-h">
+                        <div class="lx-sec-n" :class="{ ok: f.sender_name.trim() }">2</div>
+                        <div><h2 x-text="f.letter_type === 'outgoing' ? 'Recipient' : 'Sender'"></h2>
+                            <p x-text="f.letter_type === 'outgoing' ? 'Who the school is writing to.' : 'Who wrote it and how to reach them.'"></p></div>
+                    </div>
+
+                    <div class="lx-fgrid">
+                        <div class="lx-span2 lx-ac" @click.outside="acOpen = false">
+                            <label class="lx-label" for="f-sender"><span>Full name<em>*</em></span><small>Start typing to reuse a previous sender</small></label>
+                            <input id="f-sender" name="sender_name" type="text" maxlength="255" x-model="f.sender_name" autocomplete="off"
+                                   @focus="acOpen = true" @input="acOpen = true; acIndex = 0" @input.debounce.700ms="matchSender()"
+                                   @keydown.down.prevent="acIndex = Math.min(acIndex + 1, senderMatches.length - 1)"
+                                   @keydown.up.prevent="acIndex = Math.max(acIndex - 1, 0)"
+                                   @keydown.enter="if (acOpen && senderMatches.length) { $event.preventDefault(); useSender(senderMatches[acIndex]); }"
+                                   @keydown.escape="acOpen = false"
+                                   class="lx-input @error('sender_name') is-err @enderror" placeholder="e.g. Mrs Ama Mensah">
+                            <div class="lx-ac-list" x-show="acOpen && senderMatches.length" x-cloak>
+                                <div class="lx-ac-head">Previous senders</div>
+                                <template x-for="(s, i) in senderMatches" :key="s.name">
+                                    <button type="button" class="lx-ac-item" :class="{ 'is-hl': i === acIndex }" @mouseenter="acIndex = i" @click="useSender(s)">
+                                        <span class="lx-mini-ava" style="width:30px;height:30px" :style="'background:' + avatarColor(s.name)" x-text="initials(s.name)"></span>
+                                        <div style="min-width:0">
+                                            <b x-text="s.name"></b>
+                                            <span x-text="[senderTypes[s.type], s.phone, s.email, s.last ? 'last ' + s.last : ''].filter(Boolean).join(' · ')"></span>
+                                        </div>
+                                    </button>
+                                </template>
+                            </div>
+                            @error('sender_name')<p class="lx-err">{{ $message }}</p>@enderror
+
+                            <div class="lx-smart teal" x-show="match && match.name && !linked(match)" x-cloak>
+                                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13.83 10.17a4 4 0 00-5.66 0l-4 4a4 4 0 105.66 5.66l1.1-1.1m-.76-4.9a4 4 0 005.66 0l4-4a4 4 0 00-5.66-5.66l-1.1 1.1"/></svg>
+                                <span>Matches <span x-text="match && match.type"></span> record <strong x-text="match && match.name"></strong>. Link this letter to it?</span>
+                                <span class="lx-smart-act">
+                                    <button type="button" @click="match = null">No</button>
+                                    <button type="button" class="go" @click="linkMatch()">Link</button>
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="lx-span2">
+                            <span class="lx-label"><span>Sender is a<em>*</em></span></span>
+                            <div class="lx-chipset" role="radiogroup" aria-label="Sender type">
+                                @foreach($senderTypes as $key => $label)
+                                <button type="button" class="lx-cchip" :class="{ 'is-on': f.sender_type === '{{ $key }}' }" @click="f.sender_type = '{{ $key }}'">{{ $label }}</button>
+                                @endforeach
+                            </div>
+                            @error('sender_type')<p class="lx-err">{{ $message }}</p>@enderror
+                        </div>
+
+                        <div>
+                            <label class="lx-label" for="f-phone"><span>Phone</span><small>For SMS updates</small></label>
+                            <input id="f-phone" name="sender_phone" type="tel" maxlength="20" x-model="f.sender_phone" @input.debounce.800ms="checkDuplicate()"
+                                   class="lx-input @error('sender_phone') is-err @enderror" placeholder="024 412 3456" inputmode="tel">
+                            @error('sender_phone')<p class="lx-err">{{ $message }}</p>@enderror
+                        </div>
+                        <div>
+                            <label class="lx-label" for="f-email"><span>Email</span><small>For email updates</small></label>
+                            <input id="f-email" name="sender_email" type="email" x-model="f.sender_email" @input.debounce.800ms="checkDuplicate()"
+                                   class="lx-input @error('sender_email') is-err @enderror" placeholder="name@example.com">
+                            @error('sender_email')<p class="lx-err">{{ $message }}</p>@enderror
+                        </div>
+                        <div class="lx-span2">
+                            <label class="lx-label" for="f-addr"><span>Address</span><small>Optional — printed on reply letters</small></label>
+                            <input id="f-addr" name="sender_address" type="text" x-model="f.sender_address" class="lx-input" placeholder="Postal or physical address">
+                        </div>
+                    </div>
+
+                    <div class="lx-smart amber" x-show="dup" x-cloak>
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+                        <span x-show="!f.duplicate_of_id">This sender wrote recently: <strong x-text="dup && dup.reference_number"></strong> — “<span x-text="dup && dup.subject"></span>” (<span x-text="dup && dup.received"></span>, <span x-text="dup && dup.status"></span>).</span>
+                        <span x-show="f.duplicate_of_id">Will be marked as a follow-up / duplicate of <strong x-text="dup && dup.reference_number"></strong>.</span>
+                        <span class="lx-smart-act">
+                            <a :href="dup && dup.url" target="_blank" rel="noopener">View</a>
+                            <button type="button" class="go" x-show="!f.duplicate_of_id" @click="f.duplicate_of_id = String(dup.id)">Mark as follow-up</button>
+                            <button type="button" x-show="f.duplicate_of_id" @click="f.duplicate_of_id = ''">Undo</button>
+                        </span>
+                    </div>
+                </section>
+
+                {{-- ═══ 3 · HANDLING ═══ --}}
+                <section class="lx-card lx-sec">
+                    <div class="lx-sec-h">
+                        <div class="lx-sec-n ok">3</div>
+                        <div><h2>Handling</h2><p>Category, urgency, owner and how the sender is kept informed.</p></div>
+                    </div>
+
+                    <div style="display:flex;flex-direction:column;gap:16px">
+                        <div>
+                            <span class="lx-label"><span>Category</span><small x-show="!f.letter_category && hint && hint.category">Auto-detect will choose <strong x-text="categories[hint.category]"></strong></small></span>
+                            <div class="lx-chipset">
+                                <button type="button" class="lx-cchip" :class="{ 'is-on': !f.letter_category }" @click="f.letter_category = ''">
+                                    <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>Auto-detect
                                 </button>
-                            </li>
+                                @foreach($categories as $key => $label)
+                                <button type="button" class="lx-cchip" :class="{ 'is-on': f.letter_category === '{{ $key }}' }" @click="f.letter_category = '{{ $key }}'">
+                                    <span class="lx-dot" style="background:{{ $catColors[$key] ?? '#94a3b8' }}"></span>{{ $label }}
+                                </button>
+                                @endforeach
+                            </div>
+                        </div>
+
+                        <div>
+                            <span class="lx-label"><span>Priority<em>*</em></span><small>Sets the reply deadline</small></span>
+                            <div class="lx-seg" style="display:flex;width:100%;max-width:520px">
+                                @foreach(['low' => 'Low', 'normal' => 'Normal', 'high' => 'High', 'urgent' => 'Urgent'] as $key => $label)
+                                <button type="button" style="flex:1;justify-content:center" :class="{ 'is-on': f.priority === '{{ $key }}' }" @click="f.priority = '{{ $key }}'">
+                                    <span class="lx-dot" style="background:{{ ['low'=>'#94a3b8','normal'=>'#3b82f6','high'=>'#f59e0b','urgent'=>'#ef4444'][$key] }}"></span>{{ $label }}
+                                </button>
+                                @endforeach
+                            </div>
+                            <p style="font-size:12px;color:var(--lx-muted);margin:8px 0 0">
+                                Reply due by <strong style="color:var(--lx-text)" x-text="deadlineLabel"></strong>
+                                <span x-text="'(' + slaText + ' after the letter date)'"></span>
+                            </p>
+                        </div>
+
+                        <div class="lx-fgrid">
+                            <div>
+                                <label class="lx-label" for="f-assign"><span>Owner</span></label>
+                                <select id="f-assign" name="assigned_to" x-model="f.assigned_to" class="lx-select" style="width:100%">
+                                    <option value="">Auto (routing rules decide)</option>
+                                    @foreach($users as $u)
+                                    <option value="{{ $u->id }}">{{ $u->name }}{{ (int) $u->id === (int) auth()->id() ? ' (me)' : '' }}</option>
+                                    @endforeach
+                                </select>
+                                <div class="lx-quick">
+                                    <button type="button" :class="{ 'is-on': f.assigned_to === '{{ auth()->id() }}' }" @click="f.assigned_to = '{{ auth()->id() }}'">Assign to me</button>
+                                </div>
+                            </div>
+                            <div>
+                                <span class="lx-label"><span>Keep sender updated</span></span>
+                                <div class="lx-chipset">
+                                    <button type="button" class="lx-cchip" :class="{ 'is-on': f.notification_method === 'none' }" @click="setNotify('none')">Off</button>
+                                    <button type="button" class="lx-cchip" :class="{ 'is-on': f.notification_method === 'sms' }" @click="setNotify('sms')" :disabled="!f.sender_phone.trim()" :title="f.sender_phone.trim() ? '' : 'Add a phone number first'">SMS</button>
+                                    <button type="button" class="lx-cchip" :class="{ 'is-on': f.notification_method === 'email' }" @click="setNotify('email')" :disabled="!f.sender_email.trim()" :title="f.sender_email.trim() ? '' : 'Add an email first'">Email</button>
+                                    <button type="button" class="lx-cchip" :class="{ 'is-on': f.notification_method === 'both' }" @click="setNotify('both')" :disabled="!f.sender_phone.trim() || !f.sender_email.trim()">Both</button>
+                                </div>
+                                <p style="font-size:11.5px;color:var(--lx-faint);margin:6px 0 0" x-text="notifyHint"></p>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                {{-- ═══ 4 · LINKS & FILES ═══ --}}
+                <section class="lx-card lx-sec">
+                    <div class="lx-sec-h">
+                        <div class="lx-sec-n" :class="{ ok: files.length || f.related_student_id || f.related_staff_id }">4</div>
+                        <div><h2>Linked records &amp; scans</h2><p>Optional — connect the letter to a student or staff member and attach the scanned copy.</p></div>
+                    </div>
+
+                    <div class="lx-fgrid" style="margin-bottom:16px">
+                        <template x-for="p in pickers" :key="p.key">
+                            <div class="lx-ac" @click.outside="p.open = false">
+                                <label class="lx-label"><span x-text="p.label"></span></label>
+                                <input type="text" class="lx-input" autocomplete="off" :placeholder="p.placeholder"
+                                       :value="p.open ? p.q : nameOf(p)" @focus="p.open = true; p.q = ''" @input="p.q = $event.target.value"
+                                       @keydown.escape="p.open = false; $event.target.blur()">
+                                <button type="button" class="lx-ac-clear" x-show="f[p.field] && !p.open" @click="f[p.field] = ''" aria-label="Clear">✕</button>
+                                <div class="lx-ac-list" x-show="p.open" x-cloak>
+                                    <template x-for="o in options(p)" :key="p.key + o.id">
+                                        <button type="button" class="lx-ac-item" @click="f[p.field] = String(o.id); p.open = false; $event.target.closest('.lx-ac').querySelector('input').blur()">
+                                            <span class="lx-mini-ava" style="width:26px;height:26px" :style="'background:' + avatarColor(o.n)" x-text="initials(o.n)"></span>
+                                            <b x-text="o.n"></b>
+                                        </button>
+                                    </template>
+                                    <div class="lx-ac-head" x-show="!options(p).length" style="text-transform:none;letter-spacing:0">No match</div>
+                                </div>
+                            </div>
                         </template>
-                    </ul>
-                </template>
-            </div>
-        </div>
+                    </div>
 
+                    <div class="lx-drop" :class="{ 'is-over': dragging }" @click="$refs.fileInput.click()"
+                         @dragover.prevent="dragging = true" @dragleave.prevent="dragging = false" @drop.prevent="onDrop($event)"
+                         role="button" tabindex="0" @keydown.enter.prevent="$refs.fileInput.click()">
+                        <input type="file" name="attachments[]" multiple accept=".pdf,.jpg,.jpeg,.png" x-ref="fileInput" @change="addFiles($event.target.files)" style="display:none">
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.9A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+                        <b>Drop the scanned letter here, or click to browse</b>
+                        <span>PDF, JPG or PNG · up to 5 files · 5 MB each</span>
+                    </div>
+                    <p class="lx-err" x-show="fileError" x-text="fileError" x-cloak></p>
+                    @error('attachments')<p class="lx-err">{{ $message }}</p>@enderror
+                    @foreach($errors->get('attachments.*') as $msgs)<p class="lx-err">{{ $msgs[0] }}</p>@endforeach
+
+                    <div class="lx-flist" x-show="files.length" x-cloak>
+                        <template x-for="(file, i) in files" :key="file.name + file.size">
+                            <div class="lx-fitem">
+                                <div class="lx-file-thumb">
+                                    <template x-if="previews[i]"><img :src="previews[i]" :alt="file.name"></template>
+                                    <template x-if="!previews[i]"><svg fill="none" viewBox="0 0 24 24" stroke="#ef4444" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.41a1 1 0 00-.29-.7l-5.42-5.42a1 1 0 00-.7-.29H7a2 2 0 00-2 2v14a2 2 0 002 2z"/><path d="M8 15h8M8 18h5"/></svg></template>
+                                </div>
+                                <div class="lx-file-name" x-text="file.name"></div>
+                                <div class="lx-file-type" x-text="size(file.size)"></div>
+                                <button type="button" class="lx-fitem-x" @click="removeFile(i)" :aria-label="'Remove ' + file.name">✕</button>
+                            </div>
+                        </template>
+                    </div>
+                </section>
+            </div>
+
+            {{-- ═══ SIDEBAR ═══ --}}
+            <aside class="lx-aside">
+                <section class="lx-card lx-pad">
+                    <div class="lx-card-h"><h3>Preview</h3><span class="lx-ref">{{ $nextRef }}</span></div>
+                    <div class="lx-preview-card">
+                        <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px">
+                            <span class="lx-pill lx-st-received"><span class="lx-dot"></span>Received</span>
+                            <template x-if="f.priority === 'urgent' || f.priority === 'high'"><span class="lx-pill" :class="'lx-pr-' + f.priority" style="text-transform:capitalize" x-text="f.priority"></span></template>
+                            <span class="lx-pill lx-tag" x-text="f.letter_category ? categories[f.letter_category] : (hint && hint.category ? categories[hint.category] + ' (auto)' : 'Auto-detect')"></span>
+                            <template x-if="f.confidential"><span class="lx-pill lx-conf">Confidential</span></template>
+                        </div>
+                        <div style="font-size:14px;font-weight:700;line-height:1.35;word-break:break-word" x-text="f.subject || 'Subject will appear here'" :style="f.subject ? '' : 'color:var(--lx-faint)'"></div>
+                        <div style="display:flex;align-items:center;gap:8px;margin-top:10px">
+                            <span class="lx-mini-ava" :style="f.sender_name ? 'background:' + avatarColor(f.sender_name) : ''" :class="{ empty: !f.sender_name }" x-text="f.sender_name ? initials(f.sender_name) : '?'"></span>
+                            <div style="font-size:12px;min-width:0">
+                                <div style="font-weight:650;color:var(--lx-text)" x-text="f.sender_name || 'Sender'"></div>
+                                <div style="color:var(--lx-muted)" x-text="senderTypes[f.sender_type]"></div>
+                            </div>
+                        </div>
+                        <div style="font-size:12px;color:var(--lx-muted);margin-top:10px;padding-top:10px;border-top:1px solid var(--lx-border-soft)">
+                            Reply due <strong style="color:var(--lx-text)" x-text="deadlineLabel"></strong>
+                            <span x-show="files.length" x-text="' · ' + files.length + ' file' + (files.length > 1 ? 's' : '')"></span>
+                        </div>
+                    </div>
+
+                    <template x-if="f.letter_type === 'incoming' && ['sms','both'].includes(f.notification_method) && f.sender_phone.trim()">
+                        <div style="margin-top:14px">
+                            <div class="lx-sec-title">SMS the sender will receive</div>
+                            <div class="lx-sms" x-text="smsText"></div>
+                            <div class="lx-sms-meta"><span x-text="'To ' + f.sender_phone"></span><span x-text="smsText.length + ' chars · ' + Math.ceil(smsText.length / 160) + ' SMS'"></span></div>
+                        </div>
+                    </template>
+                    <template x-if="f.letter_type === 'incoming' && ['email','both'].includes(f.notification_method) && f.sender_email.trim()">
+                        <p style="font-size:12px;color:var(--lx-muted);margin:10px 0 0">A receipt email will also go to <strong x-text="f.sender_email"></strong>.</p>
+                    </template>
+                </section>
+
+                <section class="lx-card lx-pad">
+                    <div class="lx-card-h"><h3>Ready to file</h3><span style="font-size:12px;font-weight:700;color:var(--lx-accent)" x-text="progress + '%'"></span></div>
+                    <div class="lx-progress"><span :style="'width:' + progress + '%'"></span></div>
+                    <template x-for="c in checklist" :key="c.t">
+                        <div class="lx-check-row" :class="{ ok: c.ok }"><i>✓</i><span x-text="c.t"></span><span x-show="!c.req" style="margin-left:auto;font-size:11px;color:var(--lx-faint)">optional</span></div>
+                    </template>
+
+                    <div class="lx-after" role="radiogroup" aria-label="After saving">
+                        <div class="lx-sec-title" style="margin:6px 0 2px">After saving</div>
+                        <label><input type="radio" value="view" x-model="f.after"> Open the new letter</label>
+                        <label><input type="radio" value="another" x-model="f.after"> Log another letter</label>
+                        <label><input type="radio" value="index" x-model="f.after"> Go back to the desk</label>
+                    </div>
+
+                    <button type="submit" class="lx-btn lx-btn-primary lx-btn-block" style="height:44px" :disabled="saving">
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                        <span x-text="saving ? 'Saving…' : 'Log letter'"></span>
+                        <span class="lx-kbd" x-show="!saving">Ctrl ↵</span>
+                    </button>
+                    <a href="{{ route('admin.letters.index') }}" class="lx-btn lx-btn-block" style="margin-top:8px">Cancel</a>
+                </section>
+            </aside>
+        </div>
     </form>
-
-    {{-- ── STICKY SUBMIT BAR ────────────────────────────────────────────────── --}}
-    <div class="fixed bottom-0 left-16 right-0 z-40 bg-white/95 dark:bg-gray-900/95 backdrop-blur border-t border-gray-200 dark:border-white/[0.06] shadow-lg">
-        <div class="max-w-5xl mx-auto px-6 py-3 flex items-center justify-between gap-4">
-            {{-- Mini summary --}}
-            <div class="flex items-center gap-2 text-xs min-w-0">
-                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-semibold bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 capitalize">
-                    <svg class="w-3 h-3 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
-                    </svg>
-                    <span x-text="form.letter_type || 'incoming'"></span>
-                </span>
-                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold capitalize"
-                      :style="{
-                          low:    'background:rgba(107,114,128,0.1);color:#6b7280',
-                          normal: 'background:rgba(59,130,246,0.1);color:#3b82f6',
-                          high:   'background:rgba(245,158,11,0.1);color:#f59e0b',
-                          urgent: 'background:rgba(239,68,68,0.1);color:#ef4444',
-                      }[form.priority] || 'background:rgba(59,130,246,0.1);color:#3b82f6'">
-                    <span x-show="form.priority === 'urgent'" class="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse"></span>
-                    <span x-text="(form.priority || 'normal') + ' priority'"></span>
-                </span>
-                <template x-if="files.length > 0">
-                    <span class="text-gray-400 dark:text-gray-500 font-medium" x-text="files.length + ' file' + (files.length > 1 ? 's' : '')"></span>
-                </template>
-                <template x-if="form.subject">
-                    <span class="text-gray-400 dark:text-gray-500 truncate max-w-xs" x-text="'· ' + form.subject"></span>
-                </template>
-            </div>
-            {{-- Buttons --}}
-            <div class="flex items-center gap-2 flex-shrink-0">
-                <a href="{{ route('admin.letters.index') }}"
-                   class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
-                    Cancel
-                </a>
-                <button type="submit" form="letter-form"
-                        class="inline-flex items-center gap-2 px-5 py-2 text-sm font-bold rounded-xl text-white shadow-sm transition-all hover:opacity-90 active:scale-95"
-                        style="background:linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 80%, black))">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
-                    </svg>
-                    Log Letter
-                </button>
-            </div>
-        </div>
-    </div>
-
 </div>
 @endsection
 
 @push('scripts')
 <script>
-function letterCreate() {
+function letterForm() {
+    const CSRF     = document.querySelector('meta[name=csrf-token]')?.content;
+    const SLA      = @json($slaHours);
+    const SCHOOL   = @json(current_school()?->name ?? config('app.name'));
+    const NEXT_REF = @json($nextRef);
+    const HAS_OLD  = @json(count(session()->getOldInput()) > 0);
+    const DRAFT_KEY = 'lx_letter_draft_{{ auth()->id() }}';
+    const AVA = ['#0f766e','#1d4ed8','#7c3aed','#be185d','#b45309','#047857','#4338ca','#0e7490','#9333ea','#c2410c'];
+    const STUDENTS = @json($students->map(fn ($s) => ['id' => $s->id, 'n' => $s->full_name])->values());
+    const STAFF    = @json($staff->map(fn ($s) => ['id' => $s->id, 'n' => $s->full_name])->values());
+    const SENDERS  = @json($recentSenders);
+
     return {
-        form: {
-            subject: '', description: '', letter_type: 'incoming',
-            letter_category: '', priority: 'normal',
-            sender_name: '', sender_phone: '', sender_email: '',
-        },
-        hint: {},
-        duplicate: {},
-        senderMatch: {},
-        dragging: false,
-        files: [],
+        f: @json($initial),
+        categories: @json($categories),
+        senderTypes: @json($senderTypes),
+        hint: null, match: null, dup: null,
+        acOpen: false, acIndex: 0,
+        files: [], previews: [], dragging: false, fileError: '',
+        notifyTouched: @json(old('notification_method') !== null),
+        saving: false, draft: null,
+        pickers: [
+            { key: 'stu', field: 'related_student_id', label: 'Related student', placeholder: 'Search students…', list: STUDENTS, q: '', open: false },
+            { key: 'stf', field: 'related_staff_id',   label: 'Related staff',   placeholder: 'Search staff…',    list: STAFF,    q: '', open: false },
+        ],
 
-        onFileChange(event) {
-            const incoming = Array.from(event.target.files);
-            this.mergeFiles(incoming);
-        },
-
-        onDrop(event) {
-            this.dragging = false;
-            const allowed = ['application/pdf', 'image/jpeg', 'image/png'];
-            const incoming = Array.from(event.dataTransfer.files)
-                .filter(f => allowed.includes(f.type));
-            this.mergeFiles(incoming);
-        },
-
-        mergeFiles(incoming) {
-            const combined = [...this.files, ...incoming];
-            const seen = new Set();
-            this.files = combined.filter(f => {
-                const key = f.name + f.size;
-                if (seen.has(key)) return false;
-                seen.add(key);
-                return true;
-            }).slice(0, 5);
-            this.syncFileInput();
-        },
-
-        removeFile(index) {
-            this.files.splice(index, 1);
-            this.syncFileInput();
+        init() {
+            // Offer a saved draft unless we're back from a validation error
+            if (!HAS_OLD) {
+                try {
+                    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+                    if (d && d.f && (d.f.subject || d.f.sender_name || d.f.description)) this.draft = d;
+                } catch (e) {}
+            }
+            let t;
+            this.$watch('f', () => {
+                clearTimeout(t);
+                t = setTimeout(() => {
+                    if (this.saving || !(this.f.subject || this.f.sender_name || this.f.description)) return;
+                    try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ f: this.f, when: new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) })); } catch (e) {}
+                }, 800);
+            });
+            // Suggest SMS/email receipts as soon as contact details exist, until the user picks one
+            this.$watch('f.sender_phone', () => this.autoNotify());
+            this.$watch('f.sender_email', () => this.autoNotify());
+            if (this.f.subject.length >= 5) this.classify();
+            if (!HAS_OLD) this.$nextTick(() => this.$refs.subject.focus());
         },
 
-        syncFileInput() {
+        // ── Derived ──
+        get deadline() {
+            const d = new Date((this.f.received_date || this.dayISO(0)) + 'T00:00:00');
+            return new Date(d.getTime() + (SLA[this.f.priority] || 120) * 3600e3);
+        },
+        get deadlineLabel() {
+            return this.deadline.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+                 + ', ' + this.deadline.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        },
+        get slaText() { const h = SLA[this.f.priority] || 120; return h % 24 ? h + ' hours' : (h / 24) + (h === 24 ? ' day' : ' days'); },
+        get smsText() {
+            const subj = this.f.subject.length > 60 ? this.f.subject.slice(0, 60) + '...' : (this.f.subject || '…');
+            return `${SCHOOL}: We have received your letter '${subj}' (Ref: ${NEXT_REF}). We will notify you when there is an update.`;
+        },
+        get notifyHint() {
+            if (this.f.letter_type !== 'incoming') return 'Receipts are only sent for incoming letters; status updates still follow this setting.';
+            return {
+                none:  'The sender will not be notified.',
+                sms:   'Sends a receipt now and an SMS when it is responded to, approved or rejected.',
+                email: 'Sends a receipt email now and updates on decisions.',
+                both:  'Sends SMS and email receipts now and on decisions.',
+            }[this.f.notification_method];
+        },
+        get senderMatches() {
+            const q = this.f.sender_name.trim().toLowerCase();
+            if (!q) return SENDERS.slice(0, 6);
+            const starts = [], contains = [];
+            for (const s of SENDERS) {
+                const n = s.name.toLowerCase();
+                if (n === q) continue;
+                if (n.startsWith(q) || n.split(/\s+/).some(w => w.startsWith(q))) starts.push(s);
+                else if (n.includes(q)) contains.push(s);
+            }
+            return starts.concat(contains).slice(0, 6);
+        },
+        get checklist() {
+            const f = this.f;
+            return [
+                { t: 'Subject', ok: !!f.subject.trim(), req: true },
+                { t: (f.letter_type === 'outgoing' ? 'Recipient' : 'Sender') + ' name', ok: !!f.sender_name.trim(), req: true },
+                { t: 'Date', ok: !!f.received_date, req: true },
+                { t: 'Phone or email', ok: !!(f.sender_phone.trim() || f.sender_email.trim()), req: false },
+                { t: 'Summary', ok: !!f.description.trim(), req: false },
+                { t: 'Scanned copy', ok: this.files.length > 0, req: false },
+            ];
+        },
+        get progress() {
+            const c = this.checklist, req = c.filter(x => x.req), opt = c.filter(x => !x.req);
+            return Math.round(req.filter(x => x.ok).length / req.length * 70 + opt.filter(x => x.ok).length / opt.length * 30);
+        },
+
+        // ── Helpers ──
+        dayISO(back) { const d = new Date(); d.setDate(d.getDate() - back); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); },
+        initials(n) { return String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase(); },
+        avatarColor(n) { let h = 0; for (const ch of String(n || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AVA[h % AVA.length]; },
+        size(b) { return b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(0) + ' KB' : (b / 1048576).toFixed(1) + ' MB'; },
+        nameOf(p) { const id = this.f[p.field]; return id ? ((p.list.find(o => String(o.id) === String(id)) || {}).n || '') : ''; },
+        options(p) {
+            const q = (p.q || '').trim().toLowerCase();
+            const terms = q.split(/\s+/).filter(Boolean);
+            return p.list.filter(o => terms.every(t => o.n.toLowerCase().includes(t))).slice(0, 25);
+        },
+        linked(m) { return String(this.f[m.type === 'student' ? 'related_student_id' : 'related_staff_id']) === String(m.id); },
+
+        // ── Smart actions ──
+        setNotify(m) { this.f.notification_method = m; this.notifyTouched = true; },
+        autoNotify() {
+            const p = this.f.sender_phone.trim(), e = this.f.sender_email.trim();
+            // Drop a choice that no longer has the contact it needs
+            const m = this.f.notification_method;
+            if ((m === 'sms' && !p) || (m === 'email' && !e) || (m === 'both' && (!p || !e))) this.f.notification_method = p ? 'sms' : (e ? 'email' : 'none');
+            if (this.notifyTouched || this.f.letter_type !== 'incoming') return;
+            this.f.notification_method = p && e ? 'both' : p ? 'sms' : e ? 'email' : 'none';
+        },
+        useSender(s) {
+            this.f.sender_name = s.name;
+            if (s.type) this.f.sender_type = s.type;
+            this.f.sender_phone = s.phone || this.f.sender_phone;
+            this.f.sender_email = s.email || this.f.sender_email;
+            this.f.sender_address = s.address || this.f.sender_address;
+            if (s.student && !this.f.related_student_id) this.f.related_student_id = String(s.student);
+            if (s.staff && !this.f.related_staff_id) this.f.related_staff_id = String(s.staff);
+            this.acOpen = false;
+            this.matchSender();
+            this.checkDuplicate();
+        },
+        applyHint() {
+            if (this.hint.category) this.f.letter_category = this.hint.category;
+            if (this.hint.priority) this.f.priority = this.hint.priority;
+            this.hint = null;
+        },
+        linkMatch() {
+            this.f[this.match.type === 'student' ? 'related_student_id' : 'related_staff_id'] = String(this.match.id);
+            if (this.match.type === 'staff' && this.f.sender_type === 'parent') this.f.sender_type = 'staff';
+            this.match = null;
+        },
+
+        async api(url, opts = {}) {
+            const res = await fetch(url, { ...opts, headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF, 'X-Requested-With': 'XMLHttpRequest', ...(opts.headers || {}) } });
+            if (!res.ok) throw new Error(res.status);
+            return res.json();
+        },
+        async classify() {
+            if (this.f.subject.trim().length < 5) { this.hint = null; return; }
+            try {
+                this.hint = await this.api(@json(route('admin.letters.classify')), {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ subject: this.f.subject, description: this.f.description }),
+                });
+            } catch (e) {}
+        },
+        async matchSender() {
+            if (this.f.sender_name.trim().length < 3) { this.match = null; return; }
+            try {
+                const m = await this.api(@json(route('admin.letters.match-sender')) + '?' + new URLSearchParams({ name: this.f.sender_name }));
+                this.match = m && m.name ? m : null;
+            } catch (e) {}
+        },
+        async checkDuplicate() {
+            const phone = this.f.sender_phone.trim(), email = this.f.sender_email.trim();
+            if (!phone && !email) { this.dup = null; this.f.duplicate_of_id = ''; return; }
+            try {
+                const p = new URLSearchParams();
+                if (email) p.append('sender_email', email);
+                if (phone) p.append('sender_phone', phone);
+                const d = await this.api(@json(route('admin.letters.check-duplicate')) + '?' + p);
+                this.dup = d && d.reference_number ? d : null;
+                if (!this.dup) this.f.duplicate_of_id = '';
+            } catch (e) {}
+        },
+
+        // ── Files ──
+        onDrop(e) { this.dragging = false; this.addFiles(e.dataTransfer.files); },
+        addFiles(list) {
+            this.fileError = '';
+            const ok = ['application/pdf', 'image/jpeg', 'image/png'];
+            const seen = new Set(this.files.map(f => f.name + f.size));
+            for (const file of Array.from(list || [])) {
+                if (!ok.includes(file.type)) { this.fileError = `“${file.name}” isn't a PDF, JPG or PNG.`; continue; }
+                if (file.size > 5 * 1048576) { this.fileError = `“${file.name}” is larger than 5 MB.`; continue; }
+                if (seen.has(file.name + file.size)) continue;
+                if (this.files.length >= 5) { this.fileError = 'You can attach up to 5 files.'; break; }
+                seen.add(file.name + file.size);
+                this.files.push(file);
+                this.previews.push(file.type.startsWith('image/') ? URL.createObjectURL(file) : null);
+            }
+            this.syncFiles();
+        },
+        removeFile(i) {
+            if (this.previews[i]) URL.revokeObjectURL(this.previews[i]);
+            this.files.splice(i, 1); this.previews.splice(i, 1);
+            this.fileError = '';
+            this.syncFiles();
+        },
+        syncFiles() {
             const dt = new DataTransfer();
             this.files.forEach(f => dt.items.add(f));
             this.$refs.fileInput.files = dt.files;
         },
 
-        formatSize(bytes) {
-            if (bytes < 1024) return bytes + ' B';
-            if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
-            return (bytes / 1048576).toFixed(1) + ' MB';
-        },
-
-        async classifyLetter() {
-            if (this.form.subject.length < 5) return;
-            try {
-                const res = await fetch('{{ route('admin.letters.classify') }}', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Accept': 'application/json',
-                        'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content,
-                    },
-                    body: JSON.stringify({ subject: this.form.subject, description: this.form.description }),
-                });
-                if (res.ok) this.hint = await res.json();
-            } catch {}
-        },
-
-        async matchSender() {
-            if (this.form.sender_name.length < 3) return;
-            try {
-                const res = await fetch('{{ route('admin.letters.match-sender') }}?' + new URLSearchParams({ name: this.form.sender_name }), {
-                    headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content },
-                });
-                if (res.ok) {
-                    const data = await res.json();
-                    if (data.name) this.senderMatch = data;
-                }
-            } catch {}
-        },
-
-        async checkDuplicate() {
-            const { sender_phone: phone, sender_email: email } = this.form;
-            if (!phone && !email) return;
-            try {
-                const params = new URLSearchParams({ name: this.form.sender_name });
-                if (email) params.append('email', email);
-                if (phone) params.append('phone', phone);
-                const res = await fetch('{{ route('admin.letters.check-duplicate') }}?' + params, {
-                    headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content },
-                });
-                if (res.ok) {
-                    const d = await res.json();
-                    if (d.reference_number) this.duplicate = { ref: d.reference_number, id: d.id };
-                }
-            } catch {}
-        },
-
-        applyHint() {
-            if (this.hint.category) this.form.letter_category = this.hint.category;
-            if (this.hint.priority) this.form.priority = this.hint.priority;
-            this.hint = {};
-        },
-
-        linkSender() {
-            const ref = this.senderMatch.type === 'student' ? this.$refs.studentSelect : this.$refs.staffSelect;
-            if (ref) {
-                for (const opt of ref.options) {
-                    if (opt.value == this.senderMatch.id) { opt.selected = true; break; }
-                }
+        // ── Draft & submit ──
+        restoreDraft() { Object.assign(this.f, this.draft.f); this.draft = null; this.classify(); this.checkDuplicate(); },
+        discardDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} this.draft = null; },
+        submit() { this.$refs.form.requestSubmit(); },
+        onSubmit(e) {
+            const missing = [];
+            if (!this.f.subject.trim()) missing.push('subject');
+            if (!this.f.sender_name.trim()) missing.push('name');
+            if (!this.f.received_date) missing.push('date');
+            if (missing.length) {
+                e.preventDefault();
+                window._toast?.('Please add the ' + missing.join(', ') + '.', 'warning');
+                (missing[0] === 'subject' ? this.$refs.subject : document.getElementById(missing[0] === 'name' ? 'f-sender' : 'f-date'))?.focus();
+                return;
             }
-            this.senderMatch = {};
+            if (this.saving) { e.preventDefault(); return; }
+            this.saving = true;
+            try { localStorage.removeItem(DRAFT_KEY); } catch (err) {}
         },
     };
 }
