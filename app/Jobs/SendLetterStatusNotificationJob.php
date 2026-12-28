@@ -31,12 +31,7 @@ class SendLetterStatusNotificationJob implements ShouldQueue
         $school = $letter->school;
         if (!$school) return;
 
-        $status = ucwords(str_replace('_', ' ', $letter->status));
-        $msg    = "Letter Update from {$school->name}: Your letter '{$letter->subject}' "
-                . "(Ref: {$letter->reference_number}) has been {$status}.";
-        if ($letter->response_note) {
-            $msg .= " Note: {$letter->response_note}";
-        }
+        $msg    = \App\Services\LetterSettings::for($school)->updateSms($letter);
 
         $method   = $letter->notification_method;
         $smsSent  = false;

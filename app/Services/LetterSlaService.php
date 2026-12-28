@@ -5,18 +5,11 @@ use App\Models\Letter;
 
 class LetterSlaService
 {
-    // Default SLA hours per priority (can later be made per-school settings)
-    private const DEFAULTS = [
-        'urgent' => 24,
-        'high'   => 72,
-        'normal' => 120,   // 5 business days
-        'low'    => 240,
-    ];
-
-    public function calculateDeadline(string $priority, ?\Carbon\Carbon $receivedDate = null): \Carbon\Carbon
+    /** Hours allowed per priority come from the school's letter settings (Letters → Settings). */
+    public function calculateDeadline(string $priority, ?\Carbon\Carbon $receivedDate = null, ?\App\Models\School $school = null): \Carbon\Carbon
     {
-        $hours = self::DEFAULTS[$priority] ?? 120;
-        return ($receivedDate ?? now())->addHours($hours);
+        $hours = LetterSettings::for($school)->slaFor($priority);
+        return ($receivedDate ?? now())->copy()->addHours($hours);
     }
 
     /**
@@ -40,14 +33,18 @@ class LetterSlaService
      */
     public function getLettersForEscalation(): \Illuminate\Database\Eloquent\Collection
     {
+        // Each school chooses how often a still-overdue letter is escalated again
         return Letter::withoutSchoolScope()
             ->with(['school', 'assignedTo'])
             ->whereNotIn('status', ['responded', 'approved', 'rejected', 'archived'])
             ->where('sla_breached', true)
             ->where(function ($q) {
                 $q->whereNull('escalated_at')
-                  ->orWhere('escalated_at', '<=', now()->subHours(24));
+                  ->orWhere('escalated_at', '<=', now()->subHour());
             })
-            ->get();
+            ->get()
+            ->filter(fn ($l) => ! $l->escalated_at
+                || $l->escalated_at->lte(now()->subHours(LetterSettings::for($l->school)->escalateEvery())))
+            ->values();
     }
 }

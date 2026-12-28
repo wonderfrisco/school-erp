@@ -947,7 +947,7 @@ $f = function (string $title, array $links): string {
 @can('view_letters')
 <div class="nav-section">Letters</div>
     <a href="{{ route('admin.letters.index') }}" class="nav-item {{ $is('admin.letters') ? 'active' : '' }}"
-        data-flyout="{{ $f('Letters', ['All Letters' => route('admin.letters.index'), 'Log New Letter' => route('admin.letters.create')]) }}">
+        data-flyout="{{ $f('Letters', ['All Letters' => route('admin.letters.index'), 'Log New Letter' => route('admin.letters.create'), 'Templates' => route('admin.letters.templates.index'), 'Reports' => route('admin.letters.analytics'), 'Settings' => route('admin.letters.settings')]) }}">
         <div class="nav-icon {{ $ic['amber'] }}">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"

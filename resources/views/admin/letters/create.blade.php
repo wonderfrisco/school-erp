@@ -392,14 +392,14 @@
                         </div>
                     </div>
 
-                    <template x-if="f.letter_type === 'incoming' && ['sms','both'].includes(f.notification_method) && f.sender_phone.trim()">
+                    <template x-if="LCFG.receipt && f.letter_type === 'incoming' && ['sms','both'].includes(f.notification_method) && f.sender_phone.trim()">
                         <div style="margin-top:14px">
                             <div class="lx-sec-title">SMS the sender will receive</div>
                             <div class="lx-sms" x-text="smsText"></div>
                             <div class="lx-sms-meta"><span x-text="'To ' + f.sender_phone"></span><span x-text="smsText.length + ' chars · ' + Math.ceil(smsText.length / 160) + ' SMS'"></span></div>
                         </div>
                     </template>
-                    <template x-if="f.letter_type === 'incoming' && ['email','both'].includes(f.notification_method) && f.sender_email.trim()">
+                    <template x-if="LCFG.receipt && f.letter_type === 'incoming' && ['email','both'].includes(f.notification_method) && f.sender_email.trim()">
                         <p style="font-size:12px;color:var(--lx-muted);margin:10px 0 0">A receipt email will also go to <strong x-text="f.sender_email"></strong>.</p>
                     </template>
                 </section>
@@ -438,6 +438,7 @@ function letterForm() {
     const SLA      = @json($slaHours);
     const SCHOOL   = @json(current_school()?->name ?? config('app.name'));
     const NEXT_REF = @json($nextRef);
+    const LCFG     = @json(['receipt' => \App\Services\LetterSettings::for()->receiptEnabled(), 'auto' => \App\Services\LetterSettings::for()->autoNotify(), 'tpl' => \App\Services\LetterSettings::for()->receiptTemplate()]);
     const HAS_OLD  = @json(count(session()->getOldInput()) > 0);
     const DRAFT_KEY = 'lx_letter_draft_{{ auth()->id() }}';
     const AVA = ['#0f766e','#1d4ed8','#7c3aed','#be185d','#b45309','#047857','#4338ca','#0e7490','#9333ea','#c2410c'];
@@ -446,6 +447,7 @@ function letterForm() {
     const SENDERS  = @json($recentSenders);
 
     return {
+        LCFG,
         f: @json($initial),
         categories: @json($categories),
         senderTypes: @json($senderTypes),
@@ -494,7 +496,8 @@ function letterForm() {
         get slaText() { const h = SLA[this.f.priority] || 120; return h % 24 ? h + ' hours' : (h / 24) + (h === 24 ? ' day' : ' days'); },
         get smsText() {
             const subj = this.f.subject.length > 60 ? this.f.subject.slice(0, 60) + '...' : (this.f.subject || '…');
-            return `${SCHOOL}: We have received your letter '${subj}' (Ref: ${NEXT_REF}). We will notify you when there is an update.`;
+            const v = { school: SCHOOL, subject: subj, ref: NEXT_REF, sender: this.f.sender_name || '…' };
+            return LCFG.tpl.replace(/\{([a-z]+)\}/g, (m, k) => (k in v ? v[k] : m)).replace(/[ \t]{2,}/g, ' ').trim();
         },
         get notifyHint() {
             if (this.f.letter_type !== 'incoming') return 'Receipts are only sent for incoming letters; status updates still follow this setting.';
@@ -553,7 +556,7 @@ function letterForm() {
             // Drop a choice that no longer has the contact it needs
             const m = this.f.notification_method;
             if ((m === 'sms' && !p) || (m === 'email' && !e) || (m === 'both' && (!p || !e))) this.f.notification_method = p ? 'sms' : (e ? 'email' : 'none');
-            if (this.notifyTouched || this.f.letter_type !== 'incoming') return;
+            if (this.notifyTouched || this.f.letter_type !== 'incoming' || !LCFG.auto) return;
             this.f.notification_method = p && e ? 'both' : p ? 'sms' : e ? 'email' : 'none';
         },
         useSender(s) {

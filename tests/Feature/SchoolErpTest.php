@@ -763,6 +763,66 @@ class SchoolErpTest extends TestCase
     }
 
     /** @test */
+    public function letter_settings_drive_numbering_deadlines_routing_and_messages(): void
+    {
+        $this->actingAs($this->admin);
+        $this->get(route('admin.letters.settings'))->assertOk()->assertSee('Letter settings')->assertSee('Response deadlines');
+
+        $base = [
+            'sla' => ['urgent' => 12, 'high' => 48, 'normal' => 96, 'low' => 200], 'escalate_sms' => 0, 'escalate_every' => 12,
+            'ref_prefix' => 'cor', 'ref_digits' => 4, 'ref_reset' => 'never', 'auto_notify' => 1, 'receipt_enabled' => 0,
+            'receipt_sms' => 'Hi {sender}, {school} got your letter {ref}.', 'update_sms' => '{ref} is now {status}. {note}',
+            'default_assignee' => $this->admin->id, 'signatory_name' => 'K. Asante', 'signatory_title' => 'Headmaster', 'closing' => 'Yours sincerely,',
+        ];
+
+        // A rule with no condition is rejected
+        $this->put(route('admin.letters.settings.update'), $base + ['rules' => [['name' => 'Catch all', 'is_active' => 1, 'set_priority' => 'high']]])
+            ->assertSessionHasErrors('rules.0.keyword');
+
+        $this->put(route('admin.letters.settings.update'), $base + ['rules' => [
+            ['name' => 'Fees to teacher', 'is_active' => 1, 'keyword' => 'fees', 'assign_to_user_id' => $this->teacher->id, 'set_category' => 'financial'],
+        ]])->assertRedirect(route('admin.letters.settings'))->assertSessionHasNoErrors();
+
+        $this->assertSame(1, \App\Models\LetterRoutingRule::count());
+        $cfg = \App\Services\LetterSettings::for($this->school->fresh());
+        $this->assertSame(12, $cfg->slaFor('urgent'));
+        $this->assertSame('COR-0001', $cfg->formatRef(1));
+        $this->assertFalse($cfg->receiptEnabled());
+
+        $post = fn ($subject) => $this->post(route('admin.letters.store'), [
+            'subject' => $subject, 'letter_type' => 'incoming', 'sender_type' => 'parent', 'sender_name' => 'Ama',
+            'sender_phone' => '0244000111', 'received_date' => today()->toDateString(), 'priority' => 'urgent', 'notification_method' => 'sms',
+        ])->assertSessionHasNoErrors();
+        $post('School fees arrears');
+        $post('Visiting day');
+
+        $fees  = \App\Models\Letter::where('subject', 'School fees arrears')->firstOrFail();
+        $visit = \App\Models\Letter::where('subject', 'Visiting day')->firstOrFail();
+        $this->assertSame('COR-0001', $fees->reference_number);
+        $this->assertSame('COR-0002', $visit->reference_number);
+        $this->assertTrue($fees->sla_deadline->equalTo(today()->addHours(12)));
+        $this->assertSame($this->teacher->id, (int) $fees->assigned_to);     // routing rule
+        $this->assertSame('financial', $fees->letter_category);
+        $this->assertSame($this->admin->id, (int) $visit->assigned_to);      // default owner
+
+        $this->assertSame('Hi Ama, ' . $this->school->name . ' got your letter COR-0001.', $cfg->receiptSms($fees));
+        $fees->forceFill(['status' => 'approved', 'response_note' => null])->save();
+        $this->assertSame('COR-0001 is now Approved.', $cfg->updateSms($fees));
+
+        // Move open letters to new deadlines
+        $this->put(route('admin.letters.settings.update'), array_merge($base, ['sla' => ['urgent' => 30, 'high' => 48, 'normal' => 96, 'low' => 200]]) + [
+            'reapply_sla' => 1, 'rules' => [],
+        ])->assertSessionHasNoErrors();
+        $this->assertTrue($visit->fresh()->sla_deadline->equalTo(today()->addHours(30)));
+        $this->assertSame(0, \App\Models\LetterRoutingRule::count());
+
+        // Staff who manage letters can view, but not change, the settings
+        $this->teacher->givePermissionTo('manage_letters');
+        $this->actingAs($this->teacher)->get(route('admin.letters.settings'))->assertOk()->assertSee('Only the head or a school admin');
+        $this->actingAs($this->teacher)->put(route('admin.letters.settings.update'), $base)->assertForbidden();
+    }
+
+    /** @test */
     public function letter_reports_page_renders_kpis_filters_and_exports_csv(): void
     {
         $this->actingAs($this->admin);

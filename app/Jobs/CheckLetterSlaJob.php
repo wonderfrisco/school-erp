@@ -28,7 +28,7 @@ class CheckLetterSlaJob implements ShouldQueue
 
             // Notify assignee and school admin via SMS if phone available
             $school = $letter->school;
-            if ($school) {
+            if ($school && \App\Services\LetterSettings::for($school)->escalateSms()) {
                 $msg = "SLA BREACH — Letter {$letter->reference_number} ({$letter->priority} priority) is overdue. "
                      . "Subject: {$letter->subject}. Assigned to: " . ($letter->assignedTo?->name ?? 'Unassigned');
 

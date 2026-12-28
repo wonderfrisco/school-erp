@@ -146,8 +146,9 @@ class LetterController extends Controller
             ])->values();
 
         // Expected next reference (the real one is allocated under a lock on save)
-        $lastRef = Letter::where('reference_number', 'like', 'LTR-' . now()->year . '-%')->orderByDesc('id')->value('reference_number');
-        $nextRef = sprintf('LTR-%d-%05d', now()->year, $lastRef ? ((int) last(explode('-', $lastRef))) + 1 : 1);
+        $letterSettings = \App\Services\LetterSettings::for();
+        $lastRef = Letter::where('reference_number', 'like', $letterSettings->refPattern())->orderByDesc('id')->value('reference_number');
+        $nextRef = $letterSettings->nextRef($lastRef);
 
         return view('admin.letters.create', compact('students', 'staff', 'users', 'templates', 'recentSenders', 'nextRef'));
     }
@@ -164,6 +165,10 @@ class LetterController extends Controller
 
             // Auto-routing (may override assigned_to, priority, category)
             $data = $this->routing->apply($data, $schoolId);
+            if (empty($data['assigned_to']) && ($fallback = \App\Services\LetterSettings::for()->defaultAssignee())
+                && \App\Models\User::whereKey($fallback)->where('is_active', true)->exists()) {
+                $data['assigned_to'] = $fallback;
+            }
 
             // "Auto-detect" posts an empty category: classify it, falling back to 'other'
             // (the column is NOT NULL, so an empty value must never reach the insert).
@@ -209,7 +214,8 @@ class LetterController extends Controller
             $this->audit->log('letter.created', $letter);
 
             // Acknowledge receipt to the sender (SMS/email per notification_method), once saved.
-            if ($letter->letter_type === 'incoming' && $letter->notification_method !== 'none') {
+            if ($letter->letter_type === 'incoming' && $letter->notification_method !== 'none'
+                && \App\Services\LetterSettings::for()->receiptEnabled()) {
                 \App\Jobs\SendLetterReceivedNotificationJob::dispatch($letter->id)
                     ->onQueue('notifications')->afterCommit();
             }
@@ -503,18 +509,18 @@ class LetterController extends Controller
     // ── PRIVATE ─────────────────────────────────────────────────────────────
     private function generateRefNumber(int $schoolId): string
     {
-        $year = now()->year;
+        $settings = \App\Services\LetterSettings::for(\App\Models\School::find($schoolId));
         $last = Letter::withoutSchoolScope()
             ->where('school_id', $schoolId)
-            ->where('reference_number', 'like', "LTR-{$year}-%")
+            ->where('reference_number', 'like', $settings->refPattern())
             ->lockForUpdate()
             ->orderByDesc('id')
             ->value('reference_number');
-        $seq = 1;
-        if ($last) {
-            $parts = explode('-', $last);
-            $seq   = (int) end($parts) + 1;
+        $ref = $settings->nextRef($last);
+        // Never collide with an existing number (e.g. after the format was changed back and forth)
+        while (Letter::withoutSchoolScope()->where('school_id', $schoolId)->where('reference_number', $ref)->exists()) {
+            $ref = $settings->nextRef($ref);
         }
-        return sprintf('LTR-%d-%05d', $year, $seq);
+        return $ref;
     }
 }

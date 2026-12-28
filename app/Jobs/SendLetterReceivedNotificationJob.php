@@ -34,12 +34,16 @@ class SendLetterReceivedNotificationJob implements ShouldQueue
             return;
         }
 
+        $settings = \App\Services\LetterSettings::for($school);
+        if (! $settings->receiptEnabled()) {
+            return;
+        }
+
         $method = $letter->notification_method;
         $sent   = false;
 
         if (in_array($method, ['sms', 'both'], true) && $letter->sender_phone) {
-            $msg = "{$school->name}: We have received your letter '".\Illuminate\Support\Str::limit($letter->subject, 60)."' "
-                 ."(Ref: {$letter->reference_number}). We will notify you when there is an update.";
+            $msg = $settings->receiptSms($letter);
             $sent = $sms->send($letter->sender_phone, $msg, $school) || $sent;
         }
 

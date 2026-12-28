@@ -176,7 +176,8 @@ p     { margin: 0 0 12px; padding: 0; }
             <table cellpadding="0" cellspacing="0" style="margin-top:28px;">
                 <tr>
                     <td>
-                        <p style="font-size:11pt; margin-bottom:{{ $sigSrc ? '4px' : '32px' }};">Yours faithfully,</p>
+                        @php $letterCfg = \App\Services\LetterSettings::for($school); @endphp
+                        <p style="font-size:11pt; margin-bottom:{{ $sigSrc ? '4px' : '32px' }};">{{ $letterCfg->closing() }}</p>
 
                         @if($sigSrc)
                         <img src="{{ $sigSrc }}" style="height:45px; width:auto; margin-bottom:4px; display:block;">
@@ -185,8 +186,13 @@ p     { margin: 0 0 12px; padding: 0; }
                         <table cellpadding="0" cellspacing="0">
                             <tr>
                                 <td style="border-top:1px solid #374151; padding-top:6px; min-width:160px;">
+                                    @if($letterCfg->signatoryName())
+                                    <div style="font-size:10.5pt; font-weight:bold; color:#111827;">{{ $letterCfg->signatoryName() }}</div>
+                                    <div style="font-size:9.5pt; color:#6b7280; margin-top:2px;">{{ $letterCfg->signatoryTitle() }}, {{ $school->name }}</div>
+                                    @else
                                     <div style="font-size:10.5pt; font-weight:bold; color:#111827;">{{ $school->name }}</div>
-                                    <div style="font-size:9.5pt; color:#6b7280; margin-top:2px;">Authorised Signatory</div>
+                                    <div style="font-size:9.5pt; color:#6b7280; margin-top:2px;">{{ $letterCfg->signatoryTitle() }}</div>
+                                    @endif
                                     @if($school->address)
                                     <div style="font-size:9pt; color:#9ca3af; margin-top:1px;">{{ $school->address }}</div>
                                     @endif

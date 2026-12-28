@@ -1379,6 +1379,10 @@ Route::prefix('admin')
             Route::get('/analytics', [LetterAnalyticsController::class, 'index'])->name('analytics');
             Route::get('/analytics/export', [LetterAnalyticsController::class, 'export'])->name('analytics.export');
 
+            // Settings
+            Route::get('/settings', [\App\Http\Controllers\Admin\LetterSettingsController::class, 'index'])->name('settings');
+            Route::put('/settings', [\App\Http\Controllers\Admin\LetterSettingsController::class, 'update'])->name('settings.update');
+
             // CRUD
             Route::get('/create', [LetterController::class, 'create'])->name('create');
             Route::post('/', [LetterController::class, 'store'])->name('store');
