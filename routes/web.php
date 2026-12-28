@@ -1377,6 +1377,7 @@ Route::prefix('admin')
 
             // Analytics
             Route::get('/analytics', [LetterAnalyticsController::class, 'index'])->name('analytics');
+            Route::get('/analytics/export', [LetterAnalyticsController::class, 'export'])->name('analytics.export');
 
             // CRUD
             Route::get('/create', [LetterController::class, 'create'])->name('create');

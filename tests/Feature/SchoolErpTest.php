@@ -763,6 +763,43 @@ class SchoolErpTest extends TestCase
     }
 
     /** @test */
+    public function letter_reports_page_renders_kpis_filters_and_exports_csv(): void
+    {
+        $this->actingAs($this->admin);
+        $base = ['letter_type' => 'incoming', 'sender_type' => 'parent', 'notification_method' => 'none', 'priority' => 'urgent'];
+        $this->post(route('admin.letters.store'), $base + ['subject' => 'Fees query', 'sender_name' => 'Ama', 'letter_category' => 'financial',
+            'received_date' => today()->subDays(5)->toDateString()])->assertSessionHasNoErrors();
+        $this->post(route('admin.letters.store'), $base + ['subject' => 'Secret matter', 'sender_name' => 'Kofi', 'letter_category' => 'complaint',
+            'received_date' => today()->subDays(2)->toDateString(), 'confidential' => 1])->assertSessionHasNoErrors();
+        $this->post(route('admin.letters.store'), $base + ['subject' => 'Old one', 'sender_name' => 'Yaw', 'letter_category' => 'request',
+            'received_date' => today()->subDays(200)->toDateString()])->assertSessionHasNoErrors();
+
+        // Answer the fees letter late (urgent = 24 h deadline)
+        $fees = \App\Models\Letter::where('subject', 'Fees query')->firstOrFail();
+        $fees->forceFill(['status' => 'responded', 'responded_by' => $this->admin->id, 'responded_at' => now()])->save();
+
+        $res = $this->get(route('admin.letters.analytics', ['range' => '30d']))->assertOk()
+            ->assertSee('Letter reports')->assertSee('Letters over time')->assertSee('Workload by staff');
+        $kpis = $res->viewData('kpis');
+        $this->assertSame(2, $kpis['received']['now']);
+        $this->assertSame(1, $kpis['resolved']['now']);
+        $this->assertSame(0, $kpis['onTime']['now']);            // answered after its deadline
+        $this->assertSame(2, $kpis['openNow']);                   // the confidential one + the 200-day-old one
+        $this->assertSame(2, $kpis['overdueNow']);
+
+        // Category filter and the legacy ?months= link both work
+        $this->assertSame(1, $this->get(route('admin.letters.analytics', ['range' => '30d', 'category' => 'financial']))->viewData('kpis')['received']['now']);
+        $this->assertSame(3, $this->get(route('admin.letters.analytics', ['months' => 12]))->viewData('kpis')['received']['now']);
+        $this->get(route('admin.letters.analytics', ['range' => 'custom', 'from' => 'nonsense']))->assertOk();
+
+        $csv = $this->get(route('admin.letters.analytics.export', ['range' => '30d']))->assertOk()->streamedContent();
+        $this->assertStringContainsString('Fees query', $csv);
+        $this->assertStringContainsString('Late', $csv);
+        $this->assertStringNotContainsString('Secret matter', $csv);
+        $this->assertStringNotContainsString('Old one', $csv);
+    }
+
+    /** @test */
     public function letter_templates_page_saves_toggles_deletes_and_renders_spaced_placeholders(): void
     {
         $this->actingAs($this->admin);
