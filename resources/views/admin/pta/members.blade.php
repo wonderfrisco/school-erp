@@ -3,6 +3,14 @@
 @section('breadcrumb')<a href="{{ route('admin.pta.index') }}" class="hover:underline" style="color:var(--primary)">PTA</a><span class="mx-2">/</span><span>Members</span>@endsection
 
 @section('content')
+@php $enrollStatus = \Illuminate\Support\Facades\Cache::get(\App\Jobs\AutoEnrollPtaParentsJob::statusKey(auth()->user()->school_id)); @endphp
+@if($enrollStatus && ($enrollStatus['running'] ?? false))
+<div class="mb-4 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300">
+    <svg class="h-4 w-4 animate-spin flex-shrink-0" fill="none" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" opacity=".25"/><path d="M22 12a10 10 0 00-10-10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+    <span>Auto-enrolment is running in the background — <strong>{{ number_format($enrollStatus['remaining'] ?? 0) }}</strong> guardians left,
+        {{ number_format($enrollStatus['enrolled'] ?? 0) }} enrolled so far. Refresh to update.</span>
+</div>
+@endif
 <div class="space-y-5" x-data="{
     showAdd: false, search: '', filterRole: '', filterStatus: '',
     totalCount: {{ $members->total() }},

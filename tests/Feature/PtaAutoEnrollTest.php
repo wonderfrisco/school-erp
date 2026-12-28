@@ -51,4 +51,33 @@ class PtaAutoEnrollTest extends TestCase
         $this->actingAs($admin)->post(route('admin.pta.auto-enroll'))->assertRedirect();
         $this->assertSame(2, PtaMember::where('school_id', $school->id)->count());
     }
+
+    public function test_large_backlog_is_finished_by_the_queue_without_duplicates(): void
+    {
+        $this->artisan('db:seed', ['--class' => 'RolesPermissionsSeeder']);
+        $school = School::factory()->create(['is_active' => true]);
+        $admin  = User::factory()->create(['school_id' => $school->id, 'is_active' => true]);
+        $admin->assignRole('school_admin');
+
+        // 40 guardians, two pairs sharing a phone (siblings with the same parent), one with no contact at all
+        foreach (range(1, 40) as $i) {
+            $st = Student::factory()->create(['school_id' => $school->id, 'is_active' => true]);
+            Guardian::create(['school_id' => $school->id, 'student_id' => $st->id, 'name' => "Parent $i",
+                'phone_number' => $i === 40 ? '' : ($i <= 4 ? '02400000' . ($i % 2) : sprintf('0241%06d', $i)),
+                'email' => null, 'relationship' => 'father', 'priority' => 'primary']);
+        }
+
+        // Zero time budget for the request → everything is left to the (sync) queue
+        $svc = app(\App\Services\PtaService::class);
+        $first = $svc->autoEnrollParents($school->id, microtime(true) - 1);
+        $this->assertSame(39, $first['remaining']);
+
+        \App\Jobs\AutoEnrollPtaParentsJob::dispatchSync($school->id, $first['remaining']);
+
+        $this->assertSame(0, $svc->autoEnrollParents($school->id)['remaining']);
+        $this->assertSame(37, User::where('role', 'parent')->count());           // 39 guardians, 2 shared phones
+        $this->assertSame(37, PtaMember::where('school_id', $school->id)->count());
+        $this->assertSame(1, Guardian::whereNull('user_id')->count());           // the no-contact one
+        $this->assertFalse(\Illuminate\Support\Facades\Cache::get(\App\Jobs\AutoEnrollPtaParentsJob::statusKey($school->id))['running']);
+    }
 }

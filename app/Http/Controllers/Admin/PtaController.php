@@ -512,11 +512,26 @@ class PtaController extends Controller
     // ── Phase 3: Auto-Enrollment ───────────────────────────────────
     public function autoEnroll()
     {
-        $result = $this->ptaService->autoEnrollParents(auth()->user()->school_id);
-        $msg = "{$result['enrolled']} parents enrolled.";
-        if ($result['accounts_created'] ?? 0) $msg .= " {$result['accounts_created']} new parent accounts created — parents with an email set their password via \"Forgot password\" on the parent login.";
-        $msg .= " {$result['already_members']} already members.";
-        if ($result['skipped'] ?? 0) $msg .= " {$result['skipped']} guardians skipped (no phone/email or invalid data).";
+        $schoolId = auth()->user()->school_id;
+        @set_time_limit(90);
+
+        // Do ~20s of work now; a large backlog continues on the queue in slices.
+        $result = $this->ptaService->autoEnrollParents($schoolId, microtime(true) + 20);
+
+        $msg = "{$result['enrolled']} parents enrolled";
+        if ($result['accounts_created']) $msg .= " ({$result['accounts_created']} new parent accounts — those with an email set their password via \"Forgot password\" on the parent login)";
+        $msg .= '.';
+
+        if ($result['remaining'] > 0) {
+            \Illuminate\Support\Facades\Cache::put(\App\Jobs\AutoEnrollPtaParentsJob::statusKey($schoolId), [
+                'enrolled' => $result['enrolled'], 'accounts_created' => $result['accounts_created'],
+                'remaining' => $result['remaining'], 'running' => true, 'updated_at' => now()->toIso8601String(),
+            ], now()->addDay());
+            \App\Jobs\AutoEnrollPtaParentsJob::dispatch($schoolId, $result['remaining'])->onQueue('default');
+            $msg .= " {$result['remaining']} more guardians are being enrolled in the background — refresh this page in a few minutes.";
+        }
+        if ($result['skipped']) $msg .= " {$result['skipped']} guardians skipped (no phone or email on record).";
+
         return back()->with('success', $msg);
     }
 
