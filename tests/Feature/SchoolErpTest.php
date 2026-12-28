@@ -763,6 +763,49 @@ class SchoolErpTest extends TestCase
     }
 
     /** @test */
+    public function letter_templates_page_saves_toggles_deletes_and_renders_spaced_placeholders(): void
+    {
+        $this->actingAs($this->admin);
+        $this->post(route('admin.letters.store'), [
+            'subject' => 'Transfer request', 'letter_type' => 'incoming', 'sender_type' => 'parent', 'sender_name' => 'Ama Owusu',
+            'received_date' => today()->toDateString(), 'priority' => 'normal', 'notification_method' => 'none',
+        ])->assertSessionHasNoErrors();
+        $letter = \App\Models\Letter::where('subject', 'Transfer request')->firstOrFail();
+
+        $this->get(route('admin.letters.templates.index'))->assertOk()->assertSee('Response templates')->assertSee('Starter library');
+
+        $o = '{' . '{'; $c = '}' . '}';
+        $body = "Dear {$o} sender_name {$c}, ref {$o}reference{$c} - {$o}unknown_key{$c}";
+        $this->post(route('admin.letters.templates.store'), [
+            'name' => 'Ack', 'letter_category' => 'request', 'letter_type' => '', 'body' => $body, 'is_active' => 1,
+        ])->assertSessionHasNoErrors();
+        $tpl = \App\Models\LetterTemplate::where('name', 'Ack')->firstOrFail();
+        $this->assertNull($tpl->letter_type);
+
+        $this->getJson(route('admin.letters.templates.render', $tpl) . '?letter_id=' . $letter->id)
+            ->assertOk()
+            ->assertJson(['body' => "Dear Ama Owusu, ref {$letter->reference_number} - {$o}unknown_key{$c}"]);
+
+        $this->get(route('admin.letters.templates.index', ['open' => $tpl->id]))->assertOk()->assertSee('Ack');
+
+        // Toggle (deactivate) keeps the body and redirects back with the template open
+        $this->put(route('admin.letters.templates.update', $tpl), [
+            '_toggle' => 1, 'name' => 'Ack', 'letter_category' => 'request', 'letter_type' => '', 'body' => $body, 'is_active' => 0,
+        ])->assertRedirect(route('admin.letters.templates.index', ['open' => $tpl->id]));
+        $this->assertFalse($tpl->fresh()->is_active);
+        $this->assertSame($body, $tpl->fresh()->body);
+
+        // A failed save re-opens the editor with the typed values
+        $this->from(route('admin.letters.templates.index'))
+            ->put(route('admin.letters.templates.update', $tpl), ['_editing' => $tpl->id, 'name' => '', 'body' => 'Half-typed reply'])
+            ->assertSessionHasErrors('name');
+        $this->get(route('admin.letters.templates.index'))->assertSee('Half-typed reply');
+
+        $this->delete(route('admin.letters.templates.destroy', $tpl))->assertRedirect(route('admin.letters.templates.index'));
+        $this->assertDatabaseMissing('letter_templates', ['id' => $tpl->id]);
+    }
+
+    /** @test */
     public function edit_letter_updates_sender_moves_deadline_and_enforces_status_rights(): void
     {
         $this->actingAs($this->admin);
