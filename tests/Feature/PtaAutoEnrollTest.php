@@ -80,4 +80,44 @@ class PtaAutoEnrollTest extends TestCase
         $this->assertSame(1, Guardian::whereNull('user_id')->count());           // the no-contact one
         $this->assertFalse(\Illuminate\Support\Facades\Cache::get(\App\Jobs\AutoEnrollPtaParentsJob::statusKey($school->id))['running']);
     }
+
+    public function test_bulk_dues_bill_per_child_through_guardians_and_skip_already_billed(): void
+    {
+        $this->artisan('db:seed', ['--class' => 'RolesPermissionsSeeder']);
+        $school = School::factory()->create(['is_active' => true]);
+        $admin  = User::factory()->create(['school_id' => $school->id, 'is_active' => true]);
+        $admin->assignRole('school_admin');
+
+        // No active term yet: refuse politely instead of crashing
+        $this->actingAs($admin)->post(route('admin.pta.bulk-dues.generate'), ['amount' => 50, 'due_type' => 'per_child'])
+            ->assertRedirect()->assertSessionHas('error');
+
+        $year = \App\Models\AcademicYear::factory()->create(['school_id' => $school->id]);
+        \App\Models\Term::factory()->create(['school_id' => $school->id, 'academic_year_id' => $year->id, 'is_active' => true]);
+
+        $dad = User::factory()->create(['school_id' => $school->id]);
+        $mum = User::factory()->create(['school_id' => $school->id]);
+        $kids = Student::factory()->count(3)->create(['school_id' => $school->id, 'is_active' => true]);
+        $left = Student::factory()->create(['school_id' => $school->id, 'is_active' => false]);
+        foreach ([$kids[0], $kids[1], $left] as $k) {
+            Guardian::create(['school_id' => $school->id, 'student_id' => $k->id, 'user_id' => $dad->id, 'name' => 'Dad',
+                'phone_number' => '0240000001', 'relationship' => 'father', 'priority' => 'primary']);
+        }
+        Guardian::create(['school_id' => $school->id, 'student_id' => $kids[2]->id, 'user_id' => $mum->id, 'name' => 'Mum',
+            'phone_number' => '0240000002', 'relationship' => 'mother', 'priority' => 'primary']);
+        $mDad = PtaMember::create(['school_id' => $school->id, 'user_id' => $dad->id, 'status' => 'active']);
+        $mMum = PtaMember::create(['school_id' => $school->id, 'user_id' => $mum->id, 'status' => 'active']);
+
+        $this->get(route('admin.pta.bulk-dues'))->assertOk();
+        $this->post(route('admin.pta.bulk-dues.generate'), ['amount' => 50, 'due_type' => 'per_child'])
+            ->assertRedirect()->assertSessionHas('success');
+
+        $this->assertEquals(100, \App\Models\PtaDue::where('member_id', $mDad->id)->value('amount'));   // 2 active children
+        $this->assertEquals(50, \App\Models\PtaDue::where('member_id', $mMum->id)->value('amount'));
+
+        // Second run bills nobody twice
+        $this->post(route('admin.pta.bulk-dues.generate'), ['amount' => 50, 'due_type' => 'per_child'])
+            ->assertRedirect()->assertSessionHas('error');
+        $this->assertSame(2, \App\Models\PtaDue::where('school_id', $school->id)->count());
+    }
 }

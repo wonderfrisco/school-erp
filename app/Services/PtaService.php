@@ -16,32 +16,53 @@ class PtaService
      */
     public function bulkGenerateDues(int $schoolId, float $amount, ?int $termId = null, string $dueType = 'per_child'): array
     {
-        $termId = $termId ?? Term::where('is_active', true)->value('id');
+        $termId  = $termId ?? Term::where('is_active', true)->value('id');
         $batchId = Str::uuid()->toString();
-        $members = PtaMember::where('school_id', $schoolId)->where('status', 'active')->get();
+
+        // Members who already have a due this term are skipped (one query, not one per member)
+        $alreadyBilled = PtaDue::where('school_id', $schoolId)
+            ->when($termId, fn ($q) => $q->where('term_id', $termId), fn ($q) => $q->whereNull('term_id'))
+            ->pluck('member_id')->flip();
+
+        // Active children per parent account, via the guardians table
+        $childCounts = $dueType === 'per_child'
+            ? \App\Models\Guardian::where('guardians.school_id', $schoolId)
+                ->whereNotNull('guardians.user_id')
+                ->join('students', 'students.id', '=', 'guardians.student_id')
+                ->where('students.is_active', true)
+                ->selectRaw('guardians.user_id, COUNT(DISTINCT guardians.student_id) as children')
+                ->groupBy('guardians.user_id')
+                ->pluck('children', 'guardians.user_id')
+            : collect();
 
         $created = 0;
         $skipped = 0;
-        foreach ($members as $member) {
-            $existing = PtaDue::where('member_id', $member->id)->where('term_id', $termId)->where('school_id', $schoolId)->exists();
-            if ($existing) { $skipped++; continue; }
+        $total   = 0.0;
+        $now     = now();
 
-            $dueAmount = $amount;
-            if ($dueType === 'per_child') {
-                $childCount = \App\Models\Student::where('is_active', true)
-                    ->whereHas('parents', fn($q) => $q->where('users.id', $member->user_id))
-                    ->count();
-                $dueAmount = $amount * max(1, $childCount);
-            }
+        PtaMember::where('school_id', $schoolId)->where('status', 'active')
+            ->select(['id', 'user_id'])
+            ->chunkById(500, function ($members) use (&$created, &$skipped, &$total, $alreadyBilled, $childCounts, $dueType, $amount, $schoolId, $termId, $batchId, $now) {
+                $rows = [];
+                foreach ($members as $member) {
+                    if (isset($alreadyBilled[$member->id])) { $skipped++; continue; }
+                    $due = $dueType === 'per_child'
+                        ? $amount * max(1, (int) ($childCounts[$member->user_id] ?? 0))
+                        : $amount;
+                    $rows[] = [
+                        'school_id' => $schoolId, 'member_id' => $member->id, 'term_id' => $termId,
+                        'amount' => round($due, 2), 'paid_amount' => 0, 'status' => 'unpaid', 'batch_id' => $batchId,
+                        'created_at' => $now, 'updated_at' => $now,
+                    ];
+                    $total += $due;
+                }
+                if ($rows) {
+                    PtaDue::insert($rows);
+                    $created += count($rows);
+                }
+            });
 
-            PtaDue::create([
-                'school_id' => $schoolId, 'member_id' => $member->id, 'term_id' => $termId,
-                'amount' => $dueAmount, 'status' => 'unpaid', 'batch_id' => $batchId,
-            ]);
-            $created++;
-        }
-
-        return ['created' => $created, 'skipped' => $skipped, 'batch_id' => $batchId, 'total_amount' => $amount * $created];
+        return ['created' => $created, 'skipped' => $skipped, 'batch_id' => $batchId, 'total_amount' => round($total, 2)];
     }
 
     /**

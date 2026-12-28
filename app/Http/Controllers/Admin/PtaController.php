@@ -334,10 +334,20 @@ class PtaController extends Controller
             'amount' => 'required|numeric|min:0.01',
             'due_type' => 'required|in:per_family,per_child',
         ]);
+        if (! Term::where('is_active', true)->exists()) {
+            return back()->withInput()->with('error', 'Set an active term first. Dues are billed per term.');
+        }
+        @set_time_limit(120);
         $result = $this->ptaService->bulkGenerateDues(
             auth()->user()->school_id, (float) $request->amount, null, $request->due_type
         );
-        return back()->with('success', "Generated {$result['created']} dues ({$result['skipped']} skipped — already exist).");
+        if ($result['created'] === 0) {
+            return back()->with('error', $result['skipped']
+                ? "No new dues: all {$result['skipped']} active members already have a due this term."
+                : 'No active PTA members to bill. Enroll parents first.');
+        }
+        return back()->with('success', 'Generated ' . number_format($result['created']) . ' dues totalling '
+            . number_format($result['total_amount'], 2) . ($result['skipped'] ? " ({$result['skipped']} members skipped — already billed this term)." : '.'));
     }
 
     // ── Phase 1: SMS ────────────────────────────────────────────────
