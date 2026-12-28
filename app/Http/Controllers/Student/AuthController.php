@@ -2,7 +2,7 @@
 namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
-use App\Models\{Student, AdmissionPayment};
+use App\Models\Student;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -97,12 +97,10 @@ class AuthController extends Controller
         return $this->redirectStudentByStatus($student);
     }
 
-    private function redirectStudentByStatus(Student $student)
+    public function redirectStudentByStatus(Student $student)
     {
-        // Check payment
-        $paid = AdmissionPayment::where('student_id', $student->id)
-            ->where('status', 'success')
-            ->exists();
+        // Payment step (skipped when the school's admission fee is 0)
+        $paid = app(\App\Services\AdmissionFeeService::class)->isSettled($student);
 
         if (!$paid) {
             // Not paid → payment page

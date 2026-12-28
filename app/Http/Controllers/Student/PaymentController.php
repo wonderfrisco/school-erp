@@ -37,8 +37,8 @@ class PaymentController extends Controller
     private function resolveFee(Student $student): float
     {
         $school = $student->school ?? $student->load('school')->school;
-        $fee    = (float) ($school?->admission_fee ?? 0);
-        return $fee > 0 ? $fee : (float) config('school-erp.documents.admission_fee', 50.00);
+
+        return app(\App\Services\AdmissionFeeService::class)->fee($school);
     }
 
     private function currentStudent(): Student
@@ -52,8 +52,8 @@ class PaymentController extends Controller
     {
         $student = $this->currentStudent();
 
-        $paid = AdmissionPayment::where('student_id', $student->id)->where('status', 'success')->exists();
-        if ($paid) {
+        // Already paid, or the school charges no admission fee: move on.
+        if (app(\App\Services\AdmissionFeeService::class)->isSettled($student)) {
             return app(AuthController::class)->redirectStudentByStatus($student);
         }
 
@@ -71,6 +71,12 @@ class PaymentController extends Controller
     public function initialize(Request $request)
     {
         $student = $this->currentStudent();
+
+        // Nothing to pay: never start a gateway charge for a free admission.
+        if (! app(\App\Services\AdmissionFeeService::class)->isRequired($student->school)) {
+            return app(AuthController::class)->redirectStudentByStatus($student);
+        }
+
         $gateway = $this->gatewayFor($student->school);
 
         return match ($gateway) {

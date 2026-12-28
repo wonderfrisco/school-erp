@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Student;
 use App\Jobs\SendAdmissionNotificationJob;
 use App\Mail\ParentAccountCreated;
 use App\Models\AdmissionLog;
-use App\Models\AdmissionPayment;
 use App\Models\ClassSubject;
 use App\Models\Document;
 use App\Models\DocumentType;
@@ -38,8 +37,7 @@ class AdmissionFormController extends BaseStudentPortalController
         $student = $this->getStudent();
 
         if ($student->admission_status !== 'admitted') {
-            $paid = AdmissionPayment::where('student_id', $student->id)->where('status', 'success')->exists();
-            if (! $paid) {
+            if (! app(\App\Services\AdmissionFeeService::class)->isSettled($student)) {
                 return redirect()->route('student.payment');
             }
         }
