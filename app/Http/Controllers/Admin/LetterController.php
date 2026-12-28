@@ -331,9 +331,12 @@ class LetterController extends Controller
     public function serveAttachment(\App\Models\LetterAttachment $attachment)
     {
         $this->authorize('view_letters');
-        $ttl = config('filesystems.signed_url_ttl', 30);
+        $disk = Storage::disk('private');
+        abort_unless($disk->exists($attachment->file_path), 404, 'This attachment file is missing.');
         $this->audit->log('letter_attachment.viewed', $attachment);
-        return redirect(Storage::disk('private')->temporaryUrl($attachment->file_path, now()->addMinutes($ttl)));
+
+        // Local disks cannot sign temporary URLs: stream the file (opens inline in the browser).
+        return $disk->response($attachment->file_path, $attachment->file_name ?: basename($attachment->file_path));
     }
 
     // ── CLASSIFY (AJAX) ──────────────────────────────────────────────────────

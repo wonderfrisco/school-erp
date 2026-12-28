@@ -867,12 +867,11 @@ class AdmissionController extends Controller
     {
         $this->authorize('view', $document);
 
-        $ttl = config('filesystems.signed_url_ttl', 30);
-        $url = Storage::temporaryUrl($document->file_path, now()->addMinutes($ttl));
-
+        abort_unless(Storage::exists($document->file_path), 404, 'This document file is missing.');
         $this->auditService->log('document.viewed', $document);
 
-        return redirect($url);
+        // Local disks cannot sign temporary URLs: stream the file (opens inline in the browser).
+        return Storage::response($document->file_path);
     }
 
     /** Protocol import page is same as GES import page, just different form action **/

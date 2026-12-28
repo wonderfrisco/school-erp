@@ -640,4 +640,25 @@ class SchoolErpTest extends TestCase
         $this->getJson(route('admin.letters.match-sender', ['name' => 'yaw owusu']))
              ->assertOk()->assertJsonFragment(['id' => $student->id]);
     }
+
+    /** @test */
+    public function letter_attachment_is_streamed_from_private_disk(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('private');
+        $this->actingAs($this->admin);
+
+        $this->post(route('admin.letters.store'), [
+            'subject'             => 'Attached letter',
+            'letter_type'         => 'incoming',
+            'sender_name'         => 'Sender',
+            'sender_type'         => 'parent',
+            'received_date'       => today()->toDateString(),
+            'priority'            => 'normal',
+            'notification_method' => 'none',
+            'attachments'         => [\Illuminate\Http\UploadedFile::fake()->create('scan.pdf', 20, 'application/pdf')],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $attachment = \App\Models\LetterAttachment::sole();
+        $this->get(route('admin.letters.attachment.serve', $attachment))->assertOk();
+    }
 }
