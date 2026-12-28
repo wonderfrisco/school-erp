@@ -670,15 +670,24 @@
     <div class="panel-right">
         <div class="form-wrap {{ $errors->any() ? 'shake' : '' }}">
 
+            @php($mode = $mode ?? 'password')
             <div class="form-header">
                 <div class="form-tag">
                     <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor">
                         <circle cx="12" cy="12" r="10"/>
                     </svg>
-                    Admin Access
+                    {{ $mode === 'password' ? 'Admin Access' : 'Staff Access' }}
                 </div>
+                @if($mode === 'code')
+                <h2 class="form-title">Sign in with a code</h2>
+                <p class="form-subtitle">Enter your staff ID and we'll text a 6-digit code to the phone number on your staff record.</p>
+                @elseif($mode === 'verify')
+                <h2 class="form-title">Enter your code</h2>
+                <p class="form-subtitle">If {{ $staffLabel }} can sign in this way, a 6-digit code is on its way by SMS. It expires in 10 minutes.</p>
+                @else
                 <h2 class="form-title">Welcome back</h2>
                 <p class="form-subtitle">Sign in to your administration dashboard</p>
+                @endif
             </div>
 
             @if ($errors->any())
@@ -689,8 +698,97 @@
                     </svg>
                     <span>{{ $errors->first() }}</span>
                 </div>
+            @elseif (session('warning'))
+                <div class="error-banner" style="background:#fffbeb;border-color:#fde68a">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" style="color:#d97706">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span style="color:#92400e">{{ session('warning') }}</span>
+                </div>
+            @elseif (session('status'))
+                <div class="error-banner" style="background:#ecfdf5;border-color:#a7f3d0">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" style="color:#059669">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                    </svg>
+                    <span style="color:#065f46">{{ session('status') }}</span>
+                </div>
             @endif
 
+            @if($mode === 'code')
+            <form method="POST" action="{{ route('login.code.send') }}" id="loginForm">
+                @csrf
+                <div class="field">
+                    <label class="field-label" for="staffIdInput">Staff ID</label>
+                    <div class="input-wrap">
+                        <span class="input-icon">
+                            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0m-5 8a2 2 0 100-4 2 2 0 000 4zm0 0c1.306 0 2.417.835 2.83 2M9 14a3.001 3.001 0 00-2.83 2M15 11h3m-3 4h2" />
+                            </svg>
+                        </span>
+                        <input type="text" id="staffIdInput" name="staff_id" value="{{ old('staff_id') }}"
+                            class="{{ $errors->has('staff_id') ? 'is-error' : '' }}"
+                            placeholder="e.g. STF0012" autofocus autocomplete="username" required maxlength="50">
+                    </div>
+                </div>
+                {{-- Submit --}}
+                <button type="submit" class="btn-submit" id="submitBtn">
+                    <span class="btn-text" style="display:flex;align-items:center;gap:7px;">
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
+                        </svg>
+                        Text me a code
+                    </span>
+                    <svg class="spinner" width="18" height="18" viewBox="0 0 24 24" fill="none">
+                        <circle cx="12" cy="12" r="10" stroke="rgba(255,255,255,.3)" stroke-width="3"/>
+                        <path d="M12 2a10 10 0 0110 10" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+                    </svg>
+                </button>
+            </form>
+            <p style="margin-top:16px;font-size:13px;color:#64748b;text-align:center">
+                Admin or finance account? <a href="{{ route('login') }}" style="color:var(--green);font-weight:600;text-decoration:none">Sign in with your password</a>
+            </p>
+            @elseif($mode === 'verify')
+            <form method="POST" action="{{ route('login.code.verify.post') }}" id="loginForm">
+                @csrf
+                <div class="field">
+                    <label class="field-label" for="codeInput">6-digit code</label>
+                    <div class="input-wrap">
+                        <span class="input-icon">
+                            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                            </svg>
+                        </span>
+                        <input type="text" id="codeInput" name="code" inputmode="numeric" pattern="[0-9 ]*" maxlength="10"
+                            class="{{ $errors->has('code') ? 'is-error' : '' }}"
+                            placeholder="123456" autofocus autocomplete="one-time-code" required
+                            style="letter-spacing:.3em;font-weight:600">
+                    </div>
+                </div>
+                {{-- Submit --}}
+                <button type="submit" class="btn-submit" id="submitBtn">
+                    <span class="btn-text" style="display:flex;align-items:center;gap:7px;">
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
+                        </svg>
+                        Verify and sign in
+                    </span>
+                    <svg class="spinner" width="18" height="18" viewBox="0 0 24 24" fill="none">
+                        <circle cx="12" cy="12" r="10" stroke="rgba(255,255,255,.3)" stroke-width="3"/>
+                        <path d="M12 2a10 10 0 0110 10" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+                    </svg>
+                </button>
+            </form>
+            <div style="margin-top:16px;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#64748b">
+                <a href="{{ route('login.code') }}" style="color:#64748b;text-decoration:none">&larr; Use a different staff ID</a>
+                <form method="POST" action="{{ route('login.code.resend') }}" style="display:inline">
+                    @csrf
+                    <button type="submit" style="background:none;border:0;color:var(--green);font-weight:600;cursor:pointer;font-size:13px;font-family:inherit">Send a new code</button>
+                </form>
+            </div>
+            @else
             <form method="POST" action="{{ route('login.post') }}" id="loginForm">
                 @csrf
 
@@ -758,6 +856,12 @@
                     </svg>
                 </button>
             </form>
+            @if($codeLogin ?? false)
+            <p style="margin-top:16px;font-size:13px;color:#64748b;text-align:center">
+                Teaching or support staff? <a href="{{ route('login.code') }}" style="color:var(--green);font-weight:600;text-decoration:none">Sign in with your staff ID and an SMS code</a>
+            </p>
+            @endif
+            @endif
 
             {{-- Divider --}}
             <div class="divider">

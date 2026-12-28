@@ -142,6 +142,13 @@ Route::middleware('guest')->group(function () {
     Route::post('/login', [LoginController::class, 'login'])->name('login.post')
         ->middleware('throttle:5,1');
 
+    // Staff ID + SMS code sign-in (password sign-in above stays available)
+    Route::get('/login/code', [\App\Http\Controllers\Auth\StaffCodeLoginController::class, 'showForm'])->name('login.code');
+    Route::post('/login/code', [\App\Http\Controllers\Auth\StaffCodeLoginController::class, 'sendCode'])->name('login.code.send')->middleware('throttle:5,1');
+    Route::get('/login/code/verify', [\App\Http\Controllers\Auth\StaffCodeLoginController::class, 'showVerify'])->name('login.code.verify');
+    Route::post('/login/code/verify', [\App\Http\Controllers\Auth\StaffCodeLoginController::class, 'verify'])->name('login.code.verify.post')->middleware('throttle:10,1');
+    Route::post('/login/code/resend', [\App\Http\Controllers\Auth\StaffCodeLoginController::class, 'resend'])->name('login.code.resend')->middleware('throttle:3,1');
+
     Route::get('/forgot-password', [ForgotPasswordController::class, 'showForm'])->name('password.forgot');
     Route::post('/forgot-password', [ForgotPasswordController::class, 'send'])->name('password.forgot.send');
     Route::get('/reset-password/{token}', [ForgotPasswordController::class, 'showReset'])->name('password.reset.form');

@@ -64,7 +64,7 @@
                     <template x-for="staff in results" :key="staff.id">
                         <div @click="select(staff)" class="px-4 py-3 hover:bg-emerald-50 cursor-pointer border-b border-gray-100 last:border-0">
                             <p class="text-sm font-semibold text-gray-900" x-text="staff.name"></p>
-                            <p class="text-xs text-gray-400" x-text="staff.department || staff.staff_number"></p>
+                            <p class="text-xs text-gray-400" x-text="staff.department || ''"></p>
                         </div>
                     </template>
                 </div>

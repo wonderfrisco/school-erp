@@ -61,7 +61,7 @@ class VisitorController extends Controller
     {
         $this->authorize('manage_visitors');
 
-        return response()->json($this->visitors->searchHostStaff($request->q));
+        return response()->json($this->visitors->searchHostStaff($request->q, internal: true));
     }
 
     public function printPass(Visitor $visitor)

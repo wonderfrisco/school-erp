@@ -7,18 +7,25 @@ use Illuminate\Validation\ValidationException;
 
 class LoginController extends Controller {
     public function showForm() {
+        return view('auth.login', self::pageData() + ['mode' => 'password']);
+    }
+
+    /** Branding for the sign-in page, shared with the staff-ID code sign-in. */
+    public static function pageData(): array {
         $loginStyle = null;
         $loginBgImage = null;
         $primaryColor = '#059669';
+        $codeLogin = false;
         try {
             $school = \App\Models\School::first();
             if ($school) {
                 $loginStyle = $school->getSetting('login_background_style', 'gradient');
                 $loginBgImage = $school->getSetting('login_background_image', '');
                 $primaryColor = $school->getSetting('primary_color', '#059669');
+                $codeLogin = (bool) $school->getSetting('staff_code_login', true);
             }
         } catch (\Throwable $e) {}
-        return view('auth.login', compact('loginStyle', 'loginBgImage', 'primaryColor'));
+        return compact('loginStyle', 'loginBgImage', 'primaryColor', 'codeLogin');
     }
 
     public function login(Request $request) {

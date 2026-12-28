@@ -55,21 +55,28 @@ class VisitorService
             ->first();
     }
 
-    public function searchHostStaff(?string $query): \Illuminate\Support\Collection
+    /**
+     * Host lookup for visitor check-in. The public kiosk uses this too, so
+     * staff IDs (a sign-in identifier) are only searchable and returned
+     * when $internal is true, i.e. for signed-in staff.
+     */
+    public function searchHostStaff(?string $query, bool $internal = false): \Illuminate\Support\Collection
     {
         return Staff::where('status', 'active')
-            ->when($query, fn ($q) => $q->where(function ($s) use ($query) {
-                $s->where('full_name', 'like', "%{$query}%")
-                  ->orWhere('staff_number', 'like', "%{$query}%");
+            ->when($query, fn ($q) => $q->where(function ($s) use ($query, $internal) {
+                $s->where('full_name', 'like', "%{$query}%");
+                if ($internal) {
+                    $s->orWhere('staff_number', 'like', "%{$query}%");
+                }
             }))
             ->limit(15)
             ->get(['id', 'full_name', 'staff_number', 'department_id'])
-            ->map(fn ($s) => [
+            ->map(fn ($s) => array_filter([
                 'id' => $s->id,
                 'name' => $s->full_name,
-                'staff_number' => $s->staff_number,
+                'staff_number' => $internal ? $s->staff_number : null,
                 'department' => $s->department_name,
-            ]);
+            ], fn ($v) => $v !== null));
     }
 
     public function autoCheckoutStale(): int
