@@ -51,4 +51,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(function (\Illuminate\Session\TokenMismatchException $e, \Illuminate\Http\Request $request) {
             return redirect()->back()->withInput($request->except('password'))->with('error', 'Session expired. Please try again.');
         });
-    })->create();
+    })
+    // Listeners are registered explicitly in App\Providers\EventServiceProvider::$listen.
+    // Auto-discovery registered each of them a second time, so every event (SMS, receipts,
+    // audit entries) fired twice.
+    ->withEvents(discover: false)
+    ->create();
