@@ -90,7 +90,7 @@
         <div class="px-6 py-4" style="background:linear-gradient(90deg, var(--primary), color-mix(in srgb, var(--primary) 80%, black))"><h3 class="text-sm font-bold text-white">Add Committee Member</h3></div>
         <form method="POST" action="{{ route('admin.pta.projects.committee.store', $project) }}" class="p-6 space-y-4">
             @csrf
-            <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Member</label><select name="member_id" required class="form-input w-full text-sm mt-1"><option value="">Select...</option>@foreach($members as $m)<option value="{{ $m->id }}">{{ $m->user?->name }}</option>@endforeach</select></div>
+            <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Member</label>@include('admin.pta._member-picker', ['name' => 'member_id', 'required' => true, 'placeholder' => 'Search member by name or phone…'])</div>
             <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Role</label><select name="role" class="form-input w-full text-sm mt-1"><option value="member">Member</option><option value="chair">Chair</option><option value="secretary">Secretary</option></select></div>
             <div class="flex gap-2"><button type="submit" class="flex-1 btn-primary py-2.5">Add</button><button type="button" @click="showCommittee = false" class="px-4 py-2.5 text-sm text-gray-500 bg-gray-100 rounded-xl">Cancel</button></div>
         </form>

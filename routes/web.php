@@ -1049,6 +1049,7 @@ Route::prefix('admin')
             Route::put('/members/{member}', [PtaController::class, 'updateMember'])->name('members.update');
             Route::delete('/members/{member}', [PtaController::class, 'destroyMember'])->name('members.destroy');
             Route::get('/members/export', [PtaController::class, 'exportMembers'])->name('members.export');
+            Route::get('/members/search', [PtaController::class, 'searchMembers'])->name('members.search');
 
             Route::get('/meetings', [PtaController::class, 'meetings'])->name('meetings');
             Route::post('/meetings', [PtaController::class, 'storeMeeting'])->name('meetings.store');

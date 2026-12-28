@@ -52,7 +52,7 @@ class PtaController extends Controller
         $members = PtaMember::with('user')
             ->when($request->role, fn($q, $r) => $q->where('role', $r))
             ->when($request->status, fn($q, $s) => $q->where('status', $s))
-            ->when($request->search, fn($q, $s) => $q->whereHas('user', fn($q2) => $q2->where('name', 'like', "%{$s}%")))
+            ->when($request->search, fn($q, $s) => $q->whereHas('user', fn($q2) => $q2->where(fn ($w) => $w->where('name', 'like', "%{$s}%")->orWhere('phone', 'like', "%{$s}%"))))
             ->orderByRaw("FIELD(role, 'chairman','vice_chairman','secretary','treasurer','financial_secretary','organizer','member')")
             ->paginate(30);
 
@@ -64,7 +64,7 @@ class PtaController extends Controller
             ->keyBy('user_id');
 
         $parents = User::where('role', 'parent')->where('is_active', true)
-            ->whereNotIn('id', PtaMember::pluck('user_id'))
+            ->whereNotIn('id', PtaMember::select('user_id'))
             ->orderBy('name')->get(['id', 'name']);
 
         $totalActive = PtaMember::where('status', 'active')->count();
@@ -78,6 +78,30 @@ class PtaController extends Controller
             ->count();
 
         return view('admin.pta.members', compact('members', 'parents', 'totalActive', 'totalInactive', 'executives', 'guardiansWithoutAccount', 'guardianData'));
+    }
+
+    /**
+     * Member picker lookup: up to 20 active members matching a name or phone.
+     * Used instead of rendering every member into a <select>.
+     */
+    public function searchMembers(Request $request)
+    {
+        $q = trim((string) $request->query('q', ''));
+        $members = PtaMember::query()
+            ->join('users', 'users.id', '=', 'pta_members.user_id')
+            ->where('pta_members.status', 'active')
+            ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('users.name', 'like', "%{$q}%")->orWhere('users.phone', 'like', "%{$q}%")))
+            ->orderByRaw("CASE WHEN pta_members.role = 'member' THEN 1 ELSE 0 END")
+            ->orderBy('users.name')
+            ->limit(20)
+            ->get(['pta_members.id', 'pta_members.role', 'users.name', 'users.phone']);
+
+        return response()->json($members->map(fn ($m) => [
+            'id' => $m->id,
+            'name' => $m->name,
+            'phone' => $m->phone,
+            'role' => $m->role === 'member' ? null : (PtaMember::ROLES[$m->role] ?? $m->role),
+        ]));
     }
 
     public function storeMember(Request $request)
@@ -117,8 +141,7 @@ class PtaController extends Controller
     {
         $meetings = PtaMeeting::withCount(['attendances as attended_count' => fn($q) => $q->where('attended', true)])
             ->orderByDesc('meeting_date')->paginate(15);
-        $members = PtaMember::where('status', 'active')->with('user')->get();
-        return view('admin.pta.meetings', compact('meetings', 'members'));
+        return view('admin.pta.meetings', compact('meetings'));
     }
 
     public function storeMeeting(Request $request)
@@ -132,24 +155,53 @@ class PtaController extends Controller
         $data['created_by'] = auth()->id();
         $meeting = PtaMeeting::create($data);
 
-        // Auto-create attendance records for all active members
-        $members = PtaMember::where('school_id', $data['school_id'])->where('status', 'active')->pluck('id');
-        foreach ($members as $mid) {
-            PtaMeetingAttendance::create(['meeting_id' => $meeting->id, 'member_id' => $mid]);
-        }
+        // Attendance rows for all active members, inserted in bulk
+        $memberCount = 0;
+        $now = now();
+        PtaMember::where('school_id', $data['school_id'])->where('status', 'active')->select('id')
+            ->chunkById(1000, function ($chunk) use ($meeting, $now, &$memberCount) {
+                PtaMeetingAttendance::insert($chunk->map(fn ($m) => [
+                    'meeting_id' => $meeting->id, 'member_id' => $m->id, 'created_at' => $now, 'updated_at' => $now,
+                ])->all());
+                $memberCount += $chunk->count();
+            });
 
         \App\Services\NotificationService::sendToSchoolAdmins('pta_meeting', 'PTA Meeting Scheduled',
             "'{$meeting->title}' scheduled for " . $meeting->meeting_date->format('d M Y') . " at " . ($meeting->venue ?? 'TBD') . '.',
             ['priority' => 'info', 'module' => 'pta', 'icon' => 'info']);
 
-        return back()->with('success', 'Meeting scheduled. ' . $members->count() . ' members notified.');
+        return back()->with('success', 'Meeting scheduled with ' . number_format($memberCount) . ' members on the attendance list. Open the meeting and use "SMS Reminder" to text them.');
     }
 
-    public function showMeeting(PtaMeeting $meeting): View
+    public function showMeeting(Request $request, PtaMeeting $meeting): View
     {
-        $meeting->load(['attendances.member.user', 'resolutions.assignee.user', 'creator']);
-        $members = PtaMember::where('status', 'active')->with('user')->get();
-        return view('admin.pta.meeting-detail', compact('meeting', 'members'));
+        $meeting->load(['resolutions.assignee.user', 'creator']);
+
+        // Attendance is paged and searchable: a school can have thousands of members
+        $attQ = trim((string) $request->query('att_q', ''));
+        $attFilter = in_array($request->query('att'), ['present', 'absent', 'rsvp'], true) ? $request->query('att') : 'all';
+        $attendances = $meeting->attendances()
+            ->select('pta_meeting_attendance.*')
+            ->join('pta_members', 'pta_members.id', '=', 'pta_meeting_attendance.member_id')
+            ->leftJoin('users', 'users.id', '=', 'pta_members.user_id')
+            ->with('member.user:id,name,phone')
+            ->when($attQ !== '', fn ($q) => $q->where(fn ($w) => $w->where('users.name', 'like', "%{$attQ}%")->orWhere('users.phone', 'like', "%{$attQ}%")))
+            ->when($attFilter === 'present', fn ($q) => $q->where('pta_meeting_attendance.attended', true))
+            ->when($attFilter === 'absent', fn ($q) => $q->where('pta_meeting_attendance.attended', false))
+            ->when($attFilter === 'rsvp', fn ($q) => $q->where('pta_meeting_attendance.rsvp_status', 'yes'))
+            ->orderBy('users.name')
+            ->paginate(60, ['*'], 'att_page')
+            ->withQueryString()
+            ->fragment('attendance');
+
+        $stats = [
+            'attended' => $meeting->attendedCount(),
+            'rsvp_yes' => $meeting->rsvpYes(),
+            'total' => $meeting->attendances()->count(),
+            'active_members' => PtaMember::where('school_id', $meeting->school_id)->where('status', 'active')->count(),
+        ];
+
+        return view('admin.pta.meeting-detail', compact('meeting', 'attendances', 'attQ', 'attFilter', 'stats'));
     }
 
     public function updateMeeting(Request $request, PtaMeeting $meeting)
@@ -169,14 +221,35 @@ class PtaController extends Controller
         return back()->with('success', 'Meeting updated.');
     }
 
+    /**
+     * Save attendance for the members shown on one page of the list.
+     * Only rows listed in shown[] change, so members on other pages keep
+     * their status and the request stays small however big the PTA is.
+     */
     public function markAttendance(Request $request, PtaMeeting $meeting)
     {
-        $attendedIds = $request->input('attended', []);
-        $meeting->attendances()->update(['attended' => false]);
-        if (!empty($attendedIds)) {
-            $meeting->attendances()->whereIn('member_id', $attendedIds)->update(['attended' => true, 'checked_in_at' => now()]);
+        $data = $request->validate([
+            'shown' => 'required|array|max:500', 'shown.*' => 'integer',
+            'attended' => 'nullable|array', 'attended.*' => 'integer',
+        ]);
+        $shown = array_map('intval', $data['shown']);
+        $present = array_values(array_intersect(array_map('intval', $data['attended'] ?? []), $shown));
+        $absent = array_values(array_diff($shown, $present));
+
+        $marked = 0;
+        if ($present) {
+            // keep the first check-in time for members already marked present
+            $marked = $meeting->attendances()->whereIn('member_id', $present)->where('attended', false)
+                ->update(['attended' => true, 'checked_in_at' => now()]);
         }
-        return back()->with('success', 'Attendance saved.');
+        $cleared = $absent
+            ? $meeting->attendances()->whereIn('member_id', $absent)->where('attended', true)->update(['attended' => false, 'checked_in_at' => null])
+            : 0;
+
+        $msg = $marked || $cleared
+            ? 'Attendance saved: ' . $marked . ' marked present, ' . $cleared . ' marked absent.'
+            : 'Attendance saved. No changes on this page.';
+        return redirect()->to(url()->previous() . '#attendance')->with('success', $msg);
     }
 
     public function storeResolution(Request $request, PtaMeeting $meeting)
@@ -205,9 +278,8 @@ class PtaController extends Controller
         $totalExpense = $expenses->sum('amount');
         $balance = $totalIncome - $totalExpense;
         $budgets = PtaBudget::where('school_id', $schoolId)->get();
-        $members = PtaMember::where('status', 'active')->with('user')->get();
 
-        return view('admin.pta.finance', compact('dues', 'totalIncome', 'totalTarget', 'totalExpense', 'balance', 'expenses', 'budgets', 'members', 'term'));
+        return view('admin.pta.finance', compact('dues', 'totalIncome', 'totalTarget', 'totalExpense', 'balance', 'expenses', 'budgets', 'term'));
     }
 
     public function storeDue(Request $request)
@@ -258,9 +330,8 @@ class PtaController extends Controller
     public function projects(): View
     {
         $projects = PtaProject::withCount('updates', 'committees')->orderByDesc('created_at')->get();
-        $members = PtaMember::where('status', 'active')->with('user')->get();
         $meetings = PtaMeeting::orderByDesc('meeting_date')->limit(20)->get();
-        return view('admin.pta.projects', compact('projects', 'members', 'meetings'));
+        return view('admin.pta.projects', compact('projects', 'meetings'));
     }
 
     public function storeProject(Request $request)
@@ -278,8 +349,7 @@ class PtaController extends Controller
     public function showProject(PtaProject $project): View
     {
         $project->load(['updates.poster', 'committees.member.user', 'expenses']);
-        $members = PtaMember::where('status', 'active')->with('user')->get();
-        return view('admin.pta.project-detail', compact('project', 'members'));
+        return view('admin.pta.project-detail', compact('project'));
     }
 
     public function updateProject(Request $request, PtaProject $project)
@@ -353,20 +423,44 @@ class PtaController extends Controller
     // ── Phase 1: SMS ────────────────────────────────────────────────
     public function sendMeetingReminder(PtaMeeting $meeting)
     {
-        $sent = $this->ptaService->sendMeetingReminder($meeting, current_school());
-        return back()->with('success', "Meeting reminder sent to {$sent} members.");
+        if (! $this->smsLock("meeting-{$meeting->id}")) {
+            return back()->with('error', 'This reminder is already being sent. Please wait a few minutes before sending it again.');
+        }
+        $queued = $this->ptaService->sendMeetingReminder($meeting, current_school());
+        return $this->smsQueuedResponse($queued, 'Meeting reminder', 'No active members have a phone number on record.');
     }
 
     public function sendDuesReminder()
     {
-        $sent = $this->ptaService->sendDuesReminder(auth()->user()->school_id, null, current_school());
-        return back()->with('success', "Dues reminder sent to {$sent} members.");
+        $schoolId = auth()->user()->school_id;
+        if (! $this->smsLock("dues-{$schoolId}")) {
+            return back()->with('error', 'Dues reminders are already being sent. Please wait a few minutes before sending again.');
+        }
+        $queued = $this->ptaService->sendDuesReminder($schoolId, null, current_school());
+        return $this->smsQueuedResponse($queued, 'Dues reminder', 'No unpaid dues are waiting for a reminder this term.');
     }
 
     public function sendResolutionNotification(PtaMeeting $meeting)
     {
-        $sent = $this->ptaService->sendResolutionNotification($meeting, current_school());
-        return back()->with('success', "Resolution notification sent to {$sent} members.");
+        if (! $this->smsLock("resolutions-{$meeting->id}")) {
+            return back()->with('error', 'These resolutions are already being sent. Please wait a few minutes before sending again.');
+        }
+        $queued = $this->ptaService->sendResolutionNotification($meeting, current_school());
+        return $this->smsQueuedResponse($queued, 'Resolution notice', 'Nothing to send: record a passed or rejected resolution first, and make sure members have phone numbers.');
+    }
+
+    /** Stops a double click from texting every parent twice. */
+    private function smsLock(string $key): bool
+    {
+        return \Illuminate\Support\Facades\Cache::add('pta-sms:' . $key, 1, now()->addMinutes(5));
+    }
+
+    private function smsQueuedResponse(int $queued, string $what, string $none)
+    {
+        if ($queued === 0) {
+            return back()->with('error', $none);
+        }
+        return back()->with('success', "{$what} is being sent to " . number_format($queued) . ' members in the background. It can take a few minutes to reach everyone.');
     }
 
     // ── Phase 1: RSVP ───────────────────────────────────────────────
@@ -383,9 +477,8 @@ class PtaController extends Controller
         $donations = PtaDonation::with(['member.user', 'project', 'recorder'])->orderByDesc('donation_date')->paginate(20);
         $totalDonations = PtaDonation::sum('amount');
         $thisYear = PtaDonation::whereYear('donation_date', now()->year)->sum('amount');
-        $members = PtaMember::where('status', 'active')->with('user')->get();
         $projects = PtaProject::whereIn('status', ['active', 'approved'])->get();
-        return view('admin.pta.donations', compact('donations', 'totalDonations', 'thisYear', 'members', 'projects'));
+        return view('admin.pta.donations', compact('donations', 'totalDonations', 'thisYear', 'projects'));
     }
 
     public function storeDonation(Request $request)
@@ -444,11 +537,12 @@ class PtaController extends Controller
     // ── Phase 2: Meeting Minutes PDF ────────────────────────────────
     public function minutesPdf(PtaMeeting $meeting)
     {
-        $meeting->load(['attendances.member.user', 'resolutions.assignee.user']);
+        $meeting->load(['resolutions.assignee.user']);
         $school = current_school();
-        $attended = $meeting->attendances->where('attended', true);
-        $allAttendance = $meeting->attendances;
-        $pdf = Pdf::loadView('admin.pta.minutes-pdf', compact('meeting', 'school', 'attended', 'allAttendance'))->setPaper('A4', 'portrait');
+        // Only the members present are listed; the total is just a count
+        $attended = $meeting->attendances()->where('attended', true)->with('member.user:id,name')->get();
+        $totalMembers = $meeting->attendances()->count();
+        $pdf = Pdf::loadView('admin.pta.minutes-pdf', compact('meeting', 'school', 'attended', 'totalMembers'))->setPaper('A4', 'portrait');
         return $pdf->stream("pta-minutes-{$meeting->meeting_date->format('Y-m-d')}.pdf");
     }
 
@@ -464,7 +558,9 @@ class PtaController extends Controller
         $executives = PtaMember::where('school_id', $schoolId)->where('role', '!=', 'member')->where('status', 'active')->with('user')->get();
 
         $meetings = PtaMeeting::where('school_id', $schoolId)->whereYear('meeting_date', $year)
-            ->where('status', 'completed')->with(['attendances', 'resolutions'])->orderBy('meeting_date')->get();
+            ->where('status', 'completed')->with(['resolutions'])
+            ->withCount(['attendances', 'attendances as attended_count' => fn ($q) => $q->where('attended', true)])
+            ->orderBy('meeting_date')->get();
         $meetingsHeld = $meetings->count();
 
         $totalIncome = PtaDue::where('school_id', $schoolId)->sum('paid_amount');
@@ -498,7 +594,7 @@ class PtaController extends Controller
     // ── Phase 2: Calendar Integration ───────────────────────────────
     public function syncToCalendar(PtaMeeting $meeting)
     {
-        $exists = SchoolEvent::where('event_type', 'pta_meeting')
+        $exists = SchoolEvent::where('event_type', 'meeting')
             ->where('title', 'PTA: ' . $meeting->title)
             ->where('event_date', $meeting->meeting_date)
             ->exists();
@@ -511,7 +607,7 @@ class PtaController extends Controller
                 'event_date'  => $meeting->meeting_date,
                 'event_time'  => $meeting->start_time,
                 'venue'       => $meeting->venue,
-                'event_type'  => 'pta_meeting',
+                'event_type'  => 'meeting',
                 'audience'    => 'parents',
                 'created_by'  => auth()->id(),
             ]);
@@ -554,9 +650,8 @@ class PtaController extends Controller
     // ── Phase 3: Live Voting ────────────────────────────────────────
     public function createResolutionVote(PtaResolution $resolution)
     {
-        $meeting = $resolution->meeting;
-        $vote = $this->ptaService->createResolutionVote(auth()->user()->school_id, $resolution, $meeting);
-        return back()->with('success', "Live vote created. Election ID: {$vote->id}. Open the Elections page to manage voting.");
+        // The Elections module only accepts students as candidates, so Yes/No ballots cannot be stored yet.
+        return back()->with('error', 'Online voting on resolutions is not available yet. Record the Yes/No/Abstain counts on the resolution instead.');
     }
 
     public function syncVoteResults(Request $request, PtaResolution $resolution)
@@ -570,11 +665,10 @@ class PtaController extends Controller
     }
 
     // ── Phase 3: Executive Election ─────────────────────────────────
-    public function createElection(Request $request)
+    public function createElection()
     {
-        $positions = $request->input('positions', []);
-        $vote = $this->ptaService->createExecutiveElection(auth()->user()->school_id, $positions ?: []);
-        return back()->with('success', "Executive election created with " . $vote->positions()->count() . " positions. Go to Elections to add candidates and open voting.");
+        // Parents cannot be election candidates yet (the Elections module only accepts students).
+        return back()->with('error', 'Online PTA executive elections are not available yet. Set executive roles on the Members page.');
     }
 
     public function applyElectionResults(Request $request)
@@ -587,20 +681,30 @@ class PtaController extends Controller
 
     public function exportMembers()
     {
-        $members = PtaMember::with(['user', 'student'])->where('status', 'active')->orderBy('role')->get();
+        $members = PtaMember::with('user:id,name,phone,email')->where('status', 'active')->orderBy('role')->get();
 
-        $rows = $members->map(fn($m) => [
-            $m->user?->name ?? $m->name ?? '',
-            $m->role,
-            $m->student?->full_name ?? '',
-            $m->user?->phone ?? $m->phone ?? '',
-            $m->user?->email ?? $m->email ?? '',
+        // Children per parent account, from the guardians table (active students only)
+        $wards = DB::table('guardians')
+            ->join('students', 'students.id', '=', 'guardians.student_id')
+            ->whereIn('guardians.user_id', $members->pluck('user_id')->filter())
+            ->where('students.is_active', true)
+            ->select('guardians.user_id', 'students.full_name')
+            ->get()
+            ->groupBy('user_id')
+            ->map(fn ($rows) => $rows->pluck('full_name')->unique()->implode('; '));
+
+        $rows = $members->map(fn ($m) => [
+            $m->user?->name ?? '',
+            PtaMember::ROLES[$m->role] ?? ucfirst(str_replace('_', ' ', $m->role)),
+            $wards[$m->user_id] ?? '',
+            $m->user?->phone ?? '',
+            str_ends_with((string) $m->user?->email, '@no-email.invalid') ? '' : ($m->user?->email ?? ''),
             ucfirst($m->status),
-            $m->created_at?->format('d/m/Y'),
+            ($m->joined_at ?? $m->created_at)?->format('d/m/Y'),
         ]);
 
         return \App\Services\CsvExportService::download($rows,
-            ['Name', 'Role', 'Ward', 'Phone', 'Email', 'Status', 'Joined'],
+            ['Name', 'Role', 'Children', 'Phone', 'Email', 'Status', 'Joined'],
             'pta-members-' . date('Y-m-d') . '.csv');
     }
 

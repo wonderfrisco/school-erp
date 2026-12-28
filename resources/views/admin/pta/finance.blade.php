@@ -129,7 +129,7 @@
         <div class="px-6 py-4" style="background:linear-gradient(90deg, var(--primary), color-mix(in srgb, var(--primary) 80%, black))"><h3 class="text-sm font-bold text-white">Record Due</h3></div>
         <form method="POST" action="{{ route('admin.pta.dues.store') }}" class="p-6 space-y-4">
             @csrf
-            <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Member <span class="text-red-500">*</span></label><select name="member_id" required class="form-input w-full text-sm mt-1"><option value="">Select...</option>@foreach($members as $m)<option value="{{ $m->id }}">{{ $m->user?->name }}</option>@endforeach</select></div>
+            <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Member <span class="text-red-500">*</span></label>@include('admin.pta._member-picker', ['name' => 'member_id', 'required' => true, 'placeholder' => 'Search member by name or phone…'])</div>
             <div class="grid grid-cols-2 gap-3">
                 <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Amount Due</label><input type="number" name="amount" required step="0.01" min="0" class="form-input w-full text-sm mt-1"></div>
                 <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Paid</label><input type="number" name="paid_amount" step="0.01" min="0" value="0" class="form-input w-full text-sm mt-1"></div>

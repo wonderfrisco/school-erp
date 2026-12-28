@@ -21,7 +21,7 @@
         <span class="text-[9px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider {{ $meeting->status === 'completed' ? 'bg-emerald-50 text-emerald-600' : 'bg-blue-50 text-blue-600' }}">{{ $meeting->status }}</span>
         @if($meeting->quorum_met)<span class="text-[9px] font-bold px-2 py-1 rounded-full bg-emerald-50 text-emerald-600">Quorum Met</span>@endif
         @if($meeting->status === 'scheduled')
-        <button type="button" @click="showConfirm('{{ route('admin.pta.meetings.reminder', $meeting) }}', 'Send SMS Reminder', 'Send meeting reminder SMS to all <strong>{{ \App\Models\PtaMember::where('status','active')->count() }}</strong> active members.', 'Send SMS', 'text-amber-600 hover:bg-amber-50', 'info', 'POST')"
+        <button type="button" @click="showConfirm('{{ route('admin.pta.meetings.reminder', $meeting) }}', 'Send SMS Reminder', 'Send meeting reminder SMS to all <strong>{{ number_format($stats['active_members']) }}</strong> active members. Messages go out in the background.', 'Send SMS', 'text-amber-600 hover:bg-amber-50', 'info', 'POST')"
             class="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-600 border border-amber-200 hover:bg-amber-100 transition-colors">
             <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
             SMS Reminder
@@ -54,10 +54,10 @@
 
 {{-- Stats --}}
 <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-    <div class="card p-3 text-center"><p class="text-xl font-black" style="color:var(--primary)">{{ $meeting->attendedCount() }}</p><p class="text-[10px] text-gray-400">Attended</p></div>
-    <div class="card p-3 text-center"><p class="text-xl font-black text-blue-600">{{ $meeting->rsvpYes() }}</p><p class="text-[10px] text-gray-400">RSVP Yes</p></div>
+    <div class="card p-3 text-center"><p class="text-xl font-black" style="color:var(--primary)">{{ number_format($stats['attended']) }}</p><p class="text-[10px] text-gray-400">Attended</p></div>
+    <div class="card p-3 text-center"><p class="text-xl font-black text-blue-600">{{ number_format($stats['rsvp_yes']) }}</p><p class="text-[10px] text-gray-400">RSVP Yes</p></div>
     <div class="card p-3 text-center"><p class="text-xl font-black text-violet-600">{{ $meeting->resolutions->count() }}</p><p class="text-[10px] text-gray-400">Resolutions</p></div>
-    <div class="card p-3 text-center"><p class="text-xl font-black text-gray-900 dark:text-white">{{ $meeting->attendances->count() }}</p><p class="text-[10px] text-gray-400">Total Members</p></div>
+    <div class="card p-3 text-center"><p class="text-xl font-black text-gray-900 dark:text-white">{{ number_format($stats['total']) }}</p><p class="text-[10px] text-gray-400">Total Members</p></div>
 </div>
 
 {{-- Tabs --}}
@@ -68,20 +68,52 @@
         <button @click="tab='minutes'" class="flex-1 px-4 py-3 text-xs font-semibold text-center" :class="tab==='minutes' ? 'border-b-2' : 'text-gray-400'" :style="tab==='minutes' ? 'border-color:var(--primary);color:var(--primary)' : ''">Minutes</button>
     </div>
 
-    {{-- Attendance --}}
-    <div x-show="tab==='attendance'" class="p-5">
-        <form method="POST" action="{{ route('admin.pta.meetings.attendance', $meeting) }}">
+    {{-- Attendance (paged: only the members on this page are saved) --}}
+    <div x-show="tab==='attendance'" class="p-5" id="attendance">
+        <form method="GET" action="{{ route('admin.pta.meetings.show', $meeting) }}#attendance" class="mb-4" style="display:flex;flex-wrap:wrap;align-items:center;gap:.5rem">
+            <input type="search" name="att_q" value="{{ $attQ }}" placeholder="Search name or phone…" class="form-input text-xs py-2" style="flex:1 1 220px;width:auto;min-width:0">
+            <select name="att" class="form-input text-xs py-2" style="width:auto;flex:0 0 auto" onchange="this.form.submit()">
+                @foreach(['all' => 'Everyone', 'present' => 'Present', 'absent' => 'Not marked present', 'rsvp' => 'RSVP yes'] as $k => $v)
+                <option value="{{ $k }}" @selected($attFilter === $k)>{{ $v }}</option>
+                @endforeach
+            </select>
+            <button type="submit" class="text-xs font-semibold px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">Search</button>
+            @if($attQ !== '' || $attFilter !== 'all')
+            <a href="{{ route('admin.pta.meetings.show', $meeting) }}#attendance" class="text-xs text-gray-400 hover:underline">Clear</a>
+            @endif
+        </form>
+
+        @if($attendances->isEmpty())
+            <div class="py-8 text-center text-xs text-gray-400">{{ $stats['total'] ? 'No members match this search.' : 'No members are on this meeting\'s attendance list.' }}</div>
+        @else
+        <form method="POST" action="{{ route('admin.pta.meetings.attendance', $meeting) }}" x-data="{ all(v) { this.$root.querySelectorAll('input[name=\'attended[]\']').forEach(c => c.checked = v) } }">
             @csrf
-            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 mb-4">
-                @foreach($meeting->attendances as $att)
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3 text-[11px] text-gray-500">
+                <span>Showing {{ number_format($attendances->firstItem()) }}–{{ number_format($attendances->lastItem()) }} of {{ number_format($attendances->total()) }}</span>
+                <span class="flex gap-3">
+                    <button type="button" @click="all(true)" class="font-semibold hover:underline" style="color:var(--primary)">Tick all on this page</button>
+                    <button type="button" @click="all(false)" class="font-semibold text-gray-400 hover:underline">Untick all</button>
+                </span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 mb-4">
+                @foreach($attendances as $att)
                 <label class="flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer text-xs transition-colors {{ $att->attended ? 'border-emerald-300 bg-emerald-50 dark:bg-emerald-900/10' : 'border-gray-200 dark:border-gray-700' }} hover:border-emerald-400">
-                    <input type="checkbox" name="attended[]" value="{{ $att->member_id }}" {{ $att->attended ? 'checked' : '' }} class="w-4 h-4 rounded" style="accent-color:var(--primary)">
-                    <span class="font-medium text-gray-700 dark:text-gray-300 truncate">{{ $att->member?->user?->name }}</span>
+                    <input type="hidden" name="shown[]" value="{{ $att->member_id }}">
+                    <input type="checkbox" name="attended[]" value="{{ $att->member_id }}" @checked($att->attended) class="w-4 h-4 rounded shrink-0" style="accent-color:var(--primary)">
+                    <span class="min-w-0">
+                        <span class="block font-medium text-gray-700 dark:text-gray-300 truncate">{{ $att->member?->user?->name ?? 'Unknown member' }}</span>
+                        <span class="block text-[10px] text-gray-400 truncate">{{ $att->member?->user?->phone }}@if($att->rsvp_status === 'yes') · RSVP yes @endif</span>
+                    </span>
                 </label>
                 @endforeach
             </div>
-            <button type="submit" class="inline-flex items-center gap-1.5 text-xs font-bold px-5 py-2.5 rounded-xl text-white" style="background:var(--primary)">Save Attendance</button>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <button type="submit" class="inline-flex items-center gap-1.5 text-xs font-bold px-5 py-2.5 rounded-xl text-white" style="background:var(--primary)">Save this page</button>
+                <p class="text-[10px] text-gray-400">Saving only changes the members shown here. Save before moving to another page.</p>
+            </div>
         </form>
+        @if($attendances->hasPages())<div class="mt-4">{{ $attendances->links() }}</div>@endif
+        @endif
     </div>
 
     {{-- Resolutions --}}
@@ -96,12 +128,6 @@
                 @endif
                 @if($r->assignee)<span class="text-gray-400">Assigned: {{ $r->assignee?->user?->name }}</span>@endif
                 @if($r->deadline)<span class="text-gray-400">Due: {{ $r->deadline->format('d M Y') }}</span>@endif
-                @if($r->result === 'pending')
-                <button type="button" @click="showConfirm('{{ route('admin.pta.resolutions.create-vote', $r) }}', 'Create Live Vote', 'Create a live vote for this resolution. Parents will vote via the Elections page on the parent portal.', 'Create Vote', 'text-violet-600 hover:bg-violet-50', 'action', 'POST')"
-                    class="text-[9px] font-bold px-2 py-1 rounded-lg bg-violet-50 text-violet-600 hover:bg-violet-100 transition-colors">
-                    <svg class="w-2.5 h-2.5 inline mr-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>Live Vote
-                </button>
-                @endif
             </div>
         </div>
         @endforeach
@@ -143,7 +169,7 @@
                 <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Abstain</label><input type="number" name="votes_abstain" min="0" value="0" class="form-input w-full text-sm mt-1"></div>
             </div>
             <div class="grid grid-cols-2 gap-3">
-                <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Assign To</label><select name="assigned_to" class="form-input w-full text-sm mt-1"><option value="">None</option>@foreach($members as $m)<option value="{{ $m->id }}">{{ $m->user?->name }}</option>@endforeach</select></div>
+                <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Assign To</label>@include('admin.pta._member-picker', ['name' => 'assigned_to', 'required' => false, 'placeholder' => 'Optional: search a member…'])</div>
                 <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Deadline</label><input type="date" name="deadline" class="form-input w-full text-sm mt-1"></div>
             </div>
             <div class="flex gap-2"><button type="submit" class="flex-1 btn-primary py-2.5">Record</button><button type="button" @click="showResolution = false" class="px-4 py-2.5 text-sm text-gray-500 bg-gray-100 rounded-xl">Cancel</button></div>

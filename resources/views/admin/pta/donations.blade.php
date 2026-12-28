@@ -66,7 +66,7 @@
             </div>
             <div class="grid grid-cols-2 gap-3">
                 <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Type</label><select name="donor_type" class="form-input w-full text-sm mt-1">@foreach(\App\Models\PtaDonation::DONOR_TYPES as $k => $v)<option value="{{ $k }}">{{ $v }}</option>@endforeach</select></div>
-                <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">PTA Member</label><select name="member_id" class="form-input w-full text-sm mt-1"><option value="">Not a member</option>@foreach($members as $m)<option value="{{ $m->id }}">{{ $m->user?->name }}</option>@endforeach</select></div>
+                <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">PTA Member</label>@include('admin.pta._member-picker', ['name' => 'member_id', 'required' => false, 'placeholder' => 'Optional: search a PTA member…'])</div>
             </div>
             <div class="grid grid-cols-3 gap-3">
                 <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Amount <span class="text-red-500">*</span></label><input type="number" name="amount" required step="0.01" min="0.01" class="form-input w-full text-sm mt-1"></div>

@@ -60,7 +60,7 @@
         <td>{{ $m->meeting_date->format('d M Y') }}</td>
         <td>{{ $m->title }}</td>
         <td>{{ ucfirst($m->type) }}</td>
-        <td>{{ $m->attendances->where('attended', true)->count() }}/{{ $m->attendances->count() }}</td>
+        <td>{{ $m->attended_count }}/{{ $m->attendances_count }}</td>
         <td>{{ $m->resolutions->count() }}</td>
     </tr>
     @endforeach

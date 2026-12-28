@@ -65,14 +65,15 @@ class PtaService
         return ['created' => $created, 'skipped' => $skipped, 'batch_id' => $batchId, 'total_amount' => round($total, 2)];
     }
 
+    /** SMS recipients per background job. */
+    private const SMS_BATCH = 100;
+
     /**
-     * Send meeting reminder SMS to all members.
+     * Queue a meeting reminder SMS to every active member with a phone.
+     * Returns how many messages were queued.
      */
     public function sendMeetingReminder(PtaMeeting $meeting, ?School $school = null): int
     {
-        $members = PtaMember::where('school_id', $meeting->school_id)->where('status', 'active')
-            ->with('user')->get();
-
         $msg = "PTA MEETING REMINDER\n"
             . $meeting->title . "\n"
             . "Date: " . $meeting->meeting_date->format('l, d M Y') . "\n"
@@ -80,74 +81,88 @@ class PtaService
             . ($meeting->venue ? "Venue: {$meeting->venue}\n" : '')
             . "Please plan to attend.";
 
-        $sent = 0;
-        foreach ($members as $m) {
-            $phone = $m->user?->phone;
-            if ($phone && $this->sms->send($phone, $msg, $school)) {
-                $sent++;
-                PtaMeetingAttendance::where('meeting_id', $meeting->id)->where('member_id', $m->id)
-                    ->update(['reminder_sent' => true]);
-            }
-        }
-        return $sent;
+        $query = DB::table('pta_members')
+            ->join('users', 'users.id', '=', 'pta_members.user_id')
+            ->leftJoin('pta_meeting_attendance as a', function ($j) use ($meeting) {
+                $j->on('a.member_id', '=', 'pta_members.id')->where('a.meeting_id', '=', $meeting->id);
+            })
+            ->where('pta_members.school_id', $meeting->school_id)
+            ->where('pta_members.status', 'active')
+            ->whereNotNull('users.phone')->where('users.phone', '!=', '')
+            ->select(['pta_members.id', 'users.phone', 'a.id as attendance_id']);
+
+        return $this->queueSms($meeting->school_id, $query, fn ($r) => [$r->phone, null, $r->attendance_id], $msg, 'pta_meeting_attendance');
     }
 
     /**
-     * Send dues reminder SMS to unpaid members.
+     * Queue a dues reminder SMS to members with an unpaid or part-paid due
+     * this term who have not been reminded yet. Returns how many were queued.
      */
     public function sendDuesReminder(int $schoolId, ?int $termId = null, ?School $school = null): int
     {
         $termId = $termId ?? Term::where('is_active', true)->value('id');
-        $unpaid = PtaDue::where('school_id', $schoolId)->where('term_id', $termId)
-            ->whereIn('status', ['unpaid', 'partial'])
-            ->where('reminder_sent', false)
-            ->with('member.user')
-            ->get();
-
         $currency = $school?->currency() ?? 'GHS';
-        $sent = 0;
-        foreach ($unpaid as $due) {
-            $phone = $due->member?->user?->phone;
-            if (!$phone) continue;
 
-            $balance = $due->amount - $due->paid_amount;
+        $query = DB::table('pta_dues')
+            ->join('pta_members', 'pta_members.id', '=', 'pta_dues.member_id')
+            ->join('users', 'users.id', '=', 'pta_members.user_id')
+            ->where('pta_dues.school_id', $schoolId)
+            ->where('pta_dues.term_id', $termId)
+            ->whereIn('pta_dues.status', ['unpaid', 'partial'])
+            ->where('pta_dues.reminder_sent', false)
+            ->whereNotNull('users.phone')->where('users.phone', '!=', '')
+            ->select(['pta_dues.id', 'pta_dues.amount', 'pta_dues.paid_amount', 'users.phone', 'users.name']);
+
+        return $this->queueSms($schoolId, $query, function ($r) use ($currency) {
+            $paid = (float) $r->paid_amount;
             $msg = "PTA DUES REMINDER\n"
-                . "Dear " . ($due->member?->user?->name ?? 'Parent') . ",\n"
-                . "Your PTA dues balance is {$currency} " . number_format($balance, 2) . ".\n"
-                . ($due->paid_amount > 0 ? "Paid so far: {$currency} " . number_format($due->paid_amount, 2) . ".\n" : '')
+                . "Dear " . ($r->name ?: 'Parent') . ",\n"
+                . "Your PTA dues balance is {$currency} " . number_format((float) $r->amount - $paid, 2) . ".\n"
+                . ($paid > 0 ? "Paid so far: {$currency} " . number_format($paid, 2) . ".\n" : '')
                 . "Please make payment at the earliest convenience. Thank you.";
-
-            if ($this->sms->send($phone, $msg, $school)) {
-                $due->update(['reminder_sent' => true]);
-                $sent++;
-            }
-        }
-        return $sent;
+            return [$r->phone, $msg, $r->id];
+        }, null, 'pta_dues', 'pta_dues.id');
     }
 
     /**
-     * Send resolution notification after meeting.
+     * Queue the meeting's decided resolutions to every active member.
+     * Returns how many messages were queued (0 when nothing is decided yet).
      */
     public function sendResolutionNotification(PtaMeeting $meeting, ?School $school = null): int
     {
         $resolutions = $meeting->resolutions()->where('result', '!=', 'pending')->get();
         if ($resolutions->isEmpty()) return 0;
 
-        $members = PtaMember::where('school_id', $meeting->school_id)->where('status', 'active')
-            ->with('user')->get();
-
-        $resList = $resolutions->map(fn($r, $i) => ($i + 1) . ". " . Str::limit($r->description, 60) . " — " . strtoupper($r->result))->implode("\n");
+        $resList = $resolutions->values()->map(fn($r, $i) => ($i + 1) . ". " . Str::limit($r->description, 60) . " — " . strtoupper($r->result))->implode("\n");
 
         $msg = "PTA MEETING RESOLUTIONS\n"
             . $meeting->title . " (" . $meeting->meeting_date->format('d M Y') . ")\n\n"
             . $resList;
 
-        $sent = 0;
-        foreach ($members as $m) {
-            $phone = $m->user?->phone;
-            if ($phone && $this->sms->send($phone, $msg, $school)) $sent++;
-        }
-        return $sent;
+        $query = DB::table('pta_members')
+            ->join('users', 'users.id', '=', 'pta_members.user_id')
+            ->where('pta_members.school_id', $meeting->school_id)
+            ->where('pta_members.status', 'active')
+            ->whereNotNull('users.phone')->where('users.phone', '!=', '')
+            ->select(['pta_members.id', 'users.phone']);
+
+        return $this->queueSms($meeting->school_id, $query, fn ($r) => [$r->phone, null, null], $msg);
+    }
+
+    /**
+     * Walk the query in chunks and dispatch one SMS job per chunk.
+     */
+    private function queueSms(int $schoolId, $query, callable $item, ?string $message, ?string $markTable = null, string $idColumn = 'pta_members.id'): int
+    {
+        $queued = 0;
+        $query->chunkById(self::SMS_BATCH, function ($rows) use (&$queued, $schoolId, $item, $message, $markTable) {
+            $items = $rows->map($item)->values()->all();
+            if ($items) {
+                \App\Jobs\SendPtaSmsBatchJob::dispatch($schoolId, $items, $message, $markTable);
+                $queued += count($items);
+            }
+        }, $idColumn, 'id');
+        return $queued;
     }
 
     /**
@@ -303,24 +318,19 @@ class PtaService
      */
     public function deactivateGraduated(int $schoolId): int
     {
-        $members = PtaMember::where('school_id', $schoolId)->where('status', 'active')->with('user')->get();
-        $deactivated = 0;
-
-        foreach ($members as $member) {
-            $hasActiveChild = DB::table('guardians')
-                ->join('students', 'students.id', '=', 'guardians.student_id')
-                ->where('guardians.user_id', $member->user_id)
-                ->where('students.is_active', true)
-                ->where('students.school_id', $schoolId)
-                ->exists();
-
-            if (!$hasActiveChild && !$member->isExecutive()) {
-                $member->update(['status' => 'inactive']);
-                $deactivated++;
-            }
-        }
-
-        return $deactivated;
+        // One UPDATE: ordinary members with no active child left at this school
+        return PtaMember::where('school_id', $schoolId)
+            ->where('status', 'active')
+            ->whereNotIn('role', ['chairman', 'vice_chairman', 'secretary', 'treasurer', 'financial_secretary', 'organizer'])
+            ->whereNotExists(function ($q) use ($schoolId) {
+                $q->select(DB::raw(1))
+                    ->from('guardians')
+                    ->join('students', 'students.id', '=', 'guardians.student_id')
+                    ->whereColumn('guardians.user_id', 'pta_members.user_id')
+                    ->where('students.is_active', true)
+                    ->where('students.school_id', $schoolId);
+            })
+            ->update(['status' => 'inactive']);
     }
 
     // ══════════════════════════════════════════════════════════════════

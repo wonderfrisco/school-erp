@@ -406,7 +406,8 @@ class DashboardController extends Controller
     // ── PTA ──────────────────────────────────────────────────────────
     public function pta()
     {
-        [$allGuardians, $guardian] = $this->resolveGuardian();
+        $allGuardians = $this->getAllGuardians();
+        $guardian = $this->getActiveGuardian();
         $student = $guardian->student;
         $user = Auth::guard('parent_portal')->user();
 
@@ -441,9 +442,13 @@ class DashboardController extends Controller
             return back()->with('error', 'You are not a PTA member.');
         }
 
-        $request->validate(['meeting_id' => 'required', 'response' => 'required|in:yes,no,maybe']);
-        PtaMeetingAttendance::where('meeting_id', $request->meeting_id)->where('member_id', $member->id)
-            ->update(['rsvp_status' => $request->response, 'rsvp_responded_at' => now()]);
+        $request->validate(['meeting_id' => 'required|integer', 'response' => 'required|in:yes,no,maybe']);
+        $meeting = PtaMeeting::where('school_id', $member->school_id)->findOrFail($request->meeting_id);
+        // Parents who joined after the meeting was scheduled have no attendance row yet
+        PtaMeetingAttendance::updateOrCreate(
+            ['meeting_id' => $meeting->id, 'member_id' => $member->id],
+            ['rsvp_status' => $request->response, 'rsvp_responded_at' => now()]
+        );
 
         return back()->with('success', 'RSVP updated.');
     }

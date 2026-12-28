@@ -96,14 +96,7 @@
             <a href="{{ route('admin.pta.donations') }}" class="text-xs font-semibold px-3 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors text-center">Donations</a>
             <a href="{{ route('admin.pta.bulk-dues') }}" class="text-xs font-semibold px-3 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors text-center">Bulk Dues</a>
         </div>
-        <div class="mt-3 pt-3 border-t border-gray-100 dark:border-gray-700">
-            <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-2">Executive Election</p>
-                <button type="button" @click="showConfirm('{{ route('admin.pta.create-election') }}', 'Start Executive Election', 'Create a new PTA executive election with 6 positions:<br><strong>Chairman, Vice Chairman, Secretary, Treasurer, Financial Secretary, Organizer</strong>.<br><br>You can add candidates and open voting from the Elections page.', 'Create Election', 'text-violet-600 hover:bg-violet-50', 'action', 'POST')"
-                    class="text-xs font-semibold px-3 py-2 rounded-xl bg-violet-50 text-violet-600 border border-violet-200 hover:bg-violet-100 transition-colors">
-                    <svg class="w-3 h-3 inline mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z"/></svg>
-                    Start Executive Election
-                </button>
-        </div>
+        {{-- Executive elections need parents as candidates, which the Elections module does not support yet. --}}
     </div>
 </div>
 
