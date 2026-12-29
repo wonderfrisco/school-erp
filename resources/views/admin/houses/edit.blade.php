@@ -183,7 +183,7 @@
                         <option value="">— None —</option>
                         @foreach($staff as $s)
                         <option value="{{ $s->id }}" {{ old('house_master_id', $house->house_master_id) == $s->id ? 'selected' : '' }}>
-                            {{ $s->full_name }}{{ $s->role ? ' (' . $s->role . ')' : '' }}
+                            {{ $s->full_name }}{{ $s->department ? ' (' . $s->department . ')' : '' }}
                         </option>
                         @endforeach
                     </select>

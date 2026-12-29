@@ -96,7 +96,7 @@
                         @if($house->houseMaster)
                         <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
                             House Master: <span class="font-semibold text-gray-700 dark:text-gray-200">{{ $house->houseMaster->full_name }}</span>
-                            @if($house->houseMaster->role) <span class="text-gray-400">&middot; {{ $house->houseMaster->role }}</span> @endif
+                            @if($house->houseMaster->department) <span class="text-gray-400">&middot; {{ $house->houseMaster->department }}</span> @endif
                         </p>
                         @endif
                     </div>

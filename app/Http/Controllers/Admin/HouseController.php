@@ -450,9 +450,10 @@ class HouseController extends Controller
 
     private function schoolStaff()
     {
+        // Staff have a status (not is_active) and a department (not a role).
         return Staff::where('school_id', auth()->user()->school_id)
-            ->where('is_active', true)
+            ->where('status', 'active')
             ->orderBy('full_name')
-            ->get(['id', 'full_name', 'role']);
+            ->get(['id', 'full_name', 'department']);
     }
 }
