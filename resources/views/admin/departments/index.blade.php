@@ -157,12 +157,7 @@
             </div>
             <div>
                 <label class="form-label">Head of Department (HOD)</label>
-                <select name="hod_id" class="form-input w-full">
-                    <option value="">— Not assigned —</option>
-                    @foreach($staff as $s)
-                    <option value="{{ $s->user_id }}">{{ $s->full_name }} ({{ $s->staff_number }})</option>
-                    @endforeach
-                </select>
+                @include('admin.departments._hod-picker', ['bindDept' => false])
             </div>
             <div class="flex gap-3 justify-end pt-1">
                 <button type="button" @click="open = false" class="btn-secondary">Cancel</button>
@@ -193,12 +188,7 @@
             </div>
             <div>
                 <label class="form-label">Head of Department (HOD)</label>
-                <select name="hod_id" class="form-input w-full">
-                    <option value="">— Not assigned —</option>
-                    @foreach($staff as $s)
-                    <option value="{{ $s->user_id }}" :selected="dept.hod_id == '{{ $s->user_id }}'">{{ $s->full_name }} ({{ $s->staff_number }})</option>
-                    @endforeach
-                </select>
+                @include('admin.departments._hod-picker', ['bindDept' => true])
             </div>
             <div>
                 <label class="flex items-center gap-2 cursor-pointer text-sm text-gray-700 dark:text-gray-300">
