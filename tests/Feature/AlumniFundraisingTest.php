@@ -83,6 +83,23 @@ class AlumniFundraisingTest extends TestCase
 
     // ── Admin ────────────────────────────────────────────────────
 
+    public function test_fundraising_pages_show_progress_pace_givers_and_search(): void
+    {
+        $this->actingAs($this->admin);
+        $project = $this->project(['ends_on' => now()->addDays(9)->toDateString()]);
+        $big = $this->alumnus(['full_name' => 'Generous Giver']);
+        $this->gift($project, $big, 300);
+        $this->gift($project, null, 100);
+
+        $this->get(route('admin.alumni.fundraising.index'))->assertOk()
+            ->assertSee('Top alumni givers')->assertSee('Generous Giver')->assertSee('40%', false);
+        $this->get(route('admin.alumni.fundraising.show', $project))->assertOk()
+            ->assertSee('Largest gifts')->assertSee('10 days left')->assertSee('a day')->assertSee('Copy portal link');
+        $this->get(route('admin.alumni.fundraising.show', [$project, 'q' => 'Kofi Ventures']))->assertOk()
+            ->assertSee('1 gift match');
+        $this->get(route('admin.alumni.fundraising.edit', $project))->assertOk()->assertSee('How alumni will see it');
+    }
+
     public function test_admin_pages_render_and_project_is_created(): void
     {
         $this->actingAs($this->admin);
