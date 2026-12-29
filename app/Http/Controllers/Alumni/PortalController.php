@@ -47,12 +47,36 @@ class PortalController extends Controller
             ->limit(5)
             ->get();
 
+        $dues     = app(\App\Services\AlumniDuesService::class)->duesFor($alumni);
+        $owing    = $dues->filter(fn ($d) => $d->balance > 0);
+        $voterId  = $alumni->user_id;
+        $openVotes = \App\Models\Vote::where('eligible_voters', 'alumni')->where('is_open', true)->get(['id', 'name', 'scheduled_end_at']);
+        $votedIds = $voterId && $openVotes->isNotEmpty()
+            ? \App\Models\VoteResult::where('voter_id', $voterId)->join('vote_positions', 'vote_positions.id', '=', 'vote_results.vote_position_id')
+                ->whereIn('vote_positions.vote_id', $openVotes->pluck('id'))->distinct()->pluck('vote_positions.vote_id')->all()
+            : [];
+        $mentor   = $alumni->mentor;
+        $project  = app(\App\Services\AlumniDonationService::class)->withRaised(\App\Models\AlumniProject::published()->where('status', 'active'))
+            ->latest()->get()->first(fn ($p) => $p->acceptsDonations());
+
+        $missing = collect($this->checklist($alumni))->reject()->keys();
+
         return view('alumni.dashboard', [
             'school'        => $school,
             'alumni'        => $alumni,
             'events'        => $events,
             'announcements' => $announcements,
             'completeness'  => $this->service->completeness($alumni),
+            'missing'       => $missing,
+            'owing'         => $owing,
+            'owed'          => (float) $owing->sum('balance'),
+            'toVote'        => $openVotes->reject(fn ($v) => in_array($v->id, $votedIds, true))->values(),
+            'mentorWaiting' => $mentor && $mentor->status === 'approved' ? $mentor->requests()->where('status', 'pending')->count() : 0,
+            'project'       => $project,
+            'opportunities' => \App\Models\AlumniOpportunity::live()->forAlumni()->orderByRaw('deadline IS NULL')->orderBy('deadline')->latest()->limit(3)->get(),
+            'classmates'    => Alumni::where('status', Alumni::STATUS_ACTIVE)->where('graduation_year', $alumni->graduation_year)->where('id', '!=', $alumni->id)->count(),
+            'classOnPortal' => Alumni::where('status', Alumni::STATUS_ACTIVE)->where('graduation_year', $alumni->graduation_year)->where('id', '!=', $alumni->id)->whereNotNull('last_login_at')->count(),
+            'group'         => AlumniYearGroup::forYear((string) $alumni->graduation_year),
         ]);
     }
 
@@ -118,6 +142,8 @@ class PortalController extends Controller
             'levels'       => config('school-erp.alumni.education_levels'),
             'regions'      => GhanaRegion::orderBy('name')->get(['id', 'name']),
             'smsOptedOut'  => app(AlumniCampaignService::class)->isOptedOut($alumni),
+            'completeness' => $this->service->completeness($alumni),
+            'checklist'    => $this->checklist($alumni),
         ]);
     }
 
@@ -307,6 +333,20 @@ class PortalController extends Controller
         $request->session()->forget(self::PHONE_SESSION);
 
         return back();
+    }
+
+    /** Profile items and whether each is done, in the same order as the completeness score. */
+    private function checklist(Alumni $alumni): array
+    {
+        return [
+            'confirm your phone'       => $alumni->isContactVerified(),
+            'add an email'             => filled($alumni->email),
+            'add a photo'              => filled($alumni->profile_photo),
+            'add your job'             => filled($alumni->job_title ?: $alumni->current_occupation),
+            'choose your industry'     => filled($alumni->industry),
+            'say where you live'       => filled($alumni->current_location) || filled($alumni->region_id) || filled($alumni->country),
+            'add your education'       => $alumni->education()->exists(),
+        ];
     }
 
     private function alumni(Request $request): Alumni
