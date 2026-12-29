@@ -51,7 +51,7 @@ class AlumniModuleTest extends TestCase
         $this->alumnus();
 
         $this->actingAs($this->admin)->get(route('admin.alumni.overview'))
-            ->assertOk()->assertSee('Alumni Overview');
+            ->assertOk()->assertSee('Alumni hub')->assertSee('Needs attention')->assertSee('Year groups and how to reach them');
 
         $this->actingAs($this->admin)->get(route('admin.alumni.directory.index'))
             ->assertOk()->assertSee('Kofi Mensah');

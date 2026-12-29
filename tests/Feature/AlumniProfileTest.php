@@ -219,7 +219,7 @@ class AlumniProfileTest extends TestCase
         $this->assertNotNull($me->removal_requested_at);
         $this->assertFalse($me->directory_visible);
 
-        $this->actingAs($this->admin)->get(route('admin.alumni.overview'))->assertSee('asked for their data to be removed');
+        $this->actingAs($this->admin)->get(route('admin.alumni.overview'))->assertSee('Data removal requests');
         $this->actingAs($this->admin)->get(route('admin.alumni.directory.index', ['removal' => 1]))
             ->assertOk()->assertSee('Leaving Person')->assertSee('Asked for removal');
     }
@@ -268,7 +268,7 @@ class AlumniProfileTest extends TestCase
             ->assertSee('University of Ghana');
 
         $this->actingAs($this->admin)->get(route('admin.alumni.directory.edit', $a))->assertOk()->assertSee('Ashanti');
-        $this->actingAs($this->admin)->get(route('admin.alumni.overview'))->assertOk()->assertSee('Where alumni work');
+        $this->actingAs($this->admin)->get(route('admin.alumni.overview'))->assertOk()->assertSee('Where they work');
     }
 
     public function test_profile_and_directory_pages_render(): void
