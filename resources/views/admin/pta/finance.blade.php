@@ -2,159 +2,404 @@
 @section('page_title', 'PTA Finance')
 @section('breadcrumb')<a href="{{ route('admin.pta.index') }}" class="hover:underline" style="color:var(--primary)">PTA</a><span class="mx-2">/</span><span>Finance</span>@endsection
 
+@include('admin.pta._styles')
+
+@php
+    $cur      = school_currency();
+    $money    = fn ($v) => $cur.' '.number_format((float) $v, (float) $v == floor((float) $v) ? 0 : 2);
+    $initials = fn ($n) => collect(preg_split('/\s+/', trim((string) $n)))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->implode('');
+    $hue      = fn ($n) => 'hsl('.(crc32((string) $n) % 360).' 62% 42%)';
+    $owed     = max(0, $totalTarget - $totalIncome);
+    $pct      = $totalTarget > 0 ? (int) round($totalIncome / $totalTarget * 100) : 0;
+    $cnt      = fn ($s) => (int) ($byStatus[$s]->c ?? 0);
+    $allCnt   = $cnt('unpaid') + $cnt('partial') + $cnt('paid');
+    $stUrl    = fn ($s) => route('admin.pta.finance', array_filter(['status' => $s, 'q' => $q]));
+    $peak     = max($trend->max('in'), $trend->max('out'), 1);
+    $catMax   = max($byCategory->max() ?? 0, 1);
+    $duePill  = ['paid' => 'p-active', 'partial' => 'p-never', 'unpaid' => 'p-red'];
+    $expPill  = ['approved' => 'p-active', 'pending' => 'p-never', 'rejected' => 'p-red'];
+    $budPill  = ['approved' => 'p-active', 'proposed' => 'p-never', 'rejected' => 'p-red'];
+    $categories = $expenses->pluck('category')->merge($budgets->pluck('category'))->merge(['Stationery', 'Repairs', 'Construction', 'Transport', 'Refreshments', 'Welfare'])->filter()->unique()->take(10)->values();
+@endphp
+
 @section('content')
-<div class="space-y-5" x-data="{ showDue: false, showExpense: false }">
+<div class="ax" x-data="{ showDue: false, showExpense: false, showBudget: false, pay: null, reject: null }"
+     @keydown.escape.window="showDue = false; showExpense = false; showBudget = false; pay = null; reject = null">
 
-<div class="flex flex-wrap items-center justify-between gap-4">
-    <div class="flex items-center gap-4">
-        <div class="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0" style="background:linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 80%, black))">
-            <svg class="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-        </div>
-        <div>
-            <h1 class="text-xl font-extrabold text-gray-900 dark:text-white">PTA Finance</h1>
-            <p class="text-xs text-gray-400 mt-0.5">Dues, expenses, and budget tracking</p>
-        </div>
+<div class="ax-head">
+    <div>
+        <div class="ax-eyebrow">PTA</div>
+        <h1 class="ax-title">Finance</h1>
+        <div class="ax-head-sub">Dues, spending, budgets and approvals @if($term) · <b>{{ $term->name }}</b>@endif</div>
     </div>
-    <div class="flex items-center gap-2">
-        <button @click="showDue = true" class="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2.5 rounded-xl text-white" style="background:var(--primary)">+ Record Due</button>
-        <button @click="showExpense = true" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">+ Expense</button>
-    </div>
-</div>
-
-{{-- KPIs --}}
-<div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-    <div class="card p-4 relative overflow-hidden"><div class="absolute top-0 left-0 w-full h-0.5 bg-emerald-500"></div>
-        <p class="text-2xl font-black text-emerald-600">{{ school_money($totalIncome) }}</p><p class="text-[10px] text-gray-400 mt-1">Dues Collected</p></div>
-    <div class="card p-4 relative overflow-hidden"><div class="absolute top-0 left-0 w-full h-0.5 bg-red-500"></div>
-        <p class="text-2xl font-black text-red-500">{{ school_money($totalExpense) }}</p><p class="text-[10px] text-gray-400 mt-1">Total Expenses</p></div>
-    <div class="card p-4 relative overflow-hidden"><div class="absolute top-0 left-0 w-full h-0.5 bg-blue-500"></div>
-        <p class="text-2xl font-black {{ $balance >= 0 ? 'text-blue-600' : 'text-red-500' }}">{{ school_money($balance) }}</p><p class="text-[10px] text-gray-400 mt-1">Balance</p></div>
-    <div class="card p-4 relative overflow-hidden"><div class="absolute top-0 left-0 w-full h-0.5" style="background:var(--primary)"></div>
-        @php $pct = $totalTarget > 0 ? round($totalIncome / $totalTarget * 100) : 0; @endphp
-        <p class="text-2xl font-black" style="color:var(--primary)">{{ $pct }}%</p><p class="text-[10px] text-gray-400 mt-1">Collection Rate</p></div>
-</div>
-
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-    {{-- Dues --}}
-    <div class="card p-0 overflow-hidden">
-        <div class="px-5 py-3 bg-gray-50 dark:bg-gray-700/30 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-            <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wider">Dues ({{ $dues->total() }})</h3>
-        </div>
-        <div class="divide-y divide-gray-50 dark:divide-gray-700/50 max-h-80 overflow-y-auto">
-            @forelse($dues as $d)
-            <div class="px-5 py-2.5 flex items-center gap-3">
-                <div class="flex-1 min-w-0">
-                    <p class="text-xs font-medium text-gray-700 dark:text-gray-300 truncate">{{ $d->member?->user?->name }}</p>
-                    <p class="text-[9px] text-gray-400">{{ school_money($d->paid_amount) }} / {{ school_money($d->amount) }}</p>
-                </div>
-                <span class="text-[9px] font-bold px-2 py-0.5 rounded-full {{ $d->status === 'paid' ? 'bg-emerald-50 text-emerald-600' : ($d->status === 'partial' ? 'bg-amber-50 text-amber-600' : 'bg-red-50 text-red-500') }}">{{ $d->status }}</span>
-            </div>
-            @empty
-            <div class="py-6 text-center text-xs text-gray-400">No dues recorded</div>
-            @endforelse
-        </div>
-        @if($dues->hasPages())<div class="p-3 border-t border-gray-100 dark:border-gray-700">{{ $dues->links() }}</div>@endif
-    </div>
-
-    {{-- Expenses --}}
-    <div class="card p-0 overflow-hidden">
-        <div class="px-5 py-3 bg-gray-50 dark:bg-gray-700/30 border-b border-gray-100 dark:border-gray-700">
-            <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wider">Expenses ({{ $expenses->count() }})</h3>
-        </div>
-        <div class="divide-y divide-gray-50 dark:divide-gray-700/50 max-h-80 overflow-y-auto">
-            @forelse($expenses as $e)
-            <div class="px-5 py-2.5 flex items-center gap-3">
-                <div class="flex-1 min-w-0">
-                    <p class="text-xs font-medium text-gray-700 dark:text-gray-300">{{ $e->description ?? $e->category }}</p>
-                    <p class="text-[9px] text-gray-400">{{ $e->category }} &middot; {{ $e->expense_date->format('d M Y') }}</p>
-                </div>
-                <span class="text-xs font-bold text-red-500">{{ school_money($e->amount) }}</span>
-            </div>
-            @empty
-            <div class="py-6 text-center text-xs text-gray-400">No expenses recorded</div>
-            @endforelse
-        </div>
+    <div class="ax-tools">
+        <button type="button" class="ax-tb" @click="showBudget = true">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>Propose budget
+        </button>
+        <button type="button" class="ax-tb" @click="showExpense = true">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4"/></svg>Record expense
+        </button>
+        <a href="{{ route('admin.pta.bulk-dues') }}" class="ax-tb">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"/></svg>Bill everyone
+        </a>
+        <button type="button" class="ax-tb ax-tb-primary" @click="showDue = true">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>Record a due
+        </button>
     </div>
 </div>
 
-{{-- Budget Tracking --}}
-@if($budgets->isNotEmpty())
-<div class="card p-0 overflow-hidden">
-    <div class="px-5 py-3 bg-gray-50 dark:bg-gray-700/30 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-        <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wider">Budget Items</h3>
+@include('admin.pta._nav')
+
+<div class="ax-kpis">
+    <div class="ax-kpi">
+        <div class="ax-kpi-l">Dues collected</div>
+        <div class="ax-kpi-v" style="font-size:23px">{{ $money($totalIncome) }}</div>
+        <div class="ax-meter"><span style="width: {{ min(100, $pct) }}%"></span></div>
+        <div class="ax-kpi-f">{{ $pct }}% of {{ $money($totalTarget) }} billed</div>
     </div>
-    <div class="divide-y divide-gray-50 dark:divide-gray-700/50">
-        @foreach($budgets as $b)
-        <div class="px-5 py-3 flex flex-wrap items-center gap-4">
-            <div class="flex-1 min-w-[120px]">
-                <p class="text-xs font-semibold text-gray-700 dark:text-gray-300">{{ $b->category }}</p>
-                @if($b->notes)<p class="text-[9px] text-gray-400">{{ Str::limit($b->notes, 50) }}</p>@endif
+    <a href="{{ $stUrl('unpaid') }}" class="ax-kpi">
+        <div class="ax-kpi-l">Still owed</div>
+        <div class="ax-kpi-v" style="font-size:23px;{{ $owed > 0 ? 'color:var(--ax-red)' : '' }}">{{ $money($owed) }}</div>
+        <div class="ax-kpi-f">{{ number_format($cnt('unpaid') + $cnt('partial')) }} bills not fully paid</div>
+    </a>
+    <a href="{{ route('admin.pta.donations') }}" class="ax-kpi">
+        <div class="ax-kpi-l">Donations</div>
+        <div class="ax-kpi-v" style="font-size:23px">{{ $money($donationsTotal) }}</div>
+        <div class="ax-kpi-f">All time</div>
+    </a>
+    <div class="ax-kpi">
+        <div class="ax-kpi-l">Spent</div>
+        <div class="ax-kpi-v" style="font-size:23px">{{ $money($totalExpense) }}</div>
+        <div class="ax-kpi-f">Approved and pending expenses</div>
+    </div>
+    <div class="ax-kpi">
+        <div class="ax-kpi-l">Balance</div>
+        <div class="ax-kpi-v" style="font-size:23px;{{ $balance < 0 ? 'color:var(--ax-red)' : 'color:var(--ax-green)' }}">{{ $money($balance) }}</div>
+        <div class="ax-kpi-f">Dues + donations − spending</div>
+    </div>
+</div>
+
+@if($pendingExpenses->isNotEmpty())
+<section class="ax-card" id="approvals" style="margin-bottom:16px;border-color:color-mix(in srgb,var(--ax-amber) 40%,var(--ax-border))">
+    <div class="ax-card-h">
+        <div><div class="ax-card-t">Waiting for approval</div><div class="ax-card-s">{{ $pendingExpenses->count() }} {{ Str::plural('expense', $pendingExpenses->count()) }} · {{ $money($pendingExpenses->sum('amount')) }}</div></div>
+    </div>
+    <div class="ax-card-b" style="padding-top:0">
+        @foreach($pendingExpenses as $e)
+        <div class="pt-row" style="flex-wrap:wrap">
+            <div class="min-w-0 flex-1">
+                <div class="pt-row-t">{{ $e->description ?: $e->category }}</div>
+                <div class="pt-row-s">{{ $e->category }} · {{ $e->expense_date->format('j M Y') }}@if($e->project) · {{ $e->project->name }}@endif</div>
             </div>
-            <div class="text-xs"><span class="text-gray-400">Proposed:</span> <span class="font-bold">{{ school_money($b->proposed) }}</span></div>
-            <div class="text-xs"><span class="text-gray-400">Approved:</span> <span class="font-bold text-emerald-600">{{ school_money($b->approved) }}</span></div>
-            <div class="text-xs"><span class="text-gray-400">Spent:</span> <span class="font-bold text-red-500">{{ school_money($b->spent) }}</span></div>
-            <span class="text-[9px] font-bold px-2 py-0.5 rounded-full uppercase {{ $b->status === 'approved' ? 'bg-emerald-50 text-emerald-600' : ($b->status === 'rejected' ? 'bg-red-50 text-red-500' : 'bg-amber-50 text-amber-600') }}">{{ $b->status }}</span>
-            @if($b->status === 'proposed')
-            <form method="POST" action="{{ route('admin.pta.budgets.approve', $b) }}" class="flex items-center gap-1">
-                @csrf @method('PUT')
-                <input type="hidden" name="approved" value="{{ $b->proposed }}">
-                <button type="submit" name="status" value="approved" class="text-[9px] font-bold px-2 py-1 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100">Approve</button>
-                <button type="submit" name="status" value="rejected" class="text-[9px] font-bold px-2 py-1 rounded-lg bg-red-50 text-red-500 hover:bg-red-100">Reject</button>
-            </form>
-            @endif
+            <span class="pt-amt">{{ $money($e->amount) }}</span>
+            <div style="display:flex;gap:6px">
+                <button type="button" class="ax-tb ax-tb-sm" @click="reject = @js(['url' => route('admin.pta.expenses.approve', $e), 'name' => $e->description ?: $e->category])">Reject</button>
+                <form method="POST" action="{{ route('admin.pta.expenses.approve', $e) }}">@csrf @method('PUT')
+                    <input type="hidden" name="approval_status" value="approved">
+                    <button type="submit" class="ax-tb ax-tb-sm ax-tb-primary">Approve</button>
+                </form>
+            </div>
         </div>
         @endforeach
     </div>
-</div>
+</section>
 @endif
 
-{{-- Budget Proposal form --}}
-<div class="card p-4" x-data="{ showBudget: false }">
-    <div class="flex items-center justify-between">
-        <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wider">Propose Budget Item</h3>
-        <button @click="showBudget = !showBudget" class="text-[10px] font-semibold" style="color:var(--primary)" x-text="showBudget ? 'Hide' : 'Show'"></button>
+<div class="ax-grid ax-g-main">
+<section class="ax-card" style="overflow:hidden">
+    <div class="ax-card-h"><div><div class="ax-card-t">Dues</div><div class="ax-card-s">Unpaid bills first. Click a bill to record a payment.</div></div></div>
+    <div class="ax-views" style="padding:0 14px;margin-bottom:10px">
+        <a href="{{ $stUrl(null) }}" class="ax-view {{ ! $status ? 'on' : '' }}">All <b>{{ number_format($allCnt) }}</b></a>
+        <a href="{{ $stUrl('unpaid') }}" class="ax-view {{ $status === 'unpaid' ? 'on' : ($cnt('unpaid') ? 'warn' : '') }}">Unpaid <b>{{ number_format($cnt('unpaid')) }}</b></a>
+        <a href="{{ $stUrl('partial') }}" class="ax-view {{ $status === 'partial' ? 'on' : '' }}">Part paid <b>{{ number_format($cnt('partial')) }}</b></a>
+        <a href="{{ $stUrl('paid') }}" class="ax-view {{ $status === 'paid' ? 'on' : '' }}">Paid <b>{{ number_format($cnt('paid')) }}</b></a>
     </div>
-    <form x-show="showBudget" x-cloak method="POST" action="{{ route('admin.pta.budgets.store') }}" class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+    <form method="GET" action="{{ route('admin.pta.finance') }}" class="ax-bar" style="border-top:1px solid var(--ax-border)">
+        @if($status)<input type="hidden" name="status" value="{{ $status }}">@endif
+        <label class="ax-in">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z"/></svg>
+            <input type="search" name="q" value="{{ $q }}" placeholder="Search member name or phone" aria-label="Search dues">
+        </label>
+        <button type="submit" class="ax-tb">Search</button>
+        @if($q !== '')<a href="{{ route('admin.pta.finance', array_filter(['status' => $status])) }}" class="ax-link" style="font-size:12.5px">Clear</a>@endif
+    </form>
+
+    @if($dues->isEmpty())
+    <div class="pt-none">
+        <b>{{ $q !== '' || $status ? 'No bills match' : 'No dues billed yet' }}</b>
+        @if($q === '' && ! $status)Bill every member for the term in one step from <a href="{{ route('admin.pta.bulk-dues') }}" class="ax-link">Bill dues</a>.@endif
+    </div>
+    @else
+    <div style="overflow-x:auto">
+    <table class="ax-table">
+        <thead><tr><th>Member</th><th>Paid</th><th>Balance</th><th class="h-lg">Status</th><th class="c-act"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+        @foreach($dues as $d)
+        @php $name = $d->member?->user?->name ?? 'Unknown member'; $bal = $d->balance(); $p = $d->amount > 0 ? min(100, $d->paid_amount / $d->amount * 100) : 100; @endphp
+        <tr @if($bal > 0) @click="pay = @js(['url' => route('admin.pta.dues.pay', $d), 'name' => $name, 'bal' => round($bal, 2)])" @else style="cursor:default" @endif>
+            <td>
+                <div class="ax-person">
+                    <span class="ax-av" style="--h: {{ $hue($name) }};width:32px;height:32px;font-size:11.5px;border-radius:9px">{{ $initials($name) }}</span>
+                    <div class="min-w-0"><div class="ax-name" style="white-space:nowrap">{{ $name }}</div><div class="ax-meta">{{ $d->member?->user?->phone ?: 'No phone' }}@if($d->term) · {{ $d->term->name }}@endif</div></div>
+                </div>
+            </td>
+            <td style="min-width:120px">
+                <div style="font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap"><b>{{ $money($d->paid_amount) }}</b> <span style="color:var(--ax-faint)">of {{ $money($d->amount) }}</span></div>
+                <div class="pt-pb" style="margin-top:5px"><span style="width: {{ $p }}%;{{ $p >= 100 ? 'background:var(--ax-green)' : '' }}"></span></div>
+            </td>
+            <td><span class="pt-amt" style="{{ $bal > 0 ? 'color:var(--ax-red)' : 'color:var(--ax-faint)' }}">{{ $bal > 0 ? $money($bal) : '—' }}</span></td>
+            <td class="h-lg"><span class="ax-pill {{ $duePill[$d->status] ?? 'p-none' }}"><i></i>{{ $d->status === 'partial' ? 'Part paid' : ucfirst($d->status) }}</span></td>
+            <td class="c-act" @click.stop>
+                @if($bal > 0)
+                <button type="button" class="ax-tb ax-tb-sm" @click="pay = @js(['url' => route('admin.pta.dues.pay', $d), 'name' => $name, 'bal' => round($bal, 2)])">Record</button>
+                @endif
+            </td>
+        </tr>
+        @endforeach
+        </tbody>
+    </table>
+    </div>
+    @if($dues->hasPages())<div class="ax-pager"><span>Page {{ $dues->currentPage() }} of {{ $dues->lastPage() }}</span>{{ $dues->links() }}</div>@endif
+    @endif
+</section>
+
+<div class="pt-stack" style="gap:16px">
+    <section class="ax-card">
+        <div class="ax-card-h">
+            <div><div class="ax-card-t">Last 6 months</div><div class="ax-card-s">Money in and spending by month</div></div>
+            <div class="pt-key"><span><i style="background:var(--ax-accent)"></i>In</span><span><i style="background:#f59e0b"></i>Spent</span></div>
+        </div>
+        <div class="ax-card-b">
+            <div class="pt-bars" style="height:130px">
+                @foreach($trend as $m)
+                <div class="pt-bar">
+                    <span class="a" style="height: {{ $m['in'] / $peak * 100 }}%"></span>
+                    <span class="b" style="height: {{ $m['out'] / $peak * 100 }}%"></span>
+                    <div class="ax-tip"><b>{{ $m['full'] }}</b><br>In {{ $money($m['in']) }}<br>Spent {{ $money($m['out']) }}</div>
+                </div>
+                @endforeach
+            </div>
+            <div class="pt-xl">@foreach($trend as $m)<span class="{{ $m['now'] ? 'now' : '' }}">{{ $m['label'] }}</span>@endforeach</div>
+        </div>
+    </section>
+
+    <section class="ax-card">
+        <div class="ax-card-h"><div><div class="ax-card-t">Spending by category</div><div class="ax-card-s">Rejected expenses are left out</div></div></div>
+        <div class="ax-card-b" style="padding-top:2px">
+            @forelse($byCategory->take(6) as $cat => $amt)
+            <div style="padding:7px 0">
+                <div style="display:flex;justify-content:space-between;font-size:12.8px;margin-bottom:5px"><span style="font-weight:600">{{ $cat }}</span><span class="pt-amt" style="font-weight:700">{{ $money($amt) }}</span></div>
+                <div class="pt-pb"><span style="width: {{ $amt / $catMax * 100 }}%"></span></div>
+            </div>
+            @empty
+            <div class="ax-empty">No spending recorded yet.</div>
+            @endforelse
+        </div>
+    </section>
+
+    <section class="ax-card" id="budgets">
+        <div class="ax-card-h">
+            <div><div class="ax-card-t">Budgets</div><div class="ax-card-s">Proposed amounts wait for a decision</div></div>
+            <button type="button" class="ax-link" style="background:none;border:0;cursor:pointer" @click="showBudget = true">+ Propose</button>
+        </div>
+        <div class="ax-card-b" style="padding-top:0">
+            @forelse($budgets as $b)
+            @php $used = $b->usedPct(); @endphp
+            <div class="pt-row" style="flex-direction:column;align-items:stretch;gap:7px">
+                <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+                    <div class="min-w-0"><div class="pt-row-t">{{ $b->category }}</div>@if($b->notes)<div class="pt-row-s">{{ Str::limit($b->notes, 70) }}</div>@endif</div>
+                    <span class="ax-pill {{ $budPill[$b->status] ?? 'p-none' }}" style="height:20px;font-size:10.5px;flex-shrink:0">{{ ucfirst($b->status) }}</span>
+                </div>
+                @if($b->status === 'approved')
+                <div class="pt-pb"><span style="width: {{ min(100, $used) }}%;{{ $used > 100 ? 'background:var(--ax-red)' : '' }}"></span></div>
+                <div class="pt-row-s" style="margin:0">{{ $money($b->spent) }} spent of {{ $money($b->approved) }} approved @if($used > 100) · <b style="color:var(--ax-red)">over by {{ $money($b->spent - $b->approved) }}</b>@endif</div>
+                @elseif($b->status === 'proposed')
+                <form method="POST" action="{{ route('admin.pta.budgets.approve', $b) }}" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                    @csrf @method('PUT')
+                    <span class="pt-row-s" style="margin:0">Proposed {{ $money($b->proposed) }}. Approve</span>
+                    <input type="number" name="approved" value="{{ $b->proposed }}" step="0.01" min="0" class="pt-fi" style="width:96px;height:32px" aria-label="Amount to approve">
+                    <button type="submit" name="status" value="approved" class="ax-tb ax-tb-sm ax-tb-primary">Approve</button>
+                    <button type="submit" name="status" value="rejected" class="ax-tb ax-tb-sm">Reject</button>
+                </form>
+                @else
+                <div class="pt-row-s" style="margin:0">Proposed {{ $money($b->proposed) }}</div>
+                @endif
+            </div>
+            @empty
+            <div class="ax-empty">No budget lines yet. Propose one for each area the PTA plans to spend on.</div>
+            @endforelse
+        </div>
+    </section>
+</div>
+</div>
+
+<section class="ax-card" style="margin-top:16px;overflow:hidden">
+    <div class="ax-card-h">
+        <div><div class="ax-card-t">Expenses</div><div class="ax-card-s">{{ $expenses->count() }} recorded · {{ $money($totalExpense) }} counted</div></div>
+        <button type="button" class="ax-link" style="background:none;border:0;cursor:pointer" @click="showExpense = true">+ Record expense</button>
+    </div>
+    @if($expenses->isEmpty())
+    <div class="pt-none" style="padding:24px">No expenses recorded yet.</div>
+    @else
+    <div style="overflow-x:auto">
+    <table class="ax-table">
+        <thead><tr><th>Expense</th><th class="h-md">Category</th><th class="h-lg">Project</th><th>Date</th><th>Amount</th><th>Status</th></tr></thead>
+        <tbody>
+        @foreach($expenses->take(50) as $e)
+        <tr style="cursor:default">
+            <td><div class="ax-name">{{ $e->description ?: $e->category }}</div>@if($e->approval_status === 'rejected' && $e->rejection_reason)<div class="ax-meta" style="color:var(--ax-red)">{{ $e->rejection_reason }}</div>@elseif($e->approver?->user)<div class="ax-meta">Approved by {{ $e->approver->user->name }}</div>@endif</td>
+            <td class="h-md"><span class="ax-tag">{{ $e->category }}</span></td>
+            <td class="h-lg">@if($e->project)<a href="{{ route('admin.pta.projects.show', $e->project) }}" class="ax-link">{{ $e->project->name }}</a>@else<span class="ax-sub">—</span>@endif</td>
+            <td><span class="ax-sub" style="margin:0;white-space:nowrap">{{ $e->expense_date->format('j M Y') }}</span></td>
+            <td><span class="pt-amt" style="{{ $e->approval_status === 'rejected' ? 'text-decoration:line-through;color:var(--ax-faint)' : '' }}">{{ $money($e->amount) }}</span></td>
+            <td><span class="ax-pill {{ $expPill[$e->approval_status] ?? 'p-none' }}"><i></i>{{ ucfirst($e->approval_status ?? 'approved') }}</span></td>
+        </tr>
+        @endforeach
+        </tbody>
+    </table>
+    </div>
+    @if($expenses->count() > 50)<div class="ax-pager"><span>Showing the latest 50 of {{ $expenses->count() }}</span></div>@endif
+    @endif
+</section>
+
+{{-- Record a payment --}}
+<div x-show="pay" x-cloak class="pt-dlg" x-transition.opacity>
+    <div class="pt-dlg-bg" @click="pay = null"></div>
+    <template x-if="pay">
+    <form method="POST" :action="pay.url" class="pt-dlg-box" style="max-width:420px" @click.stop role="dialog" aria-modal="true" x-data="{ amt: pay.bal }">
         @csrf
-        <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Category</label><input type="text" name="category" required class="form-input w-full text-sm mt-1" placeholder="e.g. Fence, Library"></div>
-        <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Proposed Amount</label><input type="number" name="proposed" required step="0.01" min="0" class="form-input w-full text-sm mt-1"></div>
-        <div class="flex items-end"><button type="submit" class="text-xs font-bold px-4 py-2.5 rounded-xl text-white w-full" style="background:var(--primary)">Propose</button></div>
+        <div class="pt-dlg-h">
+            <div class="pt-dlg-i" style="background:var(--ax-green-soft);color:var(--ax-green)"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></div>
+            <div><div class="pt-dlg-t">Record a payment</div><div class="pt-dlg-s"><span x-text="pay.name"></span> owes <b>{{ $cur }} <span x-text="Number(pay.bal).toLocaleString()"></span></b></div></div>
+            <button type="button" class="pt-dlg-x" @click="pay = null" aria-label="Close"><svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+        </div>
+        <div class="pt-dlg-b">
+            <label class="pt-f" for="pay-amt">Amount received ({{ $cur }})</label>
+            <input id="pay-amt" type="number" name="amount" required step="0.01" min="0.01" class="pt-fi" x-model.number="amt" x-init="$nextTick(() => $el.select())">
+            <div class="pt-quick">
+                <button type="button" @click="amt = pay.bal">Full balance</button>
+                <button type="button" @click="amt = Math.round(pay.bal / 2 * 100) / 100">Half</button>
+            </div>
+            <div class="pt-help" x-show="amt > pay.bal" style="color:var(--ax-amber)">This is more than the balance. The bill will show as paid.</div>
+            <div class="pt-help" x-show="amt > 0 && amt < pay.bal">A balance of {{ $cur }} <span x-text="(Math.round((pay.bal - amt) * 100) / 100).toLocaleString()"></span> will remain.</div>
+        </div>
+        <div class="pt-dlg-f">
+            <button type="button" class="ax-tb" @click="pay = null">Cancel</button>
+            <button type="submit" class="ax-tb ax-tb-primary">Record payment</button>
+        </div>
+    </form>
+    </template>
+</div>
+
+{{-- Reject an expense --}}
+<div x-show="reject" x-cloak class="pt-dlg" x-transition.opacity>
+    <div class="pt-dlg-bg" @click="reject = null"></div>
+    <template x-if="reject">
+    <form method="POST" :action="reject.url" class="pt-dlg-box" style="max-width:420px" @click.stop role="dialog" aria-modal="true">
+        @csrf @method('PUT')
+        <input type="hidden" name="approval_status" value="rejected">
+        <div class="pt-dlg-h">
+            <div class="pt-dlg-i" style="background:var(--ax-red-soft);color:var(--ax-red)"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></div>
+            <div><div class="pt-dlg-t">Reject expense</div><div class="pt-dlg-s" x-text="reject.name"></div></div>
+            <button type="button" class="pt-dlg-x" @click="reject = null" aria-label="Close"><svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+        </div>
+        <div class="pt-dlg-b">
+            <label class="pt-f" for="rj-why">Reason <small>optional</small></label>
+            <textarea id="rj-why" name="rejection_reason" rows="3" class="pt-fi" placeholder="e.g. No receipt attached"></textarea>
+            <div class="pt-help">A rejected expense is not taken off the balance.</div>
+        </div>
+        <div class="pt-dlg-f">
+            <button type="button" class="ax-tb" @click="reject = null">Cancel</button>
+            <button type="submit" class="ax-tb ax-tb-primary" style="background:var(--ax-red);box-shadow:none">Reject</button>
+        </div>
+    </form>
+    </template>
+</div>
+
+{{-- Record a due --}}
+<div x-show="showDue" x-cloak class="pt-dlg" x-transition.opacity>
+    <div class="pt-dlg-bg" @click="showDue = false"></div>
+    <form method="POST" action="{{ route('admin.pta.dues.store') }}" class="pt-dlg-box" @click.stop role="dialog" aria-modal="true" x-data="{ amt: '', paid: 0 }">
+        @csrf
+        <div class="pt-dlg-h">
+            <div class="pt-dlg-i"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"/></svg></div>
+            <div><div class="pt-dlg-t">Record a due</div><div class="pt-dlg-s">Bill one member{{ $term ? ' for '.$term->name : '' }}. To bill everyone, use Bill dues.</div></div>
+            <button type="button" class="pt-dlg-x" @click="showDue = false" aria-label="Close"><svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+        </div>
+        <div class="pt-dlg-b pt-stack">
+            <div><label class="pt-f">Member</label>@include('admin.pta._member-picker', ['name' => 'member_id', 'required' => true, 'placeholder' => 'Search by name or phone…'])</div>
+            <div class="pt-g2">
+                <div><label class="pt-f" for="due-amt">Amount due ({{ $cur }})</label><input id="due-amt" type="number" name="amount" required step="0.01" min="0" class="pt-fi" x-model.number="amt"></div>
+                <div><label class="pt-f" for="due-paid">Already paid</label><input id="due-paid" type="number" name="paid_amount" step="0.01" min="0" class="pt-fi" x-model.number="paid"></div>
+            </div>
+            <div class="pt-help" x-show="amt > 0" style="margin-top:-6px" x-text="paid >= amt ? 'Will be marked paid.' : (paid > 0 ? 'Will be marked part paid.' : 'Will be marked unpaid.')"></div>
+        </div>
+        <div class="pt-dlg-f">
+            <button type="button" class="ax-tb" @click="showDue = false">Cancel</button>
+            <button type="submit" class="ax-tb ax-tb-primary">Record due</button>
+        </div>
     </form>
 </div>
 
-{{-- Record Due Modal --}}
-<div x-show="showDue" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4" x-transition.opacity>
-    <div class="fixed inset-0 bg-black/50 backdrop-blur-sm" @click="showDue = false"></div>
-    <div class="relative bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-sm w-full z-10 overflow-hidden" @click.stop>
-        <div class="px-6 py-4" style="background:linear-gradient(90deg, var(--primary), color-mix(in srgb, var(--primary) 80%, black))"><h3 class="text-sm font-bold text-white">Record Due</h3></div>
-        <form method="POST" action="{{ route('admin.pta.dues.store') }}" class="p-6 space-y-4">
-            @csrf
-            <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Member <span class="text-red-500">*</span></label>@include('admin.pta._member-picker', ['name' => 'member_id', 'required' => true, 'placeholder' => 'Search member by name or phone…'])</div>
-            <div class="grid grid-cols-2 gap-3">
-                <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Amount Due</label><input type="number" name="amount" required step="0.01" min="0" class="form-input w-full text-sm mt-1"></div>
-                <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Paid</label><input type="number" name="paid_amount" step="0.01" min="0" value="0" class="form-input w-full text-sm mt-1"></div>
+{{-- Record an expense --}}
+<div x-show="showExpense" x-cloak class="pt-dlg" x-transition.opacity>
+    <div class="pt-dlg-bg" @click="showExpense = false"></div>
+    <form method="POST" action="{{ route('admin.pta.expenses.store') }}" class="pt-dlg-box lg" @click.stop role="dialog" aria-modal="true">
+        @csrf
+        <div class="pt-dlg-h">
+            <div class="pt-dlg-i" style="background:var(--ax-amber-soft);color:var(--ax-amber)"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg></div>
+            <div><div class="pt-dlg-t">Record an expense</div><div class="pt-dlg-s">Money the PTA has spent. Link it to a project to track that project's spending.</div></div>
+            <button type="button" class="pt-dlg-x" @click="showExpense = false" aria-label="Close"><svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+        </div>
+        <div class="pt-dlg-b pt-stack">
+            <div>
+                <label class="pt-f" for="ex-cat">Category</label>
+                <input id="ex-cat" type="text" name="category" required maxlength="50" class="pt-fi" list="pt-cats" placeholder="e.g. Stationery" x-ref="cat">
+                <datalist id="pt-cats">@foreach($categories as $c)<option value="{{ $c }}">@endforeach</datalist>
+                <div class="pt-quick">@foreach($categories->take(6) as $c)<button type="button" @click="$refs.cat.value = @js($c)">{{ $c }}</button>@endforeach</div>
             </div>
-            <div class="flex gap-2"><button type="submit" class="flex-1 btn-primary py-2.5">Record</button><button type="button" @click="showDue = false" class="px-4 py-2.5 text-sm text-gray-500 bg-gray-100 rounded-xl">Cancel</button></div>
-        </form>
-    </div>
+            <div class="pt-g2">
+                <div><label class="pt-f" for="ex-amt">Amount ({{ $cur }})</label><input id="ex-amt" type="number" name="amount" required step="0.01" min="0.01" class="pt-fi"></div>
+                <div><label class="pt-f" for="ex-date">Date</label><input id="ex-date" type="date" name="expense_date" required class="pt-fi" value="{{ today()->toDateString() }}" max="{{ today()->toDateString() }}"></div>
+            </div>
+            <div>
+                <label class="pt-f" for="ex-proj">Project <small>optional</small></label>
+                <select id="ex-proj" name="project_id" class="pt-fi">
+                    <option value="">Not for a project</option>
+                    @foreach($projects as $p)<option value="{{ $p->id }}">{{ $p->name }}</option>@endforeach
+                </select>
+            </div>
+            <div><label class="pt-f" for="ex-desc">Description <small>optional</small></label><textarea id="ex-desc" name="description" rows="2" class="pt-fi" placeholder="What was bought and from whom"></textarea></div>
+        </div>
+        <div class="pt-dlg-f">
+            <button type="button" class="ax-tb" @click="showExpense = false">Cancel</button>
+            <button type="submit" class="ax-tb ax-tb-primary">Record expense</button>
+        </div>
+    </form>
 </div>
 
-{{-- Record Expense Modal --}}
-<div x-show="showExpense" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4" x-transition.opacity>
-    <div class="fixed inset-0 bg-black/50 backdrop-blur-sm" @click="showExpense = false"></div>
-    <div class="relative bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-sm w-full z-10 overflow-hidden" @click.stop>
-        <div class="px-6 py-4" style="background:linear-gradient(90deg, var(--primary), color-mix(in srgb, var(--primary) 80%, black))"><h3 class="text-sm font-bold text-white">Record Expense</h3></div>
-        <form method="POST" action="{{ route('admin.pta.expenses.store') }}" class="p-6 space-y-4">
-            @csrf
-            <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Category <span class="text-red-500">*</span></label><input type="text" name="category" required class="form-input w-full text-sm mt-1" placeholder="e.g. Construction, Stationery"></div>
-            <div class="grid grid-cols-2 gap-3">
-                <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Amount</label><input type="number" name="amount" required step="0.01" min="0.01" class="form-input w-full text-sm mt-1"></div>
-                <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Date</label><input type="date" name="expense_date" required class="form-input w-full text-sm mt-1" value="{{ today()->format('Y-m-d') }}"></div>
+{{-- Propose a budget --}}
+<div x-show="showBudget" x-cloak class="pt-dlg" x-transition.opacity>
+    <div class="pt-dlg-bg" @click="showBudget = false"></div>
+    <form method="POST" action="{{ route('admin.pta.budgets.store') }}" class="pt-dlg-box" @click.stop role="dialog" aria-modal="true">
+        @csrf
+        <div class="pt-dlg-h">
+            <div class="pt-dlg-i"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg></div>
+            <div><div class="pt-dlg-t">Propose a budget line</div><div class="pt-dlg-s">It shows as proposed until someone approves or rejects it.</div></div>
+            <button type="button" class="pt-dlg-x" @click="showBudget = false" aria-label="Close"><svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+        </div>
+        <div class="pt-dlg-b pt-stack">
+            <div class="pt-g2">
+                <div><label class="pt-f" for="bg-cat">Category</label><input id="bg-cat" type="text" name="category" required maxlength="80" class="pt-fi" list="pt-cats" placeholder="e.g. Library"></div>
+                <div><label class="pt-f" for="bg-amt">Amount ({{ $cur }})</label><input id="bg-amt" type="number" name="proposed" required step="0.01" min="0" class="pt-fi"></div>
             </div>
-            <div><label class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Description</label><textarea name="description" rows="2" class="form-input w-full text-sm mt-1" placeholder="Details..."></textarea></div>
-            <div class="flex gap-2"><button type="submit" class="flex-1 btn-primary py-2.5">Record</button><button type="button" @click="showExpense = false" class="px-4 py-2.5 text-sm text-gray-500 bg-gray-100 rounded-xl">Cancel</button></div>
-        </form>
-    </div>
+            <div><label class="pt-f" for="bg-notes">Notes <small>optional</small></label><textarea id="bg-notes" name="notes" rows="2" class="pt-fi" placeholder="What the money is for"></textarea></div>
+        </div>
+        <div class="pt-dlg-f">
+            <button type="button" class="ax-tb" @click="showBudget = false">Cancel</button>
+            <button type="submit" class="ax-tb ax-tb-primary">Propose</button>
+        </div>
+    </form>
 </div>
 
 </div>

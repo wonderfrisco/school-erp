@@ -9,7 +9,7 @@
     $pickerRequired = $required ?? false;
     $pickerPlaceholder = $placeholder ?? 'Search by name or phone…';
 @endphp
-<div class="relative mt-1" x-data="{
+<div class="relative" x-data="{
         q: '', open: false, loading: false, results: [], picked: null, hi: 0, timer: null,
         url: @js(route('admin.pta.members.search')),
         search() {
@@ -30,9 +30,9 @@
     <input type="hidden" name="{{ $pickerName }}" :value="picked ? picked.id : ''">
 
     <template x-if="picked">
-        <div class="form-input w-full text-sm flex items-center justify-between gap-2">
-            <span class="truncate"><span class="font-semibold" x-text="picked.name"></span><span class="text-gray-400 text-xs ml-1" x-text="picked.phone ? '· ' + picked.phone : ''"></span></span>
-            <button type="button" @click="clear()" class="text-gray-400 hover:text-red-500 text-xs font-semibold shrink-0">Change</button>
+        <div class="pt-fi" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span class="truncate"><span class="font-semibold" x-text="picked.name"></span><span style="color:var(--ax-muted);font-size:12px;margin-left:4px" x-text="picked.phone ? '· ' + picked.phone : ''"></span></span>
+            <button type="button" @click="clear()" class="ax-link" style="background:none;border:0;cursor:pointer">Change</button>
         </div>
     </template>
 
@@ -40,19 +40,19 @@
         <input type="text" x-ref="box" x-model="q" @input="search()" @focus="search()" autocomplete="off"
                @keydown.arrow-down.prevent="move(1)" @keydown.arrow-up.prevent="move(-1)"
                @keydown.enter.prevent="results[hi] && choose(results[hi])" @keydown.escape="open = false"
-               class="form-input w-full text-sm" placeholder="{{ $pickerPlaceholder }}"
+               class="pt-fi" placeholder="{{ $pickerPlaceholder }}"
                @if($pickerRequired) :required="!picked" @endif>
-        <div x-show="open" x-cloak class="mt-1 w-full max-h-56 overflow-y-auto rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg">
-            <p x-show="loading" class="px-3 py-2 text-xs text-gray-400">Searching…</p>
+        <div x-show="open" x-cloak style="position:absolute;left:0;right:0;z-index:30;margin-top:4px;max-height:224px;overflow-y:auto;border-radius:12px;border:1px solid var(--ax-border);background:var(--ax-surface);box-shadow:0 18px 40px -16px rgba(15,23,42,.3)">
+            <p x-show="loading" style="padding:8px 12px;font-size:12px;color:var(--ax-faint)">Searching…</p>
             <template x-for="(m, i) in results" :key="m.id">
                 <button type="button" @click="choose(m)" @mouseenter="hi = i"
-                        class="w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2"
-                        :class="hi === i ? 'bg-gray-100 dark:bg-gray-700' : ''">
-                    <span class="truncate"><span class="font-semibold text-gray-800 dark:text-gray-100" x-text="m.name"></span><span class="text-gray-400 ml-1" x-text="m.phone || ''"></span></span>
-                    <span x-show="m.role" class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-violet-50 text-violet-600 shrink-0" x-text="m.role"></span>
+                        style="width:100%;text-align:left;padding:8px 12px;font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:8px;border:0;cursor:pointer;font-family:inherit;color:var(--ax-text)"
+                        :style="hi === i ? 'background:var(--ax-surface-3)' : 'background:transparent'">
+                    <span class="truncate"><span style="font-weight:600" x-text="m.name"></span><span style="color:var(--ax-faint);margin-left:5px" x-text="m.phone || ''"></span></span>
+                    <span x-show="m.role" class="ax-pill p-idle" style="height:20px;font-size:10.5px" x-text="m.role"></span>
                 </button>
             </template>
-            <p x-show="!loading && !results.length" class="px-3 py-2 text-xs text-gray-400">No active member matches “<span x-text="q"></span>”.</p>
+            <p x-show="!loading && !results.length" style="padding:8px 12px;font-size:12px;color:var(--ax-faint)">No active member matches “<span x-text="q"></span>”.</p>
         </div>
     </div>
 </div>

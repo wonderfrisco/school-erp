@@ -25,36 +25,119 @@ class PtaController extends Controller
     {
         $schoolId = auth()->user()->school_id;
         $totalMembers = PtaMember::where('status', 'active')->count();
-        $executives = PtaMember::where('status', 'active')->where('role', '!=', 'member')->with('user')->get();
-        $nextMeeting = PtaMeeting::where('meeting_date', '>=', today())->where('status', 'scheduled')->orderBy('meeting_date')->first();
-        $recentMeeting = PtaMeeting::where('status', 'completed')->orderByDesc('meeting_date')->first();
+        $order = array_keys(PtaMember::ROLES);
+        $executives = PtaMember::where('status', 'active')->where('role', '!=', 'member')->with('user:id,name,phone')->get()
+            ->sortBy(fn ($m) => array_search($m->role, $order, true))->values();
 
-        $term = Term::where('is_active', true)->first();
-        $duesIncome = PtaDue::where('school_id', $schoolId)->sum('paid_amount');
-        $duesTarget = PtaDue::where('school_id', $schoolId)->sum('amount');
-        $duesPct = $duesTarget > 0 ? round($duesIncome / $duesTarget * 100) : 0;
-        $expenses = PtaExpense::where('school_id', $schoolId)->sum('amount');
-        $balance = $duesIncome - $expenses;
+        $upcoming = PtaMeeting::where('meeting_date', '>=', today())->whereIn('status', ['scheduled', 'ongoing'])->orderBy('meeting_date')
+            ->withCount(['attendances', 'attendances as rsvp_yes_count' => fn ($q) => $q->where('rsvp_status', 'yes')])->limit(3)->get();
+        $nextMeeting = $upcoming->first();
+        $recentMeeting = PtaMeeting::where('status', 'completed')->orderByDesc('meeting_date')
+            ->withCount(['attendances', 'attendances as attended_count' => fn ($q) => $q->where('attended', true)])->first();
+
+        $duesIncome = (float) PtaDue::sum('paid_amount');
+        $duesTarget = (float) PtaDue::sum('amount');
+        $duesPct = $duesTarget > 0 ? (int) round($duesIncome / $duesTarget * 100) : 0;
+        $owingCount = PtaDue::whereIn('status', ['unpaid', 'partial'])->distinct()->count('member_id');
+        $owingAmount = max(0, $duesTarget - $duesIncome);
+        $donationsTotal = (float) PtaDonation::sum('amount');
+        $expenses = (float) PtaExpense::where('approval_status', '!=', 'rejected')->sum('amount');
+        $balance = $duesIncome + $donationsTotal - $expenses;
 
         $activeProjects = PtaProject::where('status', 'active')->count();
-        $pendingResolutions = PtaResolution::where('status', 'pending')->count();
+        // Resolutions have no school_id: scope them through their meeting
+        $pendingResolutions = PtaResolution::whereHas('meeting')->where('status', 'pending')->count();
+        $overdueResolutions = PtaResolution::whereHas('meeting')->whereNotNull('deadline')->where('deadline', '<', today())
+            ->where('status', '!=', 'completed')->count();
+        $pendingExpenses = PtaExpense::where('approval_status', 'pending')->count();
+        $pendingBudgets = PtaBudget::where('status', 'proposed')->count();
+        $overBudget = PtaProject::whereIn('status', ['approved', 'active'])->where('budget', '>', 0)->whereColumn('spent', '>', 'budget')->get(['id', 'name', 'budget', 'spent']);
+        $noPhone = PtaMember::where('status', 'active')->whereHas('user', fn ($u) => $u->where(fn ($w) => $w->whereNull('phone')->orWhere('phone', '')))->count();
+        $notEnrolled = $this->guardiansNotEnrolled($schoolId);
+
+        $trend = $this->moneyTrend();
+        $attendanceTrend = PtaMeeting::where('status', 'completed')->orderByDesc('meeting_date')
+            ->withCount(['attendances', 'attendances as attended_count' => fn ($q) => $q->where('attended', true)])
+            ->limit(6)->get()->reverse()->values();
+        $activity = $this->recentActivity();
 
         return view('admin.pta.index', compact(
-            'totalMembers', 'executives', 'nextMeeting', 'recentMeeting',
-            'duesIncome', 'duesTarget', 'duesPct', 'expenses', 'balance',
-            'activeProjects', 'pendingResolutions'
+            'totalMembers', 'executives', 'nextMeeting', 'upcoming', 'recentMeeting',
+            'duesIncome', 'duesTarget', 'duesPct', 'owingCount', 'owingAmount', 'donationsTotal', 'expenses', 'balance',
+            'activeProjects', 'pendingResolutions', 'overdueResolutions', 'pendingExpenses', 'pendingBudgets', 'overBudget',
+            'noPhone', 'notEnrolled', 'trend', 'attendanceTrend', 'activity'
         ));
+    }
+
+    /** Money in (dues by last payment month, donations) and out (expenses) for the last six months. */
+    private function moneyTrend(int $months = 6): \Illuminate\Support\Collection
+    {
+        $start = now()->startOfMonth()->subMonths($months - 1);
+        $key = fn ($d) => \Carbon\Carbon::parse($d)->format('Y-m');
+        $dues = PtaDue::where('payment_date', '>=', $start)->where('paid_amount', '>', 0)->get(['payment_date', 'paid_amount'])
+            ->groupBy(fn ($r) => $key($r->payment_date))->map->sum('paid_amount');
+        $gifts = PtaDonation::where('donation_date', '>=', $start)->get(['donation_date', 'amount'])
+            ->groupBy(fn ($r) => $key($r->donation_date))->map->sum('amount');
+        $spent = PtaExpense::where('expense_date', '>=', $start)->where('approval_status', '!=', 'rejected')->get(['expense_date', 'amount'])
+            ->groupBy(fn ($r) => $key($r->expense_date))->map->sum('amount');
+
+        return collect(range(0, $months - 1))->map(function ($i) use ($start, $dues, $gifts, $spent) {
+            $m = $start->copy()->addMonths($i);
+            $k = $m->format('Y-m');
+            return [
+                'label' => $m->format('M'), 'full' => $m->format('F Y'), 'now' => $m->isSameMonth(now()),
+                'dues' => (float) ($dues[$k] ?? 0), 'gifts' => (float) ($gifts[$k] ?? 0),
+                'in' => (float) ($dues[$k] ?? 0) + (float) ($gifts[$k] ?? 0), 'out' => (float) ($spent[$k] ?? 0),
+            ];
+        });
+    }
+
+    /** The latest payments, gifts, spending and meetings, newest first. */
+    private function recentActivity(int $limit = 8): \Illuminate\Support\Collection
+    {
+        $items = collect();
+        PtaDue::where('paid_amount', '>', 0)->whereNotNull('payment_date')->with('member.user:id,name')->latest('updated_at')->limit($limit)->get()
+            ->each(fn ($d) => $items->push(['type' => 'dues', 'who' => $d->member?->user?->name ?? 'A member', 'what' => 'paid dues', 'amount' => (float) $d->paid_amount, 'at' => $d->updated_at, 'url' => route('admin.pta.finance')]));
+        PtaDonation::latest('created_at')->limit($limit)->get()
+            ->each(fn ($d) => $items->push(['type' => 'gift', 'who' => $d->donor_name, 'what' => 'donated' . ($d->purpose ? ' for ' . $d->purpose : ''), 'amount' => (float) $d->amount, 'at' => $d->created_at, 'url' => route('admin.pta.donations')]));
+        PtaExpense::latest('created_at')->limit($limit)->get()
+            ->each(fn ($e) => $items->push(['type' => 'spend', 'who' => $e->category, 'what' => $e->approval_status === 'pending' ? 'expense waiting for approval' : 'expense recorded', 'amount' => (float) $e->amount, 'at' => $e->created_at, 'url' => route('admin.pta.finance')]));
+        PtaMeeting::latest('created_at')->limit(4)->get()
+            ->each(fn ($m) => $items->push(['type' => 'meeting', 'who' => $m->title, 'what' => 'meeting scheduled for ' . $m->meeting_date->format('j M'), 'amount' => null, 'at' => $m->created_at, 'url' => route('admin.pta.meetings.show', $m)]));
+
+        return $items->filter(fn ($i) => $i['at'])->sortByDesc('at')->take($limit)->values();
+    }
+
+    /** Guardians of current students who are not PTA members yet (no account, or an account not enrolled). */
+    private function guardiansNotEnrolled(int $schoolId): int
+    {
+        return DB::table('guardians')
+            ->join('students', 'students.id', '=', 'guardians.student_id')
+            ->where('guardians.school_id', $schoolId)
+            ->where('students.is_active', true)
+            ->where(fn ($w) => $w->whereNull('guardians.user_id')
+                ->orWhereNotIn('guardians.user_id', DB::table('pta_members')->where('school_id', $schoolId)->select('user_id')))
+            ->distinct()
+            ->count('guardians.phone_number');
     }
 
     // ── Members ─────────────────────────────────────────────────────
     public function members(Request $request): View
     {
-        $members = PtaMember::with('user')
+        $schoolId = auth()->user()->school_id;
+        $view = in_array($request->query('view'), ['exec', 'owing', 'nophone'], true) ? $request->query('view') : null;
+        $noPhone = fn ($u) => $u->where(fn ($w) => $w->whereNull('phone')->orWhere('phone', ''));
+
+        $members = PtaMember::with('user:id,name,phone,email')
             ->when($request->role, fn($q, $r) => $q->where('role', $r))
             ->when($request->status, fn($q, $s) => $q->where('status', $s))
             ->when($request->search, fn($q, $s) => $q->whereHas('user', fn($q2) => $q2->where(fn ($w) => $w->where('name', 'like', "%{$s}%")->orWhere('phone', 'like', "%{$s}%"))))
+            ->when($view === 'exec', fn ($q) => $q->where('role', '!=', 'member'))
+            ->when($view === 'owing', fn ($q) => $q->whereHas('dues', fn ($d) => $d->whereIn('status', ['unpaid', 'partial'])))
+            ->when($view === 'nophone', fn ($q) => $q->whereHas('user', $noPhone))
             ->orderByRaw("FIELD(role, 'chairman','vice_chairman','secretary','treasurer','financial_secretary','organizer','member')")
-            ->paginate(30);
+            ->paginate(30)
+            ->withQueryString();
 
         // Load guardian details for each member
         $guardianData = DB::table('guardians')
@@ -63,27 +146,43 @@ class PtaController extends Controller
             ->get()
             ->keyBy('user_id');
 
+        // Per-member figures for the rows on this page only
+        $ids = $members->pluck('id');
+        $owing = PtaDue::whereIn('member_id', $ids)->whereIn('status', ['unpaid', 'partial'])
+            ->selectRaw('member_id, SUM(amount - paid_amount) as bal')->groupBy('member_id')->pluck('bal', 'member_id');
+        $attendance = PtaMeetingAttendance::whereIn('member_id', $ids)
+            ->whereHas('meeting', fn ($q) => $q->where('status', 'completed'))
+            ->selectRaw('member_id, COUNT(*) as total, SUM(CASE WHEN attended = 1 THEN 1 ELSE 0 END) as came')
+            ->groupBy('member_id')->get()->keyBy('member_id');
+        $children = DB::table('guardians')
+            ->join('students', 'students.id', '=', 'guardians.student_id')
+            ->whereIn('guardians.user_id', $members->pluck('user_id')->filter())
+            ->where('students.is_active', true)
+            ->select('guardians.user_id', 'students.full_name')
+            ->get()->groupBy('user_id')->map(fn ($rows) => $rows->pluck('full_name')->unique()->values());
+
         $parents = User::where('role', 'parent')->where('is_active', true)
             ->whereNotIn('id', PtaMember::select('user_id'))
-            ->orderBy('name')->get(['id', 'name']);
+            ->orderBy('name')->get(['id', 'name', 'phone']);
 
         $totalActive = PtaMember::where('status', 'active')->count();
-        $totalInactive = PtaMember::where('status', 'inactive')->count();
+        $totalInactive = PtaMember::where('status', '!=', 'active')->count();
         $executives = PtaMember::where('status', 'active')->where('role', '!=', 'member')->count();
+        $owingMembers = PtaMember::whereHas('dues', fn ($d) => $d->whereIn('status', ['unpaid', 'partial']))->count();
+        $noPhoneCount = PtaMember::where('status', 'active')->whereHas('user', $noPhone)->count();
         $guardiansWithoutAccount = DB::table('guardians')
             ->join('students', 'students.id', '=', 'guardians.student_id')
+            ->where('guardians.school_id', $schoolId)
             ->where('students.is_active', true)
             ->whereNull('guardians.user_id')
             ->distinct('guardians.phone_number')
             ->count();
+        $notEnrolled = $this->guardiansNotEnrolled($schoolId);
 
-        return view('admin.pta.members', compact('members', 'parents', 'totalActive', 'totalInactive', 'executives', 'guardiansWithoutAccount', 'guardianData'));
+        return view('admin.pta.members', compact('members', 'parents', 'totalActive', 'totalInactive', 'executives', 'guardiansWithoutAccount', 'guardianData',
+            'owing', 'attendance', 'children', 'owingMembers', 'noPhoneCount', 'notEnrolled', 'view'));
     }
 
-    /**
-     * Member picker lookup: up to 20 active members matching a name or phone.
-     * Used instead of rendering every member into a <select>.
-     */
     public function searchMembers(Request $request)
     {
         $q = trim((string) $request->query('q', ''));
@@ -139,9 +238,27 @@ class PtaController extends Controller
     // ── Meetings ────────────────────────────────────────────────────
     public function meetings(): View
     {
-        $meetings = PtaMeeting::withCount(['attendances as attended_count' => fn($q) => $q->where('attended', true)])
+        $counts = ['attendances', 'resolutions',
+            'attendances as attended_count' => fn ($q) => $q->where('attended', true),
+            'attendances as rsvp_yes_count' => fn ($q) => $q->where('rsvp_status', 'yes')];
+        $isUpcoming = fn ($q) => $q->where('meeting_date', '>=', today())->whereIn('status', ['scheduled', 'ongoing']);
+
+        $upcoming = PtaMeeting::withCount($counts)->where($isUpcoming)->orderBy('meeting_date')->get();
+        $meetings = PtaMeeting::withCount($counts)->whereNotIn('id', $upcoming->pluck('id'))
             ->orderByDesc('meeting_date')->paginate(15);
-        return view('admin.pta.meetings', compact('meetings'));
+
+        $held = PtaMeeting::where('status', 'completed')->where('meeting_date', '>=', now()->subYear())
+            ->withCount(['attendances', 'attendances as attended_count' => fn ($q) => $q->where('attended', true)])->get();
+        $stats = [
+            'held_year' => PtaMeeting::where('status', 'completed')->whereYear('meeting_date', now()->year)->count(),
+            'avg_attendance' => $held->sum('attendances_count') > 0 ? (int) round($held->sum('attended_count') / $held->sum('attendances_count') * 100) : null,
+            'quorum_met' => $held->where('quorum_met', true)->count(),
+            'held_12m' => $held->count(),
+            'passed' => PtaResolution::whereHas('meeting', fn ($q) => $q->whereYear('meeting_date', now()->year))->where('result', 'passed')->count(),
+            'active_members' => PtaMember::where('status', 'active')->count(),
+        ];
+
+        return view('admin.pta.meetings', compact('meetings', 'upcoming', 'stats'));
     }
 
     public function storeMeeting(Request $request)
@@ -198,8 +315,11 @@ class PtaController extends Controller
             'attended' => $meeting->attendedCount(),
             'rsvp_yes' => $meeting->rsvpYes(),
             'total' => $meeting->attendances()->count(),
+            'rsvp_no' => $meeting->attendances()->where('rsvp_status', 'no')->count(),
+            'rsvp_maybe' => $meeting->attendances()->where('rsvp_status', 'maybe')->count(),
             'active_members' => PtaMember::where('school_id', $meeting->school_id)->where('status', 'active')->count(),
         ];
+        $stats['quorum_needed'] = (int) ceil($stats['active_members'] * $meeting->quorum_percentage / 100);
 
         return view('admin.pta.meeting-detail', compact('meeting', 'attendances', 'attQ', 'attFilter', 'stats'));
     }
@@ -267,19 +387,36 @@ class PtaController extends Controller
     }
 
     // ── Dues / Finance ──────────────────────────────────────────────
-    public function finance(): View
+    public function finance(Request $request): View
     {
         $schoolId = auth()->user()->school_id;
         $term = Term::where('is_active', true)->first();
-        $dues = PtaDue::with('member.user')->where('school_id', $schoolId)->orderByDesc('created_at')->paginate(30);
-        $totalIncome = PtaDue::where('school_id', $schoolId)->sum('paid_amount');
-        $totalTarget = PtaDue::where('school_id', $schoolId)->sum('amount');
-        $expenses = PtaExpense::with('approver.user')->where('school_id', $schoolId)->orderByDesc('expense_date')->get();
-        $totalExpense = $expenses->sum('amount');
-        $balance = $totalIncome - $totalExpense;
-        $budgets = PtaBudget::where('school_id', $schoolId)->get();
+        $status = in_array($request->query('status'), ['unpaid', 'partial', 'paid'], true) ? $request->query('status') : null;
+        $q = trim((string) $request->query('q', ''));
 
-        return view('admin.pta.finance', compact('dues', 'totalIncome', 'totalTarget', 'totalExpense', 'balance', 'expenses', 'budgets', 'term'));
+        $dues = PtaDue::with(['member.user:id,name,phone', 'term:id,name'])->where('school_id', $schoolId)
+            ->when($status, fn ($w) => $w->where('status', $status))
+            ->when($q !== '', fn ($w) => $w->whereHas('member.user', fn ($u) => $u->where(fn ($x) => $x->where('name', 'like', "%{$q}%")->orWhere('phone', 'like', "%{$q}%"))))
+            ->orderByRaw("CASE status WHEN 'unpaid' THEN 0 WHEN 'partial' THEN 1 ELSE 2 END")
+            ->orderByDesc('created_at')->paginate(25)->withQueryString();
+        $byStatus = PtaDue::where('school_id', $schoolId)->selectRaw('status, COUNT(*) as c, SUM(amount) as a, SUM(paid_amount) as p')
+            ->groupBy('status')->get()->keyBy('status');
+        $totalIncome = (float) PtaDue::where('school_id', $schoolId)->sum('paid_amount');
+        $totalTarget = (float) PtaDue::where('school_id', $schoolId)->sum('amount');
+        $donationsTotal = (float) PtaDonation::sum('amount');
+
+        $expenses = PtaExpense::with(['approver.user', 'project:id,name'])->where('school_id', $schoolId)->orderByDesc('expense_date')->get();
+        $counted = $expenses->where('approval_status', '!=', 'rejected');
+        $totalExpense = (float) $counted->sum('amount');
+        $balance = $totalIncome + $donationsTotal - $totalExpense;
+        $byCategory = $counted->groupBy('category')->map(fn ($g) => (float) $g->sum('amount'))->sortDesc();
+        $pendingExpenses = $expenses->where('approval_status', 'pending')->values();
+        $budgets = PtaBudget::where('school_id', $schoolId)->orderByRaw("CASE status WHEN 'proposed' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END")->get();
+        $projects = PtaProject::whereIn('status', ['proposed', 'approved', 'active'])->orderBy('name')->get(['id', 'name']);
+        $trend = $this->moneyTrend();
+
+        return view('admin.pta.finance', compact('dues', 'totalIncome', 'totalTarget', 'totalExpense', 'balance', 'expenses', 'budgets', 'term',
+            'status', 'q', 'byStatus', 'donationsTotal', 'byCategory', 'pendingExpenses', 'projects', 'trend'));
     }
 
     public function storeDue(Request $request)
@@ -329,9 +466,10 @@ class PtaController extends Controller
     // ── Projects ────────────────────────────────────────────────────
     public function projects(): View
     {
-        $projects = PtaProject::withCount('updates', 'committees')->orderByDesc('created_at')->get();
+        $projects = PtaProject::withCount('updates', 'committees')->withMax('updates', 'created_at')->orderByDesc('created_at')->get();
         $meetings = PtaMeeting::orderByDesc('meeting_date')->limit(20)->get();
-        return view('admin.pta.projects', compact('projects', 'meetings'));
+        $raised = PtaDonation::whereNotNull('project_id')->selectRaw('project_id, SUM(amount) as total')->groupBy('project_id')->pluck('total', 'project_id');
+        return view('admin.pta.projects', compact('projects', 'meetings', 'raised'));
     }
 
     public function storeProject(Request $request)
@@ -349,7 +487,8 @@ class PtaController extends Controller
     public function showProject(PtaProject $project): View
     {
         $project->load(['updates.poster', 'committees.member.user', 'expenses']);
-        return view('admin.pta.project-detail', compact('project'));
+        $donations = PtaDonation::where('project_id', $project->id)->latest('donation_date')->get();
+        return view('admin.pta.project-detail', compact('project', 'donations'));
     }
 
     public function updateProject(Request $request, PtaProject $project)
@@ -390,12 +529,30 @@ class PtaController extends Controller
     // ── Phase 1: Bulk Dues ──────────────────────────────────────────
     public function bulkDues(): View
     {
+        $schoolId = auth()->user()->school_id;
         $term = Term::where('is_active', true)->first();
         $totalMembers = PtaMember::where('status', 'active')->count();
         $existingDues = $term ? PtaDue::where('term_id', $term->id)->count() : 0;
-        $batches = PtaDue::whereNotNull('batch_id')->select('batch_id', DB::raw('COUNT(*) as cnt'), DB::raw('SUM(amount) as total'), DB::raw('SUM(paid_amount) as paid'), DB::raw('MIN(created_at) as created'))
+        $batches = PtaDue::whereNotNull('batch_id')->select('batch_id', DB::raw('COUNT(*) as cnt'), DB::raw('SUM(amount) as total'), DB::raw('SUM(paid_amount) as paid'), DB::raw('MIN(created_at) as created'), DB::raw("SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as paid_cnt"))
             ->groupBy('batch_id')->orderByDesc('created')->get();
-        return view('admin.pta.bulk-dues', compact('term', 'totalMembers', 'existingDues', 'batches'));
+
+        // Preview: who would be billed now, and how many children they have (same rules as the service)
+        $billed = PtaDue::where('school_id', $schoolId)
+            ->when($term, fn ($q) => $q->where('term_id', $term->id), fn ($q) => $q->whereNull('term_id'))
+            ->pluck('member_id')->flip();
+        $childCounts = \App\Models\Guardian::where('guardians.school_id', $schoolId)->whereNotNull('guardians.user_id')
+            ->join('students', 'students.id', '=', 'guardians.student_id')->where('students.is_active', true)
+            ->selectRaw('guardians.user_id, COUNT(DISTINCT guardians.student_id) as children')
+            ->groupBy('guardians.user_id')->pluck('children', 'guardians.user_id');
+        $toBill = PtaMember::where('status', 'active')->get(['id', 'user_id'])->reject(fn ($m) => isset($billed[$m->id]));
+        $preview = [
+            'members' => $toBill->count(),
+            'children' => (int) $toBill->sum(fn ($m) => max(1, (int) ($childCounts[$m->user_id] ?? 0))),
+            'skipped' => $totalMembers - $toBill->count(),
+        ];
+        $termStats = $term ? PtaDue::where('term_id', $term->id)->selectRaw("SUM(amount) as total, SUM(paid_amount) as paid, SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as paid_cnt")->first() : null;
+
+        return view('admin.pta.bulk-dues', compact('term', 'totalMembers', 'existingDues', 'batches', 'preview', 'termStats'));
     }
 
     public function generateBulkDues(Request $request)
@@ -472,13 +629,25 @@ class PtaController extends Controller
     }
 
     // ── Phase 1: Donations ──────────────────────────────────────────
-    public function donations(): View
+    public function donations(Request $request): View
     {
-        $donations = PtaDonation::with(['member.user', 'project', 'recorder'])->orderByDesc('donation_date')->paginate(20);
+        $q = trim((string) $request->query('q', ''));
+        $type = array_key_exists((string) $request->query('type'), PtaDonation::DONOR_TYPES) ? $request->query('type') : null;
+        $donations = PtaDonation::with(['member.user', 'project', 'recorder'])
+            ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('donor_name', 'like', "%{$q}%")->orWhere('donor_phone', 'like', "%{$q}%")->orWhere('receipt_number', 'like', "%{$q}%")->orWhere('purpose', 'like', "%{$q}%")))
+            ->when($type, fn ($w) => $w->where('donor_type', $type))
+            ->orderByDesc('donation_date')->orderByDesc('id')->paginate(20)->withQueryString();
         $totalDonations = PtaDonation::sum('amount');
         $thisYear = PtaDonation::whereYear('donation_date', now()->year)->sum('amount');
+        $thisMonth = PtaDonation::where('donation_date', '>=', now()->startOfMonth())->sum('amount');
+        $donorCount = PtaDonation::distinct()->count('donor_name');
+        $giftCount = PtaDonation::count();
+        $byType = PtaDonation::selectRaw('donor_type, SUM(amount) as total, COUNT(*) as c')->groupBy('donor_type')->orderByDesc('total')->get();
+        $topDonors = PtaDonation::selectRaw('donor_name, donor_type, SUM(amount) as total, COUNT(*) as c')->groupBy('donor_name', 'donor_type')->orderByDesc('total')->limit(5)->get();
+        $byProject = PtaDonation::whereNotNull('project_id')->with('project:id,name,budget')->selectRaw('project_id, SUM(amount) as total')->groupBy('project_id')->orderByDesc('total')->get();
         $projects = PtaProject::whereIn('status', ['active', 'approved'])->get();
-        return view('admin.pta.donations', compact('donations', 'totalDonations', 'thisYear', 'projects'));
+        $trend = $this->moneyTrend();
+        return view('admin.pta.donations', compact('donations', 'totalDonations', 'thisYear', 'projects', 'thisMonth', 'donorCount', 'giftCount', 'byType', 'topDonors', 'byProject', 'trend', 'q', 'type'));
     }
 
     public function storeDonation(Request $request)

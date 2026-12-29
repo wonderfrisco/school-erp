@@ -1,144 +1,200 @@
 @extends('parent.layout')
 @section('page_title', 'PTA')
 
+@php
+    $cur    = school_currency();
+    $money  = fn ($v) => $cur.' '.number_format((float) $v, (float) $v == floor((float) $v) ? 0 : 2);
+    $me     = auth()->guard('parent_portal')->user();
+    $owed   = (float) $duesBalance->sum(fn ($d) => $d->amount - $d->paid_amount);
+    $myRate = $myAttendance['total'] ? (int) round($myAttendance['came'] / $myAttendance['total'] * 100) : null;
+    $reply  = $rsvp?->rsvp_status;
+    $daysTo = $nextMeeting ? (int) today()->diffInDays($nextMeeting->meeting_date, false) : null;
+    $balance = $totalIncome - $totalExpense;
+    $initials = collect(preg_split('/\s+/', trim((string) ($me->name ?? '?'))))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->implode('');
+    $card = 'bg-white dark:bg-slate-800/60 rounded-2xl border border-gray-200 dark:border-slate-700/60';
+@endphp
+
 @section('content')
 <div class="space-y-5">
-    <h1 class="text-xl font-bold text-gray-900 dark:text-white">Parent-Teacher Association</h1>
 
-    {{-- Membership status --}}
-    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-gray-200 dark:border-slate-700/60 p-5">
+    {{-- Header --}}
+    <section class="relative overflow-hidden rounded-3xl p-6 text-white" style="background:radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--primary, #059669) 60%, #0f172a) 0%, #0f172a 65%)">
+        <div class="absolute -right-16 -top-16 w-64 h-64 rounded-full border border-white/10"></div>
+        <p class="text-[11px] font-bold uppercase tracking-[.14em] text-white/60">Parent-Teacher Association</p>
+        <div class="mt-3 flex flex-wrap items-center gap-4">
+            <div class="w-14 h-14 rounded-2xl bg-white/15 flex items-center justify-center text-lg font-extrabold">{{ $initials }}</div>
+            <div class="min-w-0">
+                <h1 class="text-2xl font-extrabold tracking-tight">{{ $me->name }}</h1>
+                @if($member)
+                <p class="text-sm text-white/75 mt-0.5">
+                    {{ \App\Models\PtaMember::ROLES[$member->role] ?? ucfirst($member->role) }}
+                    · {{ ucfirst($member->status) }} member
+                    @if($member->joined_at) · since {{ $member->joined_at->format('M Y') }}@endif
+                </p>
+                @else
+                <p class="text-sm text-white/75 mt-0.5">You are not a PTA member yet. Ask the school office to add you.</p>
+                @endif
+            </div>
+        </div>
         @if($member)
-        <div class="flex items-center gap-4">
-            <div class="w-12 h-12 rounded-xl flex items-center justify-center text-white font-bold text-lg" style="background:var(--primary, #059669)">
-                {{ strtoupper(substr(auth()->guard('parent_portal')->user()->name ?? '?', 0, 2)) }}
+        <div class="mt-5 grid grid-cols-3 gap-2 max-w-xl">
+            <div class="rounded-xl bg-white/10 px-3 py-2.5">
+                <p class="text-[11px] text-white/60">You owe</p>
+                <p class="text-lg font-extrabold tabular-nums {{ $owed > 0 ? 'text-amber-300' : '' }}">{{ $owed > 0 ? $money($owed) : 'Nothing' }}</p>
             </div>
-            <div class="flex-1">
-                <p class="text-sm font-bold text-gray-900 dark:text-white">{{ auth()->guard('parent_portal')->user()->name }}</p>
-                <div class="flex items-center gap-2 mt-0.5">
-                    <span class="text-[9px] font-bold px-2 py-0.5 rounded-full" style="background:color-mix(in srgb, var(--primary, #059669) 10%, white);color:var(--primary, #059669)">{{ \App\Models\PtaMember::ROLES[$member->role] ?? $member->role }}</span>
-                    <span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">{{ ucfirst($member->status) }}</span>
-                    @if($member->joined_at)<span class="text-[9px] text-gray-400">Since {{ $member->joined_at->format('M Y') }}</span>@endif
+            <div class="rounded-xl bg-white/10 px-3 py-2.5">
+                <p class="text-[11px] text-white/60">You've paid</p>
+                <p class="text-lg font-extrabold tabular-nums">{{ $money($duesPaid) }}</p>
+            </div>
+            <div class="rounded-xl bg-white/10 px-3 py-2.5">
+                <p class="text-[11px] text-white/60">Meetings attended</p>
+                <p class="text-lg font-extrabold tabular-nums">{{ $myRate === null ? '—' : $myAttendance['came'].' of '.$myAttendance['total'] }}</p>
+            </div>
+        </div>
+        @endif
+    </section>
+
+    @if(session('success'))
+    <div class="rounded-xl border border-emerald-200 bg-emerald-50 dark:bg-emerald-900/20 dark:border-emerald-800 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">{{ session('success') }}</div>
+    @endif
+    @if(session('error'))
+    <div class="rounded-xl border border-red-200 bg-red-50 dark:bg-red-900/20 dark:border-red-800 px-4 py-3 text-sm text-red-700 dark:text-red-300">{{ session('error') }}</div>
+    @endif
+
+    <div class="grid lg:grid-cols-5 gap-5">
+        <div class="lg:col-span-3 space-y-5">
+
+            {{-- Next meeting --}}
+            <section class="{{ $card }} p-5">
+                <div class="flex items-center justify-between gap-3 mb-4">
+                    <h2 class="text-base font-bold text-gray-900 dark:text-white">Next meeting</h2>
+                    @if($nextMeeting)<span class="text-xs font-bold text-emerald-600 dark:text-emerald-400">{{ $daysTo === 0 ? 'Today' : ($daysTo === 1 ? 'Tomorrow' : 'In '.$daysTo.' days') }}</span>@endif
                 </div>
-            </div>
-        </div>
-        @else
-        <div class="text-center py-4">
-            <p class="text-sm text-gray-500">You are not registered as a PTA member.</p>
-            <p class="text-xs text-gray-400 mt-1">Contact the school administration to join.</p>
-        </div>
-        @endif
-    </div>
-
-    @if($member)
-    {{-- Dues --}}
-    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-gray-200 dark:border-slate-700/60 p-5">
-        <h3 class="text-sm font-bold text-gray-900 dark:text-white mb-3">My Dues</h3>
-        @if($duesBalance->isNotEmpty())
-        <div class="space-y-2 mb-3">
-            @foreach($duesBalance as $d)
-            <div class="flex items-center justify-between px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800">
-                <div>
-                    <p class="text-xs font-semibold text-amber-700">{{ $d->term?->name ?? 'Current Term' }}</p>
-                    <p class="text-[9px] text-amber-500">{{ school_money($d->paid_amount) }} paid of {{ school_money($d->amount) }}</p>
+                @if($nextMeeting)
+                <div class="flex items-start gap-4">
+                    <div class="w-16 flex-shrink-0 rounded-2xl overflow-hidden text-center border border-gray-200 dark:border-slate-700">
+                        <div class="text-[10px] font-extrabold uppercase tracking-wider text-white py-1" style="background:var(--primary, #059669)">{{ $nextMeeting->meeting_date->format('M') }}</div>
+                        <div class="text-2xl font-extrabold py-1.5 text-gray-900 dark:text-white">{{ $nextMeeting->meeting_date->format('j') }}</div>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-[15px] font-bold text-gray-900 dark:text-white">{{ $nextMeeting->title }}</p>
+                        <p class="text-sm text-gray-500 dark:text-slate-400 mt-0.5">{{ $nextMeeting->meeting_date->format('l j F') }} · {{ $nextMeeting->timeRange() }}</p>
+                        <p class="text-sm text-gray-500 dark:text-slate-400">{{ $nextMeeting->venue ?: 'Venue to be announced' }}</p>
+                    </div>
                 </div>
-                <span class="text-sm font-black text-amber-600">{{ school_money($d->amount - $d->paid_amount) }}</span>
-            </div>
-            @endforeach
-        </div>
-        @endif
-        <p class="text-[10px] text-gray-400">Total paid: <strong class="text-emerald-600">{{ school_money($duesPaid) }}</strong></p>
-    </div>
-    @endif
 
-    {{-- Next Meeting + RSVP --}}
-    @if($nextMeeting)
-    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-gray-200 dark:border-slate-700/60 p-5">
-        <h3 class="text-sm font-bold text-gray-900 dark:text-white mb-3">Next Meeting</h3>
-        <div class="flex items-center gap-4 mb-4">
-            <div class="w-14 h-14 rounded-xl flex flex-col items-center justify-center text-white font-bold" style="background:var(--primary, #059669)">
-                <span class="text-lg font-black leading-none">{{ $nextMeeting->meeting_date->format('d') }}</span>
-                <span class="text-[8px] font-semibold uppercase">{{ $nextMeeting->meeting_date->format('M') }}</span>
-            </div>
-            <div>
-                <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ $nextMeeting->title }}</p>
-                <p class="text-xs text-gray-400">{{ $nextMeeting->meeting_date->format('l, d F Y') }} &middot; {{ $nextMeeting->timeRange() }}</p>
-                @if($nextMeeting->venue)<p class="text-xs text-gray-400">{{ $nextMeeting->venue }}</p>@endif
-            </div>
+                @if($member)
+                <form method="POST" action="{{ route('parent.pta.rsvp') }}" class="mt-5">
+                    @csrf
+                    <input type="hidden" name="meeting_id" value="{{ $nextMeeting->id }}">
+                    <p class="text-sm font-semibold text-gray-700 dark:text-slate-300 mb-2">
+                        @if($reply && $reply !== 'pending')
+                            You said: <span class="{{ $reply === 'yes' ? 'text-emerald-600' : ($reply === 'no' ? 'text-red-500' : 'text-amber-600') }}">{{ ['yes' => 'I will come', 'no' => 'I can\'t come', 'maybe' => 'Maybe'][$reply] }}</span>. You can change it.
+                        @else
+                            Will you come?
+                        @endif
+                    </p>
+                    <div class="grid grid-cols-3 gap-2">
+                        @foreach(['yes' => ['I will come', 'emerald'], 'maybe' => ['Maybe', 'amber'], 'no' => ['I can\'t come', 'red']] as $val => [$label, $c])
+                        <button type="submit" name="response" value="{{ $val }}"
+                            class="h-11 rounded-xl text-sm font-semibold border transition {{ $reply === $val
+                                ? "bg-$c-500 border-$c-500 text-white shadow-sm"
+                                : "bg-white dark:bg-slate-800 border-gray-200 dark:border-slate-600 text-gray-700 dark:text-slate-200 hover:border-$c-400 hover:text-$c-600" }}">{{ $label }}</button>
+                        @endforeach
+                    </div>
+                </form>
+                @endif
+                @else
+                <p class="text-sm text-gray-500 dark:text-slate-400">No meeting has been scheduled yet. You will get a text when one is.</p>
+                @endif
+            </section>
+
+            {{-- Dues --}}
+            @if($member)
+            <section class="{{ $card }} p-5">
+                <h2 class="text-base font-bold text-gray-900 dark:text-white mb-4">My dues</h2>
+                @forelse($duesBalance as $d)
+                @php $p = $d->amount > 0 ? min(100, $d->paid_amount / $d->amount * 100) : 0; @endphp
+                <div class="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/60 dark:bg-amber-900/10 p-4 {{ $loop->first ? '' : 'mt-2' }}">
+                    <div class="flex items-center justify-between gap-3">
+                        <div>
+                            <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ $d->term?->name ?? 'PTA dues' }}</p>
+                            <p class="text-xs text-gray-500 dark:text-slate-400">{{ $money($d->paid_amount) }} paid of {{ $money($d->amount) }}</p>
+                        </div>
+                        <p class="text-lg font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">{{ $money($d->amount - $d->paid_amount) }}</p>
+                    </div>
+                    <div class="mt-3 h-1.5 rounded-full bg-amber-100 dark:bg-slate-700 overflow-hidden"><div class="h-full rounded-full bg-amber-500" style="width: {{ $p }}%"></div></div>
+                </div>
+                @empty
+                <div class="flex items-center gap-3 rounded-xl bg-emerald-50 dark:bg-emerald-900/15 border border-emerald-200 dark:border-emerald-800/60 p-4">
+                    <svg class="w-6 h-6 text-emerald-600 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    <p class="text-sm text-emerald-800 dark:text-emerald-300">You are up to date. Thank you for supporting the PTA.</p>
+                </div>
+                @endforelse
+                @if($owed > 0)<p class="text-xs text-gray-500 dark:text-slate-400 mt-3">Pay at the school office or to the PTA treasurer and ask for a receipt.</p>@endif
+            </section>
+            @endif
+
+            {{-- Recent meetings and decisions --}}
+            <section class="{{ $card }} p-5">
+                <h2 class="text-base font-bold text-gray-900 dark:text-white mb-1">What was decided</h2>
+                <p class="text-xs text-gray-500 dark:text-slate-400 mb-4">Resolutions passed at recent meetings</p>
+                @forelse($recentMeetings as $m)
+                <div class="{{ $loop->first ? '' : 'border-t border-gray-100 dark:border-slate-700/60 pt-4 mt-4' }}">
+                    <div class="flex items-center justify-between gap-3">
+                        <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ $m->title }}</p>
+                        <span class="text-xs text-gray-400 whitespace-nowrap">{{ $m->meeting_date->format('j M Y') }}</span>
+                    </div>
+                    @if($m->resolutions->isNotEmpty())
+                    <ul class="mt-2 space-y-1.5">
+                        @foreach($m->resolutions as $r)
+                        <li class="flex gap-2 text-sm text-gray-600 dark:text-slate-300">
+                            <svg class="w-4 h-4 mt-0.5 text-emerald-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                            <span>{{ $r->description }}</span>
+                        </li>
+                        @endforeach
+                    </ul>
+                    @else
+                    <p class="text-xs text-gray-400 mt-1">{{ $m->resolutions_count ? 'No resolutions were passed.' : 'No resolutions recorded.' }}</p>
+                    @endif
+                </div>
+                @empty
+                <p class="text-sm text-gray-500 dark:text-slate-400">No meetings have been held yet.</p>
+                @endforelse
+            </section>
         </div>
 
-        @if($member)
-        <div class="flex items-center gap-2">
-            <span class="text-xs text-gray-500 mr-2">RSVP:</span>
-            <form method="POST" action="{{ route('parent.pta.rsvp') }}" class="flex items-center gap-1.5">
-                @csrf
-                <input type="hidden" name="meeting_id" value="{{ $nextMeeting->id }}">
-                <button type="submit" name="response" value="yes" class="text-xs font-semibold px-4 py-2 rounded-lg transition-colors {{ ($rsvp?->rsvp_status ?? '') === 'yes' ? 'text-white' : 'bg-gray-100 text-gray-600 hover:bg-emerald-100' }}" @if(($rsvp?->rsvp_status ?? '') === 'yes') style="background:var(--primary, #059669)" @endif>Attending</button>
-                <button type="submit" name="response" value="no" class="text-xs font-semibold px-4 py-2 rounded-lg transition-colors {{ ($rsvp?->rsvp_status ?? '') === 'no' ? 'bg-red-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-red-100' }}">Not Attending</button>
-                <button type="submit" name="response" value="maybe" class="text-xs font-semibold px-4 py-2 rounded-lg transition-colors {{ ($rsvp?->rsvp_status ?? '') === 'maybe' ? 'bg-amber-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-amber-100' }}">Maybe</button>
-            </form>
-        </div>
-        @endif
-    </div>
-    @endif
+        <div class="lg:col-span-2 space-y-5">
+            {{-- Money --}}
+            <section class="{{ $card }} p-5">
+                <h2 class="text-base font-bold text-gray-900 dark:text-white mb-4">PTA money</h2>
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between text-sm"><span class="text-gray-500 dark:text-slate-400">Collected</span><span class="font-bold text-gray-900 dark:text-white tabular-nums">{{ $money($totalIncome) }}</span></div>
+                    <div class="flex items-center justify-between text-sm pl-3"><span class="text-xs text-gray-400">of which donations</span><span class="text-xs text-gray-500 tabular-nums">{{ $money($totalDonations) }}</span></div>
+                    <div class="flex items-center justify-between text-sm"><span class="text-gray-500 dark:text-slate-400">Spent</span><span class="font-bold text-gray-900 dark:text-white tabular-nums">{{ $money($totalExpense) }}</span></div>
+                    <div class="h-2 rounded-full bg-gray-100 dark:bg-slate-700 overflow-hidden"><div class="h-full rounded-full" style="width: {{ $totalIncome > 0 ? min(100, $totalExpense / $totalIncome * 100) : 0 }}%;background:var(--primary, #059669)"></div></div>
+                    <div class="flex items-center justify-between pt-3 border-t border-gray-100 dark:border-slate-700/60"><span class="text-sm font-semibold text-gray-700 dark:text-slate-300">Balance</span><span class="text-lg font-extrabold tabular-nums {{ $balance < 0 ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400' }}">{{ $money($balance) }}</span></div>
+                </div>
+            </section>
 
-    {{-- Recent Minutes --}}
-    @if($recentMeetings->isNotEmpty())
-    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-gray-200 dark:border-slate-700/60 p-0 overflow-hidden">
-        <div class="px-5 py-3 border-b border-gray-100 dark:border-slate-700/60">
-            <h3 class="text-sm font-bold text-gray-900 dark:text-white">Recent Meeting Minutes</h3>
-        </div>
-        @foreach($recentMeetings as $m)
-        <div class="px-5 py-3 flex items-center gap-3 border-b border-gray-50 dark:border-slate-700/40">
-            <div class="w-9 h-9 rounded-lg flex flex-col items-center justify-center bg-gray-100 dark:bg-slate-700 text-[9px] font-bold text-gray-500">
-                {{ $m->meeting_date->format('d') }}<span class="text-[7px]">{{ $m->meeting_date->format('M') }}</span>
-            </div>
-            <div class="flex-1">
-                <p class="text-xs font-medium text-gray-700 dark:text-gray-300">{{ $m->title }}</p>
-                <p class="text-[9px] text-gray-400">{{ $m->meeting_date->format('d M Y') }} &middot; {{ $m->resolutions()->count() }} resolutions</p>
-            </div>
-        </div>
-        @endforeach
-    </div>
-    @endif
-
-    {{-- Financial Summary --}}
-    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-gray-200 dark:border-slate-700/60 p-5">
-        <h3 class="text-sm font-bold text-gray-900 dark:text-white mb-3">PTA Financial Summary</h3>
-        <div class="grid grid-cols-3 gap-3">
-            <div class="text-center">
-                <p class="text-lg font-black text-emerald-600">{{ school_money($totalIncome) }}</p>
-                <p class="text-[9px] text-gray-400">Total Income</p>
-            </div>
-            <div class="text-center">
-                <p class="text-lg font-black text-red-500">{{ school_money($totalExpense) }}</p>
-                <p class="text-[9px] text-gray-400">Expenses</p>
-            </div>
-            <div class="text-center">
-                <p class="text-lg font-black {{ ($totalIncome - $totalExpense) >= 0 ? 'text-blue-600' : 'text-red-500' }}">{{ school_money($totalIncome - $totalExpense) }}</p>
-                <p class="text-[9px] text-gray-400">Balance</p>
-            </div>
+            {{-- Projects --}}
+            <section class="{{ $card }} p-5">
+                <h2 class="text-base font-bold text-gray-900 dark:text-white mb-4">Projects</h2>
+                @forelse($projects as $p)
+                <div class="{{ $loop->first ? '' : 'mt-4 pt-4 border-t border-gray-100 dark:border-slate-700/60' }}">
+                    <div class="flex items-center justify-between gap-3">
+                        <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ $p->name }}</p>
+                        <span class="text-xs font-bold text-emerald-600 dark:text-emerald-400">{{ (int) $p->progress_percent }}%</span>
+                    </div>
+                    @if($p->description)<p class="text-xs text-gray-500 dark:text-slate-400 mt-0.5">{{ Str::limit($p->description, 90) }}</p>@endif
+                    <div class="mt-2 h-1.5 rounded-full bg-gray-100 dark:bg-slate-700 overflow-hidden"><div class="h-full rounded-full" style="width: {{ (int) $p->progress_percent }}%;background:var(--primary, #059669)"></div></div>
+                    <p class="text-[11px] text-gray-400 mt-1.5">Budget {{ $money($p->budget) }} · spent {{ $money($p->spent) }}</p>
+                </div>
+                @empty
+                <p class="text-sm text-gray-500 dark:text-slate-400">No projects under way right now.</p>
+                @endforelse
+            </section>
         </div>
     </div>
-
-    {{-- Active Projects --}}
-    @if($projects->isNotEmpty())
-    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-gray-200 dark:border-slate-700/60 p-0 overflow-hidden">
-        <div class="px-5 py-3 border-b border-gray-100 dark:border-slate-700/60">
-            <h3 class="text-sm font-bold text-gray-900 dark:text-white">Active Projects</h3>
-        </div>
-        @foreach($projects as $p)
-        <div class="px-5 py-3 border-b border-gray-50 dark:border-slate-700/40">
-            <div class="flex items-center justify-between mb-2">
-                <p class="text-xs font-semibold text-gray-700 dark:text-gray-300">{{ $p->name }}</p>
-                <span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">{{ $p->progress_percent }}%</span>
-            </div>
-            <div class="h-1.5 bg-gray-100 dark:bg-slate-700 rounded-full overflow-hidden">
-                <div class="h-full rounded-full" style="width:{{ $p->progress_percent }}%;background:var(--primary, #059669)"></div>
-            </div>
-            <p class="text-[9px] text-gray-400 mt-1">Budget: {{ school_money($p->budget) }} &middot; Spent: {{ school_money($p->spent) }}</p>
-        </div>
-        @endforeach
-    </div>
-    @endif
 </div>
 @endsection

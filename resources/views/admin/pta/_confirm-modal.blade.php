@@ -1,33 +1,25 @@
-{{-- PTA Confirm Modal — requires parent x-data with: confirmModal, confirmAction, confirmTitle, confirmMsg, confirmBtnText, confirmBtnClass, confirmIcon, confirmFormMethod --}}
-<div x-show="confirmModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4" x-transition.opacity>
-    <div class="fixed inset-0 bg-black/40 backdrop-blur-sm" @click="confirmModal = false"></div>
-    <div class="relative bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-sm w-full z-10 overflow-hidden" @click.stop>
-        <div class="p-6 text-center">
-            <template x-if="confirmIcon === 'warning'">
-                <div class="w-14 h-14 rounded-full bg-red-50 dark:bg-red-900/20 flex items-center justify-center mx-auto mb-4">
-                    <svg class="w-7 h-7 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
-                </div>
-            </template>
-            <template x-if="confirmIcon === 'action'">
-                <div class="w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4" style="background:var(--primary-soft)">
-                    <svg class="w-7 h-7" style="color:var(--primary)" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z"/></svg>
-                </div>
-            </template>
-            <template x-if="confirmIcon === 'info'">
-                <div class="w-14 h-14 rounded-full bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center mx-auto mb-4">
-                    <svg class="w-7 h-7 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/></svg>
-                </div>
-            </template>
-            <h3 class="text-base font-bold text-gray-900 dark:text-white mb-1" x-text="confirmTitle"></h3>
-            <p class="text-sm text-gray-500 dark:text-gray-400" x-html="confirmMsg"></p>
+{{-- PTA confirm dialog. Parent x-data needs: confirmModal, confirmAction, confirmTitle, confirmMsg, confirmBtnText, confirmBtnClass, confirmIcon, confirmFormMethod --}}
+<div x-show="confirmModal" x-cloak class="pt-dlg" x-transition.opacity @keydown.escape.window="confirmModal = false">
+    <div class="pt-dlg-bg" @click="confirmModal = false"></div>
+    <div class="pt-dlg-box" style="max-width:420px" @click.stop role="dialog" aria-modal="true">
+        <div class="pt-dlg-h">
+            <div class="pt-dlg-i" :style="confirmIcon === 'warning' ? 'background:var(--ax-red-soft);color:var(--ax-red)' : (confirmIcon === 'info' ? 'background:var(--ax-blue-soft);color:var(--ax-blue)' : '')">
+                <svg x-show="confirmIcon === 'warning'" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
+                <svg x-show="confirmIcon === 'info'" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
+                <svg x-show="confirmIcon !== 'warning' && confirmIcon !== 'info'" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            </div>
+            <div class="min-w-0">
+                <div class="pt-dlg-t" x-text="confirmTitle"></div>
+                <div class="pt-dlg-s" x-html="confirmMsg"></div>
+            </div>
         </div>
-        <div class="flex border-t border-gray-100 dark:border-gray-700">
-            <button type="button" @click="confirmModal = false" class="flex-1 px-4 py-3 text-sm font-semibold text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">Cancel</button>
-            <form :action="confirmAction" method="POST" class="flex-1 border-l border-gray-100 dark:border-gray-700">
-                @csrf
-                <template x-if="confirmFormMethod === 'DELETE'"><input type="hidden" name="_method" value="DELETE"></template>
-                <button type="submit" class="w-full px-4 py-3 text-sm font-bold transition-colors" :class="confirmBtnClass" x-text="confirmBtnText"></button>
-            </form>
-        </div>
+        <form :action="confirmAction" method="POST" class="pt-dlg-f" style="margin-top:18px" x-data="{ busy: false }" @submit="busy = true">
+            @csrf
+            <template x-if="confirmFormMethod === 'DELETE'"><input type="hidden" name="_method" value="DELETE"></template>
+            <button type="button" class="ax-tb" @click="confirmModal = false">Cancel</button>
+            <button type="submit" class="ax-tb ax-tb-primary" :disabled="busy"
+                    :style="confirmIcon === 'warning' ? 'background:var(--ax-red);box-shadow:none' : ''"
+                    x-text="busy ? 'Working…' : confirmBtnText"></button>
+        </form>
     </div>
 </div>

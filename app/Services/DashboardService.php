@@ -609,22 +609,31 @@ class DashboardService
         $executives = PtaMember::where('status', 'active')->where('role', '!=', 'member')->with('user')->get();
 
         $nextMeeting = PtaMeeting::where('meeting_date', '>=', today())->where('status', 'scheduled')->orderBy('meeting_date')->first();
-        $upcomingMeetings = PtaMeeting::where('meeting_date', '>=', today())->where('status', 'scheduled')->orderBy('meeting_date')->limit(5)->get();
+        $upcomingMeetings = PtaMeeting::where('meeting_date', '>=', today())->where('status', 'scheduled')->orderBy('meeting_date')->limit(5)
+            ->withCount(['attendances', 'attendances as rsvp_yes_count' => fn ($q) => $q->where('rsvp_status', 'yes')])->get();
 
         $duesIncome = (float) PtaDue::sum('paid_amount');
         $duesTarget = (float) PtaDue::sum('amount');
         $duesPct = $duesTarget > 0 ? round($duesIncome / $duesTarget * 100) : 0;
-        $expenses = (float) PtaExpense::sum('amount');
-        $balance = $duesIncome - $expenses;
+        $donationsTotal = (float) PtaDonation::sum('amount');
+        // Rejected expenses were never spent
+        $expenses = (float) PtaExpense::where('approval_status', '!=', 'rejected')->sum('amount');
+        $balance = $duesIncome + $donationsTotal - $expenses;
+        $owingAmount = (float) PtaDue::whereIn('status', ['unpaid', 'partial'])->sum(DB::raw('amount - paid_amount'));
+        $owingCount = PtaDue::whereIn('status', ['unpaid', 'partial'])->distinct()->count('member_id');
+        $pendingExpenses = PtaExpense::where('approval_status', 'pending')->count();
 
         $activeProjects = PtaProject::where('status', 'active')->count();
-        $pendingResolutions = PtaResolution::where('status', 'pending')->count();
+        $projects = PtaProject::whereIn('status', ['approved', 'active'])->orderByDesc('progress_percent')->limit(4)->get();
+        // Resolutions have no school_id: scope them through their meeting
+        $pendingResolutions = PtaResolution::whereHas('meeting')->where('status', 'pending')->count();
         $recentDonations = PtaDonation::latest('donation_date')->limit(5)->get();
 
         return compact(
             'totalMembers', 'executives', 'nextMeeting', 'upcomingMeetings',
             'duesIncome', 'duesTarget', 'duesPct', 'expenses', 'balance',
-            'activeProjects', 'pendingResolutions', 'recentDonations'
+            'activeProjects', 'pendingResolutions', 'recentDonations',
+            'donationsTotal', 'owingAmount', 'owingCount', 'pendingExpenses', 'projects'
         );
     }
 }

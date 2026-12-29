@@ -19,6 +19,7 @@ use App\Models\Guardian;
 use App\Models\HealthIncident;
 use App\Models\HealthRecord;
 use App\Models\HealthVisit;
+use App\Models\PtaDonation;
 use App\Models\PtaDue;
 use App\Models\PtaExpense;
 use App\Models\PtaMeeting;
@@ -412,8 +413,9 @@ class DashboardController extends Controller
         $user = Auth::guard('parent_portal')->user();
 
         $member = PtaMember::where('user_id', $user->id)->first();
-        $duesBalance = $member ? PtaDue::where('member_id', $member->id)->whereIn('status', ['unpaid', 'partial'])->get() : collect();
-        $duesPaid = $member ? PtaDue::where('member_id', $member->id)->where('status', 'paid')->sum('paid_amount') : 0;
+        $duesBalance = $member ? PtaDue::where('member_id', $member->id)->whereIn('status', ['unpaid', 'partial'])->with('term:id,name')->get() : collect();
+        // Part payments count too, not only fully paid bills
+        $duesPaid = $member ? (float) PtaDue::where('member_id', $member->id)->sum('paid_amount') : 0;
 
         $nextMeeting = PtaMeeting::where('school_id', $student->school_id)
             ->where('meeting_date', '>=', today())->where('status', 'scheduled')->orderBy('meeting_date')->first();
@@ -424,14 +426,27 @@ class DashboardController extends Controller
         }
 
         $recentMeetings = PtaMeeting::where('school_id', $student->school_id)
-            ->where('status', 'completed')->orderByDesc('meeting_date')->limit(5)->get();
+            ->where('status', 'completed')->orderByDesc('meeting_date')->limit(5)
+            ->withCount('resolutions')
+            ->with(['resolutions' => fn ($q) => $q->where('result', 'passed')])
+            ->get();
+
+        // This parent's own attendance at completed meetings
+        $myAttendance = ['total' => 0, 'came' => 0];
+        if ($member) {
+            $rows = PtaMeetingAttendance::where('member_id', $member->id)
+                ->whereHas('meeting', fn ($q) => $q->where('status', 'completed'))->get(['attended']);
+            $myAttendance = ['total' => $rows->count(), 'came' => $rows->where('attended', true)->count()];
+        }
 
         $projects = PtaProject::where('school_id', $student->school_id)->whereIn('status', ['active', 'approved'])->get();
 
-        $totalIncome = PtaDue::where('school_id', $student->school_id)->sum('paid_amount');
-        $totalExpense = PtaExpense::where('school_id', $student->school_id)->sum('amount');
+        $totalDonations = (float) PtaDonation::where('school_id', $student->school_id)->sum('amount');
+        $totalIncome = (float) PtaDue::where('school_id', $student->school_id)->sum('paid_amount') + $totalDonations;
+        // Rejected expenses were never spent
+        $totalExpense = (float) PtaExpense::where('school_id', $student->school_id)->where('approval_status', '!=', 'rejected')->sum('amount');
 
-        return view('parent.pta', compact('allGuardians', 'guardian', 'student', 'member', 'duesBalance', 'duesPaid', 'nextMeeting', 'rsvp', 'recentMeetings', 'projects', 'totalIncome', 'totalExpense'));
+        return view('parent.pta', compact('allGuardians', 'guardian', 'student', 'member', 'duesBalance', 'duesPaid', 'nextMeeting', 'rsvp', 'recentMeetings', 'projects', 'totalIncome', 'totalExpense', 'totalDonations', 'myAttendance'));
     }
 
     public function ptaRsvp(Request $request)
