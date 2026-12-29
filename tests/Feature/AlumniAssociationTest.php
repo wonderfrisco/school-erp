@@ -103,6 +103,26 @@ class AlumniAssociationTest extends TestCase
         $this->get(route('admin.alumni.dues.edit', $due))->assertOk();
     }
 
+    public function test_dues_pages_show_progress_search_and_form_preview(): void
+    {
+        $this->actingAs($this->admin);
+        $payer = $this->alumnus(['full_name' => 'Paid Person']);
+        $this->alumnus(['full_name' => 'Owing Person']);
+        $this->alumnus(['full_name' => 'Other Debtor']);
+        $due = $this->due();
+        app(AlumniDuesService::class)->recordOffline($due, $payer, 40, 'cash', null, $this->admin);
+
+        $this->get(route('admin.alumni.dues.index'))->assertOk()
+            ->assertSee('Collections, last 6 months')->assertSee('How alumni pay')->assertSee('Paid Person');
+        $this->get(route('admin.alumni.dues.show', $due))->assertOk()
+            ->assertSee('Part paid')->assertSee('Record a payment')->assertSee('3 people');
+        $this->get(route('admin.alumni.dues.show', [$due, 'q' => 'Owing']))->assertOk()
+            ->assertSee('Owing Person')->assertSee('1 person match');
+        $this->get(route('admin.alumni.dues.edit', $due))->assertOk()
+            ->assertSee('amount is locked')->assertSee('Expected if everyone pays');
+        $this->get(route('admin.alumni.dues.create'))->assertOk()->assertDontSee('amount is locked');
+    }
+
     public function test_staff_without_permission_cannot_manage_dues(): void
     {
         $due = $this->due();

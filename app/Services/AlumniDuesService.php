@@ -141,6 +141,7 @@ class AlumniDuesService
             'totals' => [
                 'members'   => $years->sum('members'),
                 'paid_full' => $years->sum('paid_full'),
+                'part_paid' => $years->sum('part_paid'),
                 'owing'     => $years->sum('owing'),
                 'collected' => round((float) AlumniDuePayment::successful()->where('alumni_due_id', $due->id)->sum('amount'), 2),
                 'expected'  => round($years->sum('expected'), 2),

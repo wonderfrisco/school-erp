@@ -26,8 +26,43 @@ class DuesController extends Controller
         $dues = AlumniDue::orderByDesc('is_active')->orderByDesc('period_year')->orderByDesc('id')->get()
             ->map(fn (AlumniDue $due) => ['due' => $due, 'totals' => $this->dues->report($due)['totals']]);
 
+        $open = $dues->filter(fn ($d) => $d['due']->is_active);
+        $summary = [
+            'collected'   => $open->sum(fn ($d) => $d['totals']['collected']),
+            'expected'    => $open->sum(fn ($d) => $d['totals']['expected']),
+            'paid_full'   => $open->sum(fn ($d) => $d['totals']['paid_full']),
+            'owing'       => $open->sum(fn ($d) => $d['totals']['owing']),
+            'open'        => $open->count(),
+            'all_time'    => (float) AlumniDuePayment::successful()->sum('amount'),
+        ];
+
+        // Last six months of successful payments, grouped in PHP so it works on any database.
+        $since  = now()->startOfMonth()->subMonths(5);
+        $recent = AlumniDuePayment::successful()->where('paid_at', '>=', $since)->get(['amount', 'method', 'paid_at']);
+        $months = collect(range(5, 0))->map(function ($ago) use ($recent) {
+            $m = now()->startOfMonth()->subMonths($ago);
+            $in = $recent->filter(fn ($p) => $p->paid_at && $p->paid_at->isSameMonth($m));
+
+            return ['label' => $m->format('M'), 'full' => $m->format('F Y'), 'total' => round((float) $in->sum('amount'), 2), 'count' => $in->count()];
+        });
+        $thisMonth = $months->last();
+
+        $methodMix = AlumniDuePayment::successful()->groupBy('method')
+            ->selectRaw('method, SUM(amount) as total, COUNT(*) as n')->get()
+            ->map(fn ($r) => ['label' => AlumniDuePayment::METHODS[$r->method] ?? ucfirst($r->method), 'total' => (float) $r->total, 'n' => (int) $r->n])
+            ->sortByDesc('total')->values();
+
+        $payments = AlumniDuePayment::successful()
+            ->with(['alumni:id,full_name,graduation_year', 'due:id,title'])
+            ->latest('paid_at')->limit(8)->get();
+
         return view('admin.alumni.dues.index', [
             'dues'          => $dues,
+            'summary'       => $summary,
+            'months'        => $months,
+            'thisMonth'     => $thisMonth,
+            'methodMix'     => $methodMix,
+            'payments'      => $payments,
             'onlineEnabled' => $this->dues->onlineEnabled(current_school()),
         ]);
     }
@@ -36,7 +71,10 @@ class DuesController extends Controller
     {
         $this->authorize('manage_alumni_finance');
 
-        return view('admin.alumni.dues.form', ['due' => new AlumniDue(['period_year' => now()->year, 'is_active' => true])]);
+        return view('admin.alumni.dues.form', [
+            'due'        => new AlumniDue(['period_year' => now()->year, 'is_active' => true]),
+            'yearCounts' => $this->yearCounts(),
+        ]);
     }
 
     public function store(Request $request): RedirectResponse
@@ -54,18 +92,26 @@ class DuesController extends Controller
 
         $year   = $request->query('year');
         $year   = is_string($year) && preg_match('/^\d{4}$/', $year) ? $year : null;
+        $q      = trim((string) $request->query('q', ''));
         $report = $this->dues->report($due);
 
+        $owing = $this->dues->owingQuery($due, $year)
+            ->when($q !== '', fn ($w) => $w->where(fn ($s) => $s->where('full_name', 'like', "%{$q}%")
+                ->orWhere('index_number', 'like', "%{$q}%")->orWhere('phone_number', 'like', "%{$q}%")))
+            ->orderByDesc('graduation_year')->orderBy('full_name')
+            ->paginate(50, ['id', 'full_name', 'index_number', 'graduation_year', 'phone_number', 'profile_photo'])->withQueryString();
+
         return view('admin.alumni.dues.show', [
-            'due'      => $due,
-            'report'   => $report,
-            'year'     => $year,
-            'owing'    => $this->dues->owingQuery($due, $year)->orderByDesc('graduation_year')->orderBy('full_name')
-                            ->paginate(50, ['id', 'full_name', 'index_number', 'graduation_year', 'phone_number'])->withQueryString(),
-            'payments' => AlumniDuePayment::successful()->where('alumni_due_id', $due->id)
+            'due'       => $due,
+            'report'    => $report,
+            'year'      => $year,
+            'q'         => $q,
+            'owing'     => $owing,
+            'reachable' => $owing->total() > 0 ? count($this->dues->owingPhones($due, $year)) : 0,
+            'payments'  => AlumniDuePayment::successful()->where('alumni_due_id', $due->id)
                             ->with(['alumni:id,full_name,graduation_year', 'recorder:id,name'])
                             ->latest('paid_at')->limit(20)->get(),
-            'methods'  => collect(AlumniDuePayment::METHODS)->except('online'),
+            'methods'   => collect(AlumniDuePayment::METHODS)->except('online'),
         ]);
     }
 
@@ -73,7 +119,11 @@ class DuesController extends Controller
     {
         $this->authorize('manage_alumni_finance');
 
-        return view('admin.alumni.dues.form', compact('due'));
+        return view('admin.alumni.dues.form', [
+            'due'         => $due,
+            'yearCounts'  => $this->yearCounts(),
+            'hasPayments' => $due->payments()->successful()->exists(),
+        ]);
     }
 
     public function update(Request $request, AlumniDue $due): RedirectResponse
@@ -184,6 +234,14 @@ class DuesController extends Controller
             'Owing '.$due->title.(!empty($data['year']) ? " — Class of {$data['year']}" : ''), $request->user());
 
         return back()->with('success', 'Reminder queued for '.count($phones).' '.str('number')->plural(count($phones)).'.');
+    }
+
+    /** Active alumni per graduation year, for the live "who pays" preview on the form. */
+    private function yearCounts(): array
+    {
+        return Alumni::where('status', Alumni::STATUS_ACTIVE)->groupBy('graduation_year')
+            ->selectRaw('graduation_year, COUNT(*) as n')->pluck('n', 'graduation_year')
+            ->mapWithKeys(fn ($n, $y) => [(string) $y => (int) $n])->all();
     }
 
     private function validated(Request $request): array
