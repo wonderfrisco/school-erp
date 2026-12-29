@@ -170,6 +170,27 @@ class AlumniMentorshipTest extends TestCase
         $this->asStudent()->get(route('student.mentors'))->assertDontSee('Civil engineer');
     }
 
+    public function test_admin_mentorship_hub_filters_and_flags_stale_requests(): void
+    {
+        $this->mentor(['status' => 'pending', 'headline' => 'Nurse educator', 'fields' => ['Healthcare']]);
+        $this->mentor(['status' => 'pending', 'headline' => 'Bridge builder', 'fields' => ['Engineering']]);
+        $approved = $this->mentor(['headline' => 'Road engineer']);
+        $req = MentorshipRequest::create(['school_id' => $this->school->id, 'alumni_mentor_id' => $approved->id,
+            'student_id' => $this->student->id, 'topic' => 'Engineering courses', 'message' => $this->message(), 'status' => 'pending']);
+        $req->created_at = now()->subDays(10);
+        $req->save();
+
+        $this->actingAs($this->admin, 'web');
+        $this->get(route('admin.alumni.mentorship.index'))->assertOk()
+            ->assertSee('Review 2 mentors')->assertSee('Needs attention')->assertSee('No reply for 7+ days')->assertSee('Fields covered');
+        $this->get(route('admin.alumni.mentorship.index', ['field' => 'Healthcare']))->assertOk()
+            ->assertSee('Nurse educator')->assertDontSee('Bridge builder');
+        $this->get(route('admin.alumni.mentorship.index', ['q' => 'Bridge']))->assertOk()
+            ->assertSee('Bridge builder')->assertDontSee('Nurse educator');
+        $this->get(route('admin.alumni.mentorship.index', ['req' => 'stale']))->assertOk()
+            ->assertSee('Engineering courses')->assertSee('No reply in 10 days');
+    }
+
     public function test_admin_pages_and_permissions(): void
     {
         $this->mentor(['status' => 'pending']);
