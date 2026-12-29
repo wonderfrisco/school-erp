@@ -12,18 +12,56 @@ use Illuminate\View\View;
 /** Jobs, internships and scholarships: staff approve what alumni post, or post their own. */
 class OpportunityController extends Controller
 {
+    private const TABS = ['pending', 'approved', 'expired', 'rejected'];
+
     public function index(Request $request): View
     {
         $this->authorize('manage_alumni');
 
-        $status = in_array($request->query('status'), ['pending', 'approved', 'rejected'], true) ? $request->query('status') : 'pending';
+        $status   = in_array($request->query('status'), self::TABS, true) ? $request->query('status') : 'pending';
+        $q        = trim((string) $request->query('q', ''));
+        $type     = array_key_exists((string) $request->query('type'), AlumniOpportunity::TYPES) ? (string) $request->query('type') : '';
+        $audience = array_key_exists((string) $request->query('audience'), AlumniOpportunity::AUDIENCES) ? (string) $request->query('audience') : '';
+
+        $expired = fn ($w) => $w->where('status', 'approved')->whereNotNull('deadline')->whereDate('deadline', '<', today());
+        $tab = fn ($key) => match ($key) {
+            'approved' => AlumniOpportunity::live(),
+            'expired'  => $expired(AlumniOpportunity::query()),
+            default    => AlumniOpportunity::where('status', $key),
+        };
+
+        $counts = collect(self::TABS)->mapWithKeys(fn ($k) => [$k => $tab($k)->count()]);
+
+        $opportunities = $tab($status)
+            ->with('alumni:id,full_name,graduation_year', 'poster:id,name', 'reviewer:id,name')
+            ->when($q !== '', fn ($w) => $w->where(fn ($s) => $s->where('title', 'like', "%{$q}%")
+                ->orWhere('organisation', 'like', "%{$q}%")->orWhere('location', 'like', "%{$q}%")))
+            ->when($type !== '', fn ($w) => $w->where('type', $type))
+            ->when($audience !== '', fn ($w) => $w->where('audience', $audience))
+            ->when($status === 'approved', fn ($w) => $w->orderByRaw('CASE WHEN deadline IS NULL THEN 1 ELSE 0 END')->orderBy('deadline'))
+            ->latest()->paginate(20)->withQueryString();
+
+        $live = AlumniOpportunity::live()->get(['id', 'type', 'audience', 'deadline', 'alumni_id', 'title', 'organisation']);
 
         return view('admin.alumni.opportunities.index', [
             'status'        => $status,
-            'counts'        => AlumniOpportunity::query()->groupBy('status')->selectRaw('status, COUNT(*) as total')->pluck('total', 'status'),
-            'opportunities' => AlumniOpportunity::where('status', $status)
-                                   ->with('alumni:id,full_name,graduation_year', 'poster:id,name', 'reviewer:id,name')
-                                   ->latest()->paginate(20)->withQueryString(),
+            'q'             => $q,
+            'type'          => $type,
+            'audience'      => $audience,
+            'counts'        => $counts,
+            'opportunities' => $opportunities,
+            'stats'         => [
+                'live'          => $live->count(),
+                'closing'       => $live->filter(fn ($o) => $o->deadline && $o->deadline->lte(today()->addDays(7)))->count(),
+                'for_students'  => $live->whereIn('audience', ['both', 'students'])->count(),
+                'from_alumni'   => $live->whereNotNull('alumni_id')->count(),
+                'posted_90'     => AlumniOpportunity::where('created_at', '>=', now()->subDays(90))->count(),
+            ],
+            'byType'        => $live->countBy('type')->sortDesc(),
+            'closingSoon'   => $live->filter(fn ($o) => $o->deadline && $o->deadline->lte(today()->addDays(14)))->sortBy('deadline')->take(6)->values(),
+            'topPosters'    => AlumniOpportunity::where('status', 'approved')->whereNotNull('alumni_id')
+                                   ->groupBy('alumni_id')->selectRaw('alumni_id, COUNT(*) as total')->orderByDesc('total')->limit(5)
+                                   ->with('alumni:id,full_name,graduation_year')->get(),
         ]);
     }
 

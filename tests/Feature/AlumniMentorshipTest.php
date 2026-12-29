@@ -340,4 +340,31 @@ class AlumniMentorshipTest extends TestCase
         $this->delete(route('alumni.opportunities.destroy', ['test-shs', $staff]))->assertNotFound();
         $this->assertDatabaseHas('alumni_opportunities', ['id' => $staff->id]);
     }
+
+    public function test_admin_opportunity_board_tabs_filters_and_closing_soon(): void
+    {
+        $this->actingAs($this->admin, 'web');
+        $base = ['school_id' => $this->school->id, 'organisation' => 'Org', 'description' => 'd', 'audience' => 'both'];
+        AlumniOpportunity::create($base + ['type' => 'job', 'title' => 'Closing job', 'status' => 'approved', 'deadline' => today()->addDays(3)]);
+        AlumniOpportunity::create($base + ['type' => 'scholarship', 'title' => 'Later scholarship', 'status' => 'approved', 'deadline' => today()->addDays(60)]);
+        AlumniOpportunity::create($base + ['type' => 'job', 'title' => 'Expired job', 'status' => 'approved', 'deadline' => today()->subDay()]);
+        AlumniOpportunity::create($base + ['type' => 'internship', 'title' => 'Waiting internship', 'status' => 'pending', 'alumni_id' => $this->alumnus()->id]);
+
+        $page = $this->get(route('admin.alumni.opportunities.index'))->assertOk()->assertSee('Waiting internship')->assertDontSee('Later scholarship');
+        $this->assertSame(2, $page->viewData('stats')['live']);
+        $this->assertSame(1, $page->viewData('stats')['closing']);
+        $this->assertSame(['Closing job'], $page->viewData('closingSoon')->pluck('title')->all());
+
+        $this->get(route('admin.alumni.opportunities.index', ['status' => 'approved']))
+            ->assertSeeInOrder(['Closing job', 'Later scholarship'])->assertDontSee('Expired job');
+        $this->get(route('admin.alumni.opportunities.index', ['status' => 'expired']))
+            ->assertSee('Expired job')->assertDontSee('Later scholarship');
+        $this->get(route('admin.alumni.opportunities.index', ['status' => 'approved', 'type' => 'scholarship']))
+            ->assertSee('Later scholarship')->assertDontSee('Expired job')->assertDontSee('Waiting internship');
+        $this->get(route('admin.alumni.opportunities.index', ['status' => 'approved', 'q' => 'later']))
+            ->assertSee('Later scholarship')->assertDontSee('Waiting internship');
+
+        $this->get(route('admin.alumni.opportunities.edit', AlumniOpportunity::where('title', 'Closing job')->first()))
+            ->assertOk()->assertSee('Edit opportunity')->assertSee('Closing job');
+    }
 }
