@@ -17,12 +17,62 @@
         .($guardiansWithoutAccount > 0 ? '<br><br><b>'.number_format($guardiansWithoutAccount).'</b> guardians do not have an account yet.' : '');
 @endphp
 
+@push('styles')
+<style>
+.pt-kid-l{font-size:12.5px;line-height:1.35;display:flex;gap:6px;align-items:baseline;max-width:260px}
+.pt-kid-l span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pt-kid-l small{font-size:10.5px;font-weight:600;color:var(--ax-faint);white-space:nowrap}
+.pt-kid-l+.pt-kid-l{margin-top:3px}
+.pt-pf{position:fixed;inset:0;z-index:55}
+.pt-pf-box{position:absolute;top:0;right:0;bottom:0;width:100%;max-width:460px;background:var(--ax-surface);border-left:1px solid var(--ax-border);box-shadow:-30px 0 70px -30px rgba(15,23,42,.45);overflow-y:auto;display:flex;flex-direction:column}
+.pt-pf-in{transition:transform .22s ease}.pt-pf-from{transform:translateX(40px)}.pt-pf-to{transform:translateX(0)}
+.pt-pf-h{display:flex;align-items:center;gap:14px;padding:20px 20px 16px;border-bottom:1px solid var(--ax-border);position:sticky;top:0;background:var(--ax-surface);z-index:1}
+.pt-pf-b{padding:16px 20px;flex:1}
+.pt-pf-facts{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+.pt-pf-facts div{min-width:0;display:flex;flex-direction:column}
+.pt-pf-facts span{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ax-faint)}
+.pt-pf-facts b,.pt-pf-facts a{font-size:13px;font-weight:600;margin-top:2px}
+.pt-pf-facts a{color:var(--ax-accent)}
+.pt-pf-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0 4px}
+.pt-pf-stats div{background:var(--ax-surface-2);border:1px solid var(--ax-border-soft);border-radius:12px;padding:10px 12px}
+.pt-pf-stats b{display:block;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums}
+.pt-pf-stats span{font-size:11px;color:var(--ax-muted)}
+.pt-pf-s{margin-top:18px}
+.pt-pf-st{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ax-muted);margin-bottom:8px}
+.pt-pf-st b{font-size:11px;padding:1px 7px;border-radius:99px;background:var(--ax-surface-3);color:var(--ax-sub);letter-spacing:0}
+.pt-kid{border:1px solid var(--ax-border);border-radius:13px;padding:11px 12px}
+.pt-kid+.pt-kid{margin-top:8px}
+.pt-kid a.pt-row-t:hover{color:var(--ax-accent)}
+.pt-co{margin:9px 0 0 44px;border-top:1px dashed var(--ax-border);padding-top:7px}
+.pt-co-r{display:flex;align-items:center;gap:8px;font-size:12px;padding:3px 0;min-width:0}
+.pt-co-l{font-size:10.5px;font-weight:700;color:var(--ax-faint);text-transform:uppercase;letter-spacing:.04em;min-width:58px}
+.pt-co-n{font-weight:600;color:var(--ax-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+a.pt-co-n:hover{color:var(--ax-accent);text-decoration:underline}
+.pt-co-p{color:var(--ax-faint);white-space:nowrap}
+.pt-dot{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.pt-dot svg{width:12px;height:12px}
+.pt-dot.y{background:var(--ax-green-soft);color:var(--ax-green)}
+.pt-dot.n{background:var(--ax-surface-3);color:var(--ax-faint)}
+</style>
+@endpush
+
 @section('content')
 <div class="ax" x-data="{
     showAdd: false, edit: null,
+    pf: false, pfHtml: '', pfLoading: false, pfId: null,
+    async openProfile(id) {
+        this.pf = true; this.pfId = id; this.pfLoading = true;
+        try {
+            const r = await fetch(@js(url('admin/pta/members')) + '/' + id + '/profile', { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            this.pfHtml = r.ok ? await r.text() : '<div class=\'pt-none\'>Could not load this member.</div>';
+        } catch (e) { this.pfHtml = '<div class=\'pt-none\'>Could not load this member.</div>'; }
+        this.pfLoading = false;
+    },
+    closeProfile() { this.pf = false; this.pfId = null; },
     confirmModal: false, confirmAction: '', confirmTitle: '', confirmMsg: '', confirmBtnText: 'Confirm', confirmBtnClass: '', confirmIcon: 'warning', confirmFormMethod: 'POST',
     showConfirm(a,t,m,btn,cls,icon,method) { this.confirmAction=a; this.confirmTitle=t; this.confirmMsg=m; this.confirmBtnText=btn||'Confirm'; this.confirmBtnClass=cls||''; this.confirmIcon=icon||'warning'; this.confirmFormMethod=method||'POST'; this.confirmModal=true; }
-}" @keydown.escape.window="showAdd = false; edit = null">
+}" @keydown.escape.window="if (edit) { edit = null } else if (confirmModal) { confirmModal = false } else { showAdd = false; closeProfile() }"
+   @if(request('member')) x-init="openProfile({{ (int) request('member') }})" @endif>
 
 <div class="ax-head">
     <div>
@@ -74,7 +124,7 @@
         @if($view)<input type="hidden" name="view" value="{{ $view }}">@endif
         <label class="ax-in">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z"/></svg>
-            <input type="search" name="search" value="{{ request('search') }}" placeholder="Search by name or phone" aria-label="Search members">
+            <input type="search" name="search" value="{{ request('search') }}" placeholder="Search by parent name, phone or child's name" aria-label="Search members">
         </label>
         <select name="role" class="ax-sel {{ request('role') ? 'on' : '' }}" onchange="this.form.submit()" aria-label="Role">
             <option value="">Any role</option>
@@ -127,7 +177,7 @@
             $job   = $m->occupation ?: ($gd?->occupation ?? null);
             $editData = ['url' => route('admin.pta.members.update', $m), 'name' => $name, 'role' => $m->role, 'status' => $m->status, 'occupation' => $m->occupation ?? '', 'workplace' => $m->workplace ?? ''];
         @endphp
-        <tr @click="edit = @js($editData)">
+        <tr @click="openProfile({{ $m->id }})" :class="pfId === {{ $m->id }} && 'sel'">
             <td>
                 <div class="ax-person">
                     <span class="ax-av" style="--h: {{ $hue($name) }}">{{ $initials($name) }}</span>
@@ -141,8 +191,10 @@
                 @if($kids->isEmpty())
                 <span class="ax-sub">—</span>
                 @else
-                <div style="font-size:12.5px">{{ $kids->first() }}</div>
-                @if($kids->count() > 1)<div class="ax-sub">+{{ $kids->count() - 1 }} more</div>@endif
+                @foreach($kids->take(3) as $kid)
+                <div class="pt-kid-l"><span>{{ $kid->full_name }}</span>@if($kid->class_name)<small>{{ $kid->class_name }}</small>@endif</div>
+                @endforeach
+                @if($kids->count() > 3)<div class="ax-sub">and {{ $kids->count() - 3 }} more</div>@endif
                 @endif
             </td>
             <td>
@@ -266,6 +318,16 @@
         </div>
     </form>
     </template>
+</div>
+
+{{-- Member profile drawer --}}
+<div x-show="pf" x-cloak class="pt-pf" x-transition.opacity>
+    <div class="pt-dlg-bg" @click="closeProfile()"></div>
+    <aside class="pt-pf-box" role="dialog" aria-modal="true" aria-label="Member profile"
+           x-show="pf" x-transition:enter="pt-pf-in" x-transition:enter-start="pt-pf-from" x-transition:enter-end="pt-pf-to">
+        <div x-show="pfLoading" class="pt-none" style="padding:60px 20px">Loading…</div>
+        <div x-show="!pfLoading" x-html="pfHtml" style="display:flex;flex-direction:column;min-height:100%"></div>
+    </aside>
 </div>
 
 @include('admin.pta._confirm-modal')

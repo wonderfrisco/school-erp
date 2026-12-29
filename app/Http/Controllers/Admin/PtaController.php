@@ -131,7 +131,12 @@ class PtaController extends Controller
         $members = PtaMember::with('user:id,name,phone,email')
             ->when($request->role, fn($q, $r) => $q->where('role', $r))
             ->when($request->status, fn($q, $s) => $q->where('status', $s))
-            ->when($request->search, fn($q, $s) => $q->whereHas('user', fn($q2) => $q2->where(fn ($w) => $w->where('name', 'like', "%{$s}%")->orWhere('phone', 'like', "%{$s}%"))))
+            // Search matches the parent's name or phone, or the name of one of their children
+            ->when($request->search, fn ($q, $s) => $q->where(fn ($w) => $w
+                ->whereHas('user', fn ($u) => $u->where(fn ($x) => $x->where('name', 'like', "%{$s}%")->orWhere('phone', 'like', "%{$s}%")))
+                ->orWhereIn('user_id', DB::table('guardians')->join('students', 'students.id', '=', 'guardians.student_id')
+                    ->where('guardians.school_id', $schoolId)->whereNotNull('guardians.user_id')
+                    ->where('students.full_name', 'like', "%{$s}%")->select('guardians.user_id'))))
             ->when($view === 'exec', fn ($q) => $q->where('role', '!=', 'member'))
             ->when($view === 'owing', fn ($q) => $q->whereHas('dues', fn ($d) => $d->whereIn('status', ['unpaid', 'partial'])))
             ->when($view === 'nophone', fn ($q) => $q->whereHas('user', $noPhone))
@@ -156,10 +161,11 @@ class PtaController extends Controller
             ->groupBy('member_id')->get()->keyBy('member_id');
         $children = DB::table('guardians')
             ->join('students', 'students.id', '=', 'guardians.student_id')
+            ->leftJoin('classes', 'classes.id', '=', 'students.class_id')
             ->whereIn('guardians.user_id', $members->pluck('user_id')->filter())
             ->where('students.is_active', true)
-            ->select('guardians.user_id', 'students.full_name')
-            ->get()->groupBy('user_id')->map(fn ($rows) => $rows->pluck('full_name')->unique()->values());
+            ->select('guardians.user_id', 'students.id', 'students.full_name', 'classes.name as class_name')
+            ->get()->groupBy('user_id')->map(fn ($rows) => $rows->unique('id')->values());
 
         $parents = User::where('role', 'parent')->where('is_active', true)
             ->whereNotIn('id', PtaMember::select('user_id'))
@@ -181,6 +187,42 @@ class PtaController extends Controller
 
         return view('admin.pta.members', compact('members', 'parents', 'totalActive', 'totalInactive', 'executives', 'guardiansWithoutAccount', 'guardianData',
             'owing', 'attendance', 'children', 'owingMembers', 'noPhoneCount', 'notEnrolled', 'view'));
+    }
+
+    /** Profile panel for one member: children (with the other parents), dues, attendance and gifts. */
+    public function memberProfile(PtaMember $member): View
+    {
+        $member->load('user:id,name,phone,email');
+        $schoolId = $member->school_id;
+
+        $kids = DB::table('guardians')
+            ->join('students', 'students.id', '=', 'guardians.student_id')
+            ->leftJoin('classes', 'classes.id', '=', 'students.class_id')
+            ->where('guardians.school_id', $schoolId)
+            ->where('guardians.user_id', $member->user_id)
+            ->select('students.id', 'students.full_name', 'students.is_active', 'classes.name as class_name', 'guardians.relationship')
+            ->orderByDesc('students.is_active')->orderBy('students.full_name')
+            ->get()->unique('id')->values();
+
+        // Everyone else on record for the same children, and whether they are PTA members
+        $others = DB::table('guardians')
+            ->leftJoin('users', 'users.id', '=', 'guardians.user_id')
+            ->leftJoin('pta_members', fn ($j) => $j->on('pta_members.user_id', '=', 'guardians.user_id')->where('pta_members.school_id', $schoolId))
+            ->whereIn('guardians.student_id', $kids->pluck('id'))
+            ->where(fn ($w) => $w->whereNull('guardians.user_id')->orWhere('guardians.user_id', '!=', $member->user_id))
+            ->select('guardians.student_id', 'guardians.name', 'guardians.relationship', 'guardians.phone_number',
+                'pta_members.id as member_id', 'pta_members.status as member_status')
+            ->get()->groupBy('student_id');
+
+        $dues = PtaDue::with('term:id,name')->where('member_id', $member->id)->orderByDesc('created_at')->get();
+        $attendance = PtaMeetingAttendance::where('member_id', $member->id)
+            ->whereHas('meeting', fn ($q) => $q->where('status', 'completed'))
+            ->with('meeting:id,title,meeting_date')
+            ->get()->sortByDesc(fn ($a) => $a->meeting?->meeting_date)->values();
+        $gifts = PtaDonation::where('member_id', $member->id)->orderByDesc('donation_date')->get();
+        $guardian = DB::table('guardians')->where('user_id', $member->user_id)->whereNotNull('occupation')->value('occupation');
+
+        return view('admin.pta._member-profile', compact('member', 'kids', 'others', 'dues', 'attendance', 'gifts', 'guardian'));
     }
 
     public function searchMembers(Request $request)

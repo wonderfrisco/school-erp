@@ -105,6 +105,15 @@ class PtaModuleSmokeTest extends TestCase
         // member picker search
         $this->getJson(route('admin.pta.members.search', ['q' => '0244000001']))->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $ids[1]);
         $this->getJson(route('admin.pta.members.search'))->assertOk()->assertJsonPath('0.id', $ids[0]); // executives first
+        // member profile panel lists the child and the other parent of that child
+        $kidId = Guardian::where('user_id', $members[1]->user_id)->value('student_id');
+        $kidName = Student::whereKey($kidId)->value('full_name');
+        $other = User::factory()->create(['school_id' => $this->school->id, 'role' => 'parent', 'name' => 'Second Parent']);
+        Guardian::create(['school_id' => $this->school->id, 'student_id' => $kidId, 'user_id' => $other->id, 'name' => 'Second Parent',
+            'phone_number' => '0241112222', 'relationship' => 'mother', 'priority' => 'secondary']);
+        $this->get(route('admin.pta.members.profile', $members[1]))->assertOk()->assertSee($kidName)->assertSee('Second Parent');
+        // the members list can be searched by a child's name
+        $this->get(route('admin.pta.members', ['search' => $kidName]))->assertOk()->assertSee($members[1]->user->name);
         $ok($this->post(route('admin.pta.expenses.store'), ['category' => 'Maintenance', 'amount' => 100, 'expense_date' => today()->toDateString(), 'project_id' => $project->id]), 'store expense');
         $expense = PtaExpense::firstOrFail();
         $ok($this->put(route('admin.pta.expenses.approve', $expense), ['approval_status' => 'approved']), 'approve expense');
