@@ -294,4 +294,38 @@ class AlumniPhase6Test extends TestCase
         $alumniVote->update(['is_open' => false, 'closed_at' => now(), 'published_at' => now()]);
         $this->get(route('alumni.elections.results', ['test-shs', $alumniVote]))->assertOk();
     }
+
+    public function test_communication_page_shows_reach_spend_and_delivery(): void
+    {
+        $this->actingAs($this->admin, 'web');
+        $this->alumnus();
+        $blocked = $this->alumnus();
+        $this->alumnus();
+        $this->alumnus(['phone_number' => null]);
+        $this->alumnus(['graduation_year' => '2018']);
+        $this->alumnus(['graduation_year' => '2018']);
+        app(AlumniCampaignService::class)->optOut($this->school->id, $blocked->phone_number, 'staff');
+
+        $base = ['school_id' => $this->school->id, 'audience' => 'All alumni', 'sent_by' => $this->admin->id];
+        AlumniCampaign::create($base + ['message' => 'Homecoming is on Saturday.', 'recipients' => 10, 'segments' => 2, 'estimated_cost' => 0.60, 'sent_count' => 9, 'status' => 'sent']);
+        AlumniCampaign::create($base + ['message' => 'Dues are now due.', 'recipients' => 3, 'segments' => 1, 'estimated_cost' => 0.09, 'status' => 'queued']);
+
+        $page = $this->get(route('admin.alumni.communication.index', ['year' => '2018']))
+            ->assertOk()->assertSee('90% delivered')->assertSee('Sending…')->assertSee('Homecoming is on Saturday.');
+
+        $stats = $page->viewData('stats');
+        $this->assertSame(6, $stats['active']);
+        $this->assertSame(4, $stats['numbers']);
+        $this->assertSame(1, $stats['no_phone']);
+        $this->assertSame(1, $stats['opted_out']);
+        $this->assertSame(67, $stats['reach_pct']);
+        $this->assertSame(2, $stats['month_msgs']);
+        $this->assertSame(23, $stats['month_sms']);
+        $this->assertSame(90, $stats['delivered']);
+        $this->assertSame(1, $stats['queued']);
+        $this->assertSame('2018', $page->viewData('selectedYear'));
+
+        $y2015 = $page->viewData('reach')->firstWhere('year', '2015');
+        $this->assertSame([4, 2, 1, 1, 50], [$y2015['active'], $y2015['numbers'], $y2015['no_phone'], $y2015['opted_out'], $y2015['pct']]);
+    }
 }

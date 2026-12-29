@@ -56,7 +56,7 @@ class AlumniModuleTest extends TestCase
         $this->actingAs($this->admin)->get(route('admin.alumni.directory.index'))
             ->assertOk()->assertSee('Kofi Mensah');
         $this->actingAs($this->admin)->get(route('admin.alumni.communication.index'))
-            ->assertOk()->assertSee('Send SMS to Alumni');
+            ->assertOk()->assertSee('New message');
     }
 
     public function test_staff_without_alumni_permission_are_forbidden(): void
