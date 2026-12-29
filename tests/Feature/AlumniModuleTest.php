@@ -109,6 +109,24 @@ class AlumniModuleTest extends TestCase
         $this->get(route('admin.alumni.directory.export.excel', ['ids' => [$confirmed->id]]))->assertOk();
     }
 
+    public function test_record_page_shows_history_completeness_classmates_and_duplicates(): void
+    {
+        $a = $this->alumnus(['full_name' => 'Ama Serwaa', 'phone_number' => '0244123456', 'contact_verified_at' => now(), 'email' => 'ama@example.com', 'graduation_year' => '2018']);
+        $this->alumnus(['full_name' => 'Kojo Classmate', 'graduation_year' => '2018']);
+        $this->alumnus(['full_name' => 'Ama Serwaa', 'graduation_year' => '2019']);
+
+        $this->actingAs($this->admin)->get(route('admin.alumni.directory.show', $a))
+            ->assertOk()
+            ->assertSee('Confirmed their phone number with an SMS code')
+            ->assertSee('Profile completeness')
+            ->assertSee('Kojo Classmate')
+            ->assertSee('Possible duplicate')
+            ->assertSee('https://wa.me/233244123456', false);
+
+        // without the finance permission, money is not shown
+        $this->actingAs($this->teacher)->get(route('admin.alumni.directory.show', $a))->assertDontSee('Given to appeals');
+    }
+
     public function test_search_term_cannot_break_out_of_the_alpine_component(): void
     {
         $payload = "';alert(1);'";

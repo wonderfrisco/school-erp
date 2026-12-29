@@ -136,9 +136,101 @@ class DirectoryController extends Controller
     public function show(Alumni $alumni): View
     {
         $this->authorize('view_alumni');
-        $alumni->load(['student:id,full_name', 'house:id,name', 'region:id,name', 'education']);
+        $alumni->load(['student:id,full_name', 'house:id,name', 'region:id,name', 'education', 'mentor', 'offices']);
 
-        return view('admin.alumni.directory.show', compact('alumni'));
+        $canFinance = auth()->user()->can('manage_alumni_finance');
+
+        $dues = $canFinance ? app(\App\Services\AlumniDuesService::class)->duesFor($alumni) : collect();
+        $payments = $canFinance
+            ? $alumni->duePayments()->successful()->with('due:id,title')->latest('paid_at')->limit(10)->get()
+            : collect();
+        $gifts = $canFinance
+            ? $alumni->donations()->successful()->with('project:id,title')->latest('paid_at')->limit(10)->get()
+            : collect();
+        $opportunities = $alumni->opportunities()->latest()->limit(5)->get(['id', 'title', 'type', 'status', 'created_at']);
+
+        // Profile gaps, in the order that matters most to the school
+        $checks = [
+            'Phone confirmed'          => $alumni->isContactVerified(),
+            'Email address'            => filled($alumni->email),
+            'Photo'                    => filled($alumni->profile_photo),
+            'Job or occupation'        => filled($alumni->job_title ?: $alumni->current_occupation),
+            'Industry'                 => filled($alumni->industry),
+            'Where they live'          => filled($alumni->current_location) || filled($alumni->region_id) || filled($alumni->country),
+            'Education after school'   => $alumni->education->isNotEmpty(),
+        ];
+
+        // Records that may be the same person: same phone, or same name in a nearby class
+        $possibleDuplicates = Alumni::confirmed()
+            ->where('id', '!=', $alumni->id)
+            ->where(function ($q) use ($alumni) {
+                if ($alumni->phone_number) {
+                    $q->orWhere('phone_number', $alumni->phone_number);
+                }
+                $q->orWhere(fn ($n) => $n->whereRaw('LOWER(full_name) = ?', [mb_strtolower(trim($alumni->full_name))])
+                    ->whereBetween('graduation_year', [(string) ((int) $alumni->graduation_year - 1), (string) ((int) $alumni->graduation_year + 1)]));
+            })
+            ->limit(3)
+            ->get(['id', 'full_name', 'index_number', 'graduation_year', 'phone_number']);
+
+        $classmates = Alumni::confirmed()->where('id', '!=', $alumni->id)->where('graduation_year', $alumni->graduation_year);
+        $network = [
+            'class'     => (clone $classmates)->count(),
+            'programme' => $alumni->program ? (clone $classmates)->where('program', $alumni->program)->count() : 0,
+            'industry'  => $alumni->industry ? Alumni::confirmed()->where('id', '!=', $alumni->id)->where('industry', $alumni->industry)->count() : 0,
+            'sample'    => (clone $classmates)
+                ->when($alumni->program, fn ($q) => $q->orderByRaw('program = ? DESC', [$alumni->program]))
+                ->orderByRaw('last_login_at IS NULL')->orderByDesc('last_login_at')
+                ->limit(5)->get(['id', 'full_name', 'program', 'job_title', 'current_occupation', 'employer', 'profile_photo']),
+        ];
+
+        return view('admin.alumni.directory.show', [
+            'alumni'             => $alumni,
+            'canFinance'         => $canFinance,
+            'dues'               => $dues,
+            'payments'           => $payments,
+            'gifts'              => $gifts,
+            'givenTotal'         => $canFinance ? round((float) $alumni->donations()->successful()->sum('amount'), 2) : 0,
+            'opportunities'      => $opportunities,
+            'checks'             => $checks,
+            'possibleDuplicates' => $possibleDuplicates,
+            'network'            => $network,
+            'timeline'           => $this->timeline($alumni, $payments, $gifts, $opportunities),
+            'currency'           => school_currency(),
+        ]);
+    }
+
+    /** One alumnus's history, newest first. */
+    private function timeline(Alumni $alumni, $payments, $gifts, $opportunities): \Illuminate\Support\Collection
+    {
+        $source = [
+            Alumni::SOURCE_GRADUATION => 'Became an alumnus on graduating',
+            Alumni::SOURCE_SELF_SIGNUP => 'Joined through the alumni sign-up page',
+            Alumni::SOURCE_IMPORT => 'Imported from a spreadsheet',
+            Alumni::SOURCE_MANUAL => 'Added by staff',
+        ];
+        $events = collect([
+            ['at' => $alumni->created_at, 'icon' => 'joined', 'text' => $source[$alumni->signup_source] ?? 'Record created'],
+            ['at' => $alumni->consent_at, 'icon' => 'shield', 'text' => 'Agreed to how the school uses their details'],
+            ['at' => $alumni->contact_verified_at, 'icon' => 'check', 'text' => 'Confirmed their phone number with an SMS code'],
+            ['at' => $alumni->last_login_at, 'icon' => 'login', 'text' => 'Last signed in to the alumni portal'],
+            ['at' => $alumni->removal_requested_at, 'icon' => 'alert', 'text' => 'Asked for their data to be removed'],
+            ['at' => $alumni->mentor?->created_at, 'icon' => 'mentor', 'text' => 'Offered to mentor students ('.strtolower(\App\Models\AlumniMentor::STATUSES[$alumni->mentor?->status] ?? '').')'],
+        ]);
+        foreach ($payments as $p) {
+            $events->push(['at' => $p->paid_at, 'icon' => 'money', 'text' => 'Paid '.school_currency().' '.number_format((float) $p->amount, 2).' towards '.($p->due?->title ?? 'dues')]);
+        }
+        foreach ($gifts as $g) {
+            $events->push(['at' => $g->paid_at, 'icon' => 'gift', 'text' => 'Gave '.school_currency().' '.number_format((float) $g->amount, 2).' to '.($g->project?->title ?? 'an appeal').($g->is_anonymous ? ' (anonymously)' : '')]);
+        }
+        foreach ($opportunities as $o) {
+            $events->push(['at' => $o->created_at, 'icon' => 'work', 'text' => 'Posted an opportunity: '.$o->title]);
+        }
+        foreach ($alumni->offices as $o) {
+            $events->push(['at' => $o->starts_on ?? $o->created_at, 'icon' => 'star', 'text' => 'Became '.$o->position.($o->graduation_year ? ' for the class of '.$o->graduation_year : ' of the association')]);
+        }
+
+        return $events->filter(fn ($e) => $e['at'])->sortByDesc('at')->values();
     }
 
     public function edit(Alumni $alumni): View|RedirectResponse
