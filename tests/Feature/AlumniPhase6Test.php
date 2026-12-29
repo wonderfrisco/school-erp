@@ -384,4 +384,34 @@ class AlumniPhase6Test extends TestCase
         $this->put(route('admin.alumni.association.settings'), ['alumni_sms_price' => '0.04'])->assertSessionHasNoErrors();
         $this->assertTrue(collect($this->get(route('admin.alumni.settings'))->viewData('checks'))->pluck('done', 'title')['Set your SMS rate']);
     }
+
+    public function test_analytics_figures_money_by_year_and_year_rows(): void
+    {
+        $a = $this->alumnus(['graduation_year' => '2018', 'contact_verified_at' => now(), 'last_login_at' => now()->subMonth()]);
+        $this->alumnus(['graduation_year' => '2018', 'phone_number' => null]);
+        $this->alumnus(['graduation_year' => '2020', 'country' => 'Canada']);
+        $project = AlumniProject::create(['school_id' => $this->school->id, 'title' => 'Lab', 'target_amount' => 100, 'status' => 'active']);
+        $year = (int) now()->format('Y');
+        foreach ([[$year, 300], [$year - 1, 200], [$year - 9, 50]] as [$y, $amt]) {
+            AlumniDonation::create(['school_id' => $this->school->id, 'alumni_project_id' => $project->id, 'alumni_id' => $a->id,
+                'amount' => $amt, 'method' => 'cash', 'status' => 'success', 'paid_at' => "{$y}-03-01"]);
+        }
+
+        $page = $this->actingAs($this->admin, 'web')->get(route('admin.alumni.analytics'))->assertOk()->assertSee('+50% on last year');
+
+        $stats = $page->viewData('stats');
+        $this->assertSame(3, $stats['total']);
+        $this->assertSame(1, $stats['confirmed']);
+        $this->assertSame(1, $stats['active']);
+        $this->assertSame(1, $stats['abroad']);
+        $this->assertEquals(300, $stats['raised_now']);
+        $this->assertEquals(550, $stats['raised_all']);   // older years still count in the total
+        $this->assertCount(6, $page->viewData('money'));
+        $this->assertCount(12, $page->viewData('growth'));
+        $this->assertSame(3, $page->viewData('growth')->last()['total']);
+
+        $y2018 = $page->viewData('yearGroups')->firstWhere('year', '2018');
+        $this->assertSame([2, 50, 50, 50], [$y2018['members'], $y2018['phones'], $y2018['verified'], $y2018['recent']]);
+        $this->assertEquals(550, $y2018['given']);
+    }
 }
