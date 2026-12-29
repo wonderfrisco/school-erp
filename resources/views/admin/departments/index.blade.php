@@ -157,7 +157,7 @@
             </div>
             <div>
                 <label class="form-label">Head of Department (HOD)</label>
-                @include('admin.departments._hod-picker', ['bindDept' => false])
+                @include('admin.partials.staff-picker', ['name' => 'hod_id', 'options' => $hodOptions])
             </div>
             <div class="flex gap-3 justify-end pt-1">
                 <button type="button" @click="open = false" class="btn-secondary">Cancel</button>
@@ -188,7 +188,7 @@
             </div>
             <div>
                 <label class="form-label">Head of Department (HOD)</label>
-                @include('admin.departments._hod-picker', ['bindDept' => true])
+                @include('admin.partials.staff-picker', ['name' => 'hod_id', 'options' => $hodOptions, 'bind' => 'dept.hod_id'])
             </div>
             <div>
                 <label class="flex items-center gap-2 cursor-pointer text-sm text-gray-700 dark:text-gray-300">

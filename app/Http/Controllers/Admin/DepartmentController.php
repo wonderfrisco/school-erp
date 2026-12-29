@@ -24,23 +24,7 @@ class DepartmentController extends Controller
             ->get();
         $staff = Staff::with('user')->where('status', 'active')->orderBy('full_name')->get();
 
-        // Searchable HOD picker. hod_id is a user id, so staff without a login
-        // account are listed but can't be picked.
-        $hodOptions = $staff->map(fn ($s) => [
-            'id'       => $s->user_id ?: 'staff-' . $s->id,
-            'name'     => $s->full_name,
-            'sub'      => collect([$s->staff_number, $s->department])->filter()->implode(' · ') ?: 'Staff',
-            'disabled' => ! $s->user_id,
-        ]);
-        // Keep a current HOD selectable even if they aren't in the list above,
-        // so editing a department never clears its HOD by accident.
-        $listed = $staff->pluck('user_id')->filter()->all();
-        foreach ($departments->pluck('hod')->filter()->unique('id') as $u) {
-            if (! in_array($u->id, $listed, true)) {
-                $hodOptions->push(['id' => $u->id, 'name' => $u->name, 'sub' => 'Current HOD', 'disabled' => false]);
-            }
-        }
-        $hodOptions = $hodOptions->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values();
+        $hodOptions = Staff::pickerOptions($staff, $departments->pluck('hod'));
 
         return view('admin.departments.index', compact('departments', 'staff', 'hodOptions'));
     }

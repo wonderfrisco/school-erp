@@ -416,12 +416,7 @@
                     {{-- Coordinator --}}
                     <div>
                         <label class="form-label">Coordinator <span class="text-gray-400 font-normal">(optional)</span></label>
-                        <select name="coordinator_id" x-model="modal.coordinator_id" class="form-input w-full">
-                            <option value="">— Not assigned —</option>
-                            @foreach($staff as $s)
-                            <option value="{{ $s->user_id }}">{{ $s->full_name }}</option>
-                            @endforeach
-                        </select>
+                        @include('admin.partials.staff-picker', ['name' => 'coordinator_id', 'options' => $coordinatorOptions, 'bind' => 'modal.coordinator_id'])
                     </div>
                 </div>
 

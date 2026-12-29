@@ -459,7 +459,8 @@ class AcademicController extends Controller
         $departments = Department::orderBy('name')->get();
         $staff       = Staff::with('user')->where('status', 'active')->orderBy('full_name')->get();
         $programs    = Program::where('is_active', true)->orderBy('sort_order')->orderBy('name')->get();
-        return view('admin.academic.subjects', compact('subjects', 'departments', 'staff', 'programs'));
+        $coordinatorOptions = Staff::pickerOptions($staff, $subjects->pluck('coordinator'));
+        return view('admin.academic.subjects', compact('subjects', 'departments', 'staff', 'programs', 'coordinatorOptions'));
     }
 
     public function storeSubject(Request $request)

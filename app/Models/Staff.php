@@ -69,4 +69,31 @@ class Staff extends Model {
     public function leaveApplications(): HasMany { return $this->hasMany(LeaveApplication::class); }
     public function leaveBalances(): HasMany     { return $this->hasMany(LeaveBalance::class); }
     public function attendances(): HasMany       { return $this->hasMany(Attendance::class); }
+
+    /**
+     * Options for the searchable staff picker (admin.partials.staff-picker).
+     * The picker posts a user id, so staff without a login account are listed
+     * but disabled. $current: users already assigned (e.g. a HOD who has since
+     * left) stay selectable, so editing a record never clears them by accident.
+     *
+     * @param  \Illuminate\Support\Collection<int, Staff>  $staff
+     * @param  iterable<\App\Models\User>  $current
+     */
+    public static function pickerOptions(\Illuminate\Support\Collection $staff, iterable $current = []): \Illuminate\Support\Collection
+    {
+        $options = $staff->map(fn ($s) => [
+            'id'       => $s->user_id ?: 'staff-' . $s->id,
+            'name'     => $s->full_name,
+            'sub'      => collect([$s->staff_number, $s->department])->filter()->implode(' · ') ?: 'Staff',
+            'disabled' => ! $s->user_id,
+        ]);
+        $listed = $staff->pluck('user_id')->filter()->all();
+        foreach (collect($current)->filter()->unique('id') as $u) {
+            if (! in_array($u->id, $listed, true)) {
+                $options->push(['id' => $u->id, 'name' => $u->name, 'sub' => 'Currently assigned', 'disabled' => false]);
+            }
+        }
+
+        return $options->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values();
+    }
 }

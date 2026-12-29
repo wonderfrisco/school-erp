@@ -1,13 +1,15 @@
 {{--
-    Searchable Head of Department picker. Posts `hod_id` (a user id).
-    $hodOptions: [{id, name, sub, disabled}] built in the controller.
-    $bindDept: true inside the Edit modal, where the parent scope has `dept`.
+    Searchable staff picker (search + select). Posts a user id.
+    $name:    the form field, e.g. hod_id, coordinator_id
+    $options: [{id, name, sub, disabled}] from Staff::pickerOptions()
+    $bind:    optional JS expression in the parent scope holding the current
+              value (e.g. dept.hod_id); the picker follows it when it changes.
 --}}
-<div x-data="hodPicker(@js($hodOptions))"
-     @if(! empty($bindDept)) x-effect="setFrom(dept.hod_id)" @endif
+<div x-data="staffPicker(@js($options))"
+     @if(! empty($bind)) x-effect="setFrom({{ $bind }})" @endif
      @click.outside="open = false" @keydown.escape.stop="open = false"
      class="relative">
-    <input type="hidden" name="hod_id" :value="selectedId">
+    <input type="hidden" name="{{ $name }}" :value="selectedId">
 
     <div class="relative">
         <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z"/></svg>
@@ -17,7 +19,7 @@
                @keydown.enter.prevent="pickActive()"
                class="form-input w-full" style="padding-left:2.25rem;padding-right:2rem"
                :class="selectedId ? 'font-semibold' : ''"
-               placeholder="Search staff by name, staff no. or department…"
+               placeholder="{{ $placeholder ?? 'Search staff…' }}"
                role="combobox" :aria-expanded="open">
         <button type="button" x-show="selectedId || search" @click="clear()" title="Clear"
                 class="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-red-400">
@@ -40,15 +42,15 @@
         </template>
         <div x-show="filtered.length === 0" class="px-3 py-3 text-sm text-gray-400 text-center">No staff match “<span x-text="search"></span>”</div>
     </div>
-    @if(collect($hodOptions)->contains('disabled', true))
-    <p class="text-xs text-gray-400 mt-1">Greyed-out staff have no login account yet, so they can't be HOD. Give them one under Users.</p>
+    @if(collect($options)->contains('disabled', true))
+    <p class="text-xs text-gray-400 mt-1">Greyed-out staff have no login account yet, so they can't be picked. Give them one under Users.</p>
     @endif
 </div>
 
 @once
 @push('scripts')
 <script>
-function hodPicker(items) {
+function staffPicker(items) {
     return {
         items, search: '', open: false, selectedId: '', selectedName: '', active: 0,
         get filtered() {
