@@ -88,6 +88,27 @@ class AlumniModuleTest extends TestCase
             ->assertJsonPath('0.phone_number', '0244111222');
     }
 
+    public function test_directory_quick_views_instant_search_and_export_selected(): void
+    {
+        $confirmed = $this->alumnus(['full_name' => 'Ama Confirmed', 'phone_number' => '0244111111', 'contact_verified_at' => now()]);
+        $this->alumnus(['full_name' => 'Yaw Unconfirmed', 'phone_number' => '0244222222']);
+        $this->alumnus(['full_name' => 'Esi Nophone', 'phone_number' => null, 'email' => 'esi@example.com']);
+        $this->actingAs($this->admin);
+
+        $this->get(route('admin.alumni.directory.index', ['view' => 'verified']))
+            ->assertOk()->assertSee('Ama Confirmed')->assertDontSee('Yaw Unconfirmed');
+        $this->get(route('admin.alumni.directory.index', ['view' => 'no_phone']))
+            ->assertOk()->assertSee('Esi Nophone')->assertDontSee('Ama Confirmed');
+        $this->get(route('admin.alumni.directory.index', ['view' => 'bogus', 'sort' => 'name']))->assertOk();
+
+        // search also matches email and phone; the partial is just the results block
+        $this->get(route('admin.alumni.directory.index', ['search' => 'esi@example', '_partial' => 1]))
+            ->assertOk()->assertSee('Esi Nophone')->assertDontSee('<html', false);
+        $this->get(route('admin.alumni.directory.index', ['search' => '0244222222']))->assertSee('Yaw Unconfirmed');
+
+        $this->get(route('admin.alumni.directory.export.excel', ['ids' => [$confirmed->id]]))->assertOk();
+    }
+
     public function test_search_term_cannot_break_out_of_the_alpine_component(): void
     {
         $payload = "';alert(1);'";
@@ -97,8 +118,8 @@ class AlumniModuleTest extends TestCase
             ->assertOk();
 
         // Old code rendered search: '&#039;;alert(1);&#039;' which the browser decodes back to a quote.
-        $this->assertStringNotContainsString("search: '&#039;", $response->getContent());
-        $this->assertStringContainsString("search: '\\u0027;alert(1);\\u0027'", $response->getContent());
+        $this->assertStringNotContainsString("q: '&#039;", $response->getContent());
+        $this->assertStringContainsString("q: '\\u0027;alert(1);\\u0027'", $response->getContent());
     }
 
     public function test_create_form_saves_the_phone_number(): void

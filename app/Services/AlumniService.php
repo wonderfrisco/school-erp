@@ -27,7 +27,7 @@ class AlumniService
      * The search clause is grouped so "name OR index number" cannot escape the
      * year/programme filters (previously `A OR B AND year` returned every year).
      *
-     * @param  array{search?: ?string, year?: mixed, program?: ?string, industry?: ?string, removal?: mixed}  $filters
+     * @param  array{search?: ?string, year?: mixed, program?: ?string, industry?: ?string, removal?: mixed, view?: ?string, sort?: ?string, ids?: mixed}  $filters
      */
     public function filteredQuery(array $filters): Builder
     {
@@ -35,17 +35,39 @@ class AlumniService
         $year    = $filters['year'] ?? null;
         $program = $filters['program'] ?? null;
 
-        return Alumni::confirmed()
+        $query = Alumni::confirmed()
             ->when($search !== '', fn (Builder $q) => $q->where(function (Builder $s) use ($search) {
                 $s->where('full_name', 'like', "%{$search}%")
-                  ->orWhere('index_number', 'like', "%{$search}%");
+                  ->orWhere('index_number', 'like', "%{$search}%")
+                  ->orWhere('phone_number', 'like', "%{$search}%")
+                  ->orWhere('email', 'like', "%{$search}%")
+                  ->orWhere('employer', 'like', "%{$search}%");
             }))
             ->when($year, fn (Builder $q) => $q->where('graduation_year', $year))
             ->when($program, fn (Builder $q) => $q->where('program', $program))
             ->when($filters['industry'] ?? null, fn (Builder $q, $industry) => $q->where('industry', $industry))
             ->when($filters['removal'] ?? null, fn (Builder $q) => $q->whereNotNull('removal_requested_at'))
-            ->orderByDesc('graduation_year')
-            ->orderBy('full_name');
+            ->when($filters['ids'] ?? null, fn (Builder $q, $ids) => $q->whereIn('id', (array) $ids));
+
+        // Quick views
+        match ($filters['view'] ?? null) {
+            'verified'  => $query->whereNotNull('contact_verified_at'),
+            'unverified' => $query->whereNull('contact_verified_at')->whereNotNull('phone_number')->where('phone_number', '!=', ''),
+            'no_phone'  => $query->where(fn (Builder $q) => $q->whereNull('phone_number')->orWhere('phone_number', '')),
+            'portal'    => $query->whereNotNull('user_id')->whereNotNull('last_login_at'),
+            'never'     => $query->whereNull('last_login_at'),
+            'listed'    => $query->where('status', Alumni::STATUS_ACTIVE)->where('directory_visible', true),
+            'recent'    => $query->where('created_at', '>=', now()->subDays(30)),
+            default     => null,
+        };
+
+        return match ($filters['sort'] ?? null) {
+            'name'     => $query->orderBy('full_name'),
+            'oldest'   => $query->orderBy('graduation_year')->orderBy('full_name'),
+            'added'    => $query->orderByDesc('created_at')->orderByDesc('id'),
+            'active'   => $query->orderByRaw('last_login_at IS NULL')->orderByDesc('last_login_at'),
+            default    => $query->orderByDesc('graduation_year')->orderBy('full_name'),
+        };
     }
 
     /**

@@ -17,21 +17,50 @@ class DirectoryController extends Controller
 {
     public function __construct(private AlumniService $alumni) {}
 
+    /** Views, sorts and filters the directory understands, read from the query string. */
+    public const VIEWS = [
+        ''           => 'Everyone',
+        'verified'   => 'Phone confirmed',
+        'unverified' => 'Phone not confirmed',
+        'no_phone'   => 'No phone',
+        'portal'     => 'Used the portal',
+        'never'      => 'Never signed in',
+        'recent'     => 'Added in 30 days',
+    ];
+
+    public const SORTS = [
+        ''       => 'Newest class first',
+        'oldest' => 'Oldest class first',
+        'name'   => 'Name A–Z',
+        'added'  => 'Recently added',
+        'active' => 'Recently active',
+    ];
+
+    private function filters(Request $request): array
+    {
+        $view = (string) $request->input('view', '');
+        $sort = (string) $request->input('sort', '');
+
+        return [
+            'search'   => trim((string) $request->input('search', '')),
+            'year'     => $request->input('year') ?: null,
+            'program'  => $request->input('program') ?: null,
+            'industry' => $request->input('industry') ?: null,
+            'removal'  => $request->boolean('removal'),
+            'view'     => array_key_exists($view, self::VIEWS) ? $view : '',
+            'sort'     => array_key_exists($sort, self::SORTS) ? $sort : '',
+        ];
+    }
+
     public function index(Request $request)
     {
         $this->authorize('view_alumni');
 
-        $filters = [
-            'search'   => trim((string) $request->input('search', '')),
-            'year'     => $request->input('year'),
-            'program'  => $request->input('program'),
-            'industry' => $request->input('industry'),
-            'removal'  => $request->boolean('removal'),
-        ];
+        $filters = $this->filters($request);
         $query = $this->alumni->filteredQuery($filters);
 
-        // JSON branch for live search
-        if ($request->ajax()) {
+        // JSON branch for live search (kept for API-style callers)
+        if ($request->ajax() && ! $request->boolean('_partial')) {
             $rows = $query->limit(50)->get(['id', 'full_name', 'index_number', 'graduation_year', 'program', 'phone_number']);
 
             return response()->json($rows->map(fn (Alumni $a) => [
@@ -47,15 +76,38 @@ class DirectoryController extends Controller
             ]));
         }
 
-        return view('admin.alumni.directory.index', [
-            'alumni'     => $query->paginate(config('school-erp.pagination', 20))->withQueryString(),
-            'search'     => $filters['search'],
-            'yearFilter' => $filters['year'],
-            'progFilter' => $filters['program'],
-            'removalFilter' => $filters['removal'],
+        $perPage = in_array((int) $request->input('per'), [25, 50, 100], true) ? (int) $request->input('per') : 25;
+        $alumni = $query
+            ->with('region:id,name')
+            ->withCount('education')
+            ->paginate($perPage)
+            ->withQueryString();
+
+        $data = [
+            'alumni'  => $alumni,
+            'filters' => $filters,
+            'perPage' => $perPage,
+        ];
+
+        // Instant search: just the results block
+        if ($request->boolean('_partial')) {
+            return view('admin.alumni.directory._results', $data);
+        }
+
+        // How many alumni each quick view holds, given the other filters
+        $base = array_merge($filters, ['view' => '', 'sort' => '']);
+        $viewCounts = collect(self::VIEWS)->keys()
+            ->mapWithKeys(fn ($v) => [$v => $this->alumni->filteredQuery(array_merge($base, ['view' => $v]))->reorder()->count()])
+            ->all();
+
+        return view('admin.alumni.directory.index', $data + [
+            'viewCounts' => $viewCounts,
             'stats'      => $this->alumni->stats(),
-            'years'      => $this->alumni->years(),
+            'years'      => \App\Models\Alumni::confirmed()->selectRaw('graduation_year, COUNT(*) as total')
+                ->groupBy('graduation_year')->orderByDesc('graduation_year')->pluck('total', 'graduation_year'),
             'programmes' => $this->alumni->programmes(),
+            'industries' => \App\Models\Alumni::confirmed()->whereNotNull('industry')->where('industry', '!=', '')
+                ->distinct()->orderBy('industry')->pluck('industry'),
         ]);
     }
 
@@ -132,16 +184,17 @@ class DirectoryController extends Controller
     {
         $this->authorize('view_alumni');
 
-        $alumni = $this->alumni->filteredQuery([
-            'search'  => trim((string) $request->input('search', '')),
-            'year'    => $request->input('year'),
-            'program' => $request->input('program'),
-        ])->limit(2000)->get();
+        $filters = $this->filters($request);
+        $ids = array_filter(array_map('intval', (array) $request->input('ids', [])));
+        if ($ids) {
+            $filters = ['ids' => array_slice($ids, 0, 2000)];
+        }
+        $alumni = $this->alumni->filteredQuery($filters)->limit(2000)->get();
 
         // Exports carry phone numbers: keep a record of who took one.
         try {
             app(\App\Services\AuditService::class)->log('alumni.exported', null, null, [
-                'rows' => $alumni->count(), 'filters' => $request->only(['search', 'year', 'program']),
+                'rows' => $alumni->count(), 'filters' => array_filter($filters),
             ], "Exported {$alumni->count()} alumni records to Excel");
         } catch (\Throwable $e) {}
 

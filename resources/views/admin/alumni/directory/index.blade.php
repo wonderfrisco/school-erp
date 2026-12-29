@@ -1,410 +1,247 @@
 @extends('layouts.app')
-@section('page_title','Alumni Directory')
+@section('page_title', 'Alumni Directory')
+
+@include('admin.alumni._styles')
+
+@php
+    $views = \App\Http\Controllers\Admin\Alumni\DirectoryController::VIEWS;
+    $sorts = \App\Http\Controllers\Admin\Alumni\DirectoryController::SORTS;
+    $keep = fn (array $over = [], array $drop = []) => route('admin.alumni.directory.index',
+        array_filter(array_merge(request()->except(array_merge(['page', '_partial'], $drop)), $over), fn ($v) => $v !== null && $v !== ''));
+    $chips = array_filter([
+        'search'   => $filters['search'] !== '' ? '“'.$filters['search'].'”' : null,
+        'year'     => $filters['year'] ? 'Class of '.$filters['year'] : null,
+        'program'  => $filters['program'],
+        'industry' => $filters['industry'],
+        'removal'  => $filters['removal'] ? 'Asked for removal' : null,
+        'view'     => $filters['view'] !== '' ? $views[$filters['view']] : null,
+    ]);
+@endphp
 
 @section('content')
-<div class="space-y-5" x-data="{
-    search: @js($search),
-    year: @js((string) ($yearFilter ?? '')),
-    program: @js((string) ($progFilter ?? '')),
-    results: [],
-    total: {{ $alumni->total() }},
-    loading: false,
-    liveMode: false,
-    timer: null,
-    init() {
-        // Switch to live mode once the user starts typing
-        this.$watch('search', v  => { if(v.length>0||this.liveMode) this.doLive(); });
-        this.$watch('year',    () => { if(this.liveMode) this.doLive(); else this.submitForm(); });
-        this.$watch('program', () => { if(this.liveMode) this.doLive(); else this.submitForm(); });
-    },
-    doLive() {
-        this.liveMode = true;
-        clearTimeout(this.timer);
-        if (!this.search.trim() && !this.year && !this.program) {
-            this.liveMode = false;
-            this.results  = [];
-            return;
-        }
-        this.timer = setTimeout(() => this.fetch(), 280);
-    },
-    async fetch() {
-        this.loading = true;
-        try {
-            const p = new URLSearchParams();
-            if (this.search)  p.set('search',  this.search);
-            if (this.year)    p.set('year',     this.year);
-            if (this.program) p.set('program',  this.program);
-            const res  = await fetch('{{ route('admin.alumni.directory.index') }}?' + p.toString(), {
-                headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
-            });
-            this.results = await res.json();
-            this.total   = this.results.length;
-        } catch {}
-        this.loading = false;
-    },
-    clearAll() { this.search=''; this.year=''; this.program=''; this.liveMode=false; this.results=[]; this.total={{ $alumni->total() }}; },
-    submitForm() { document.getElementById('alumniFilterForm')?.submit(); }
-}">
+<div class="ax" x-data="axDirectory()" x-init="boot()"
+     @keydown.window="hotkey($event)">
 
 {{-- ── Header ── --}}
-<div class="flex items-start justify-between gap-4 flex-wrap">
+<div class="ax-head">
     <div>
-        <h1 class="text-xl font-bold text-gray-900 dark:text-white tracking-tight">Alumni Directory</h1>
-        <p class="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Manage and track school graduates</p>
+        <div class="ax-eyebrow"><a href="{{ route('admin.alumni.overview') }}">Alumni</a></div>
+        <h1 class="ax-title">Directory</h1>
+        <div class="ax-head-sub">
+            <b>{{ number_format($stats['total']) }}</b> alumni across <b>{{ number_format($stats['cohorts']) }}</b> year groups
+            @if($stats['total']) · <b>{{ (int) round($stats['with_phone'] / max($stats['total'], 1) * 100) }}%</b> reachable by SMS @endif
+        </div>
     </div>
-    <div class="flex gap-2 flex-wrap">
+    <div class="ax-tools">
         @can('send_alumni_messages')
-        <a href="{{ route('admin.alumni.communication.index', array_filter(['year' => $yearFilter])) }}"
-                class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/10 transition-colors">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
-            </svg>
-            Send SMS
+        <a href="{{ route('admin.alumni.communication.index', array_filter(['year' => $filters['year']])) }}" class="ax-tb">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+            {{ $filters['year'] ? 'SMS class of '.$filters['year'] : 'Send SMS' }}
         </a>
         @endcan
-        <a href="{{ route('admin.alumni.directory.export.excel', request()->only('search','year','program')) }}"
-           class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/10 transition-colors">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+        <a :href="exportUrl()" href="{{ route('admin.alumni.directory.export.excel', request()->except('page', '_partial')) }}" class="ax-tb" title="Exports the alumni that match the current filters (up to 2,000)">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
             Export
         </a>
         @can('manage_alumni')
-        <a href="{{ route('admin.alumni.directory.create') }}"
-           class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition-colors">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
-            </svg>
-            Add Alumni
+        <a href="{{ route('admin.alumni.import.index') }}" class="ax-tb">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            Import
+        </a>
+        <a href="{{ route('admin.alumni.directory.create') }}" class="ax-tb ax-tb-primary">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+            Add alumni
         </a>
         @endcan
     </div>
 </div>
 
-{{-- ── KPI Strip ── --}}
-<div class="grid grid-cols-3 gap-3">
-    @php
-    $kpis = [
-        ['Total Alumni',     $stats['total'],      'text-gray-900 dark:text-white',           'bg-gray-50 dark:bg-white/5',           'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z'],
-        [date('Y').' Cohort', $stats['this_year'], 'text-violet-600 dark:text-violet-400',    'bg-violet-50 dark:bg-violet-500/10',   'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z'],
-        ['Contactable',      $stats['with_phone'],  'text-emerald-600 dark:text-emerald-400',   'bg-emerald-50 dark:bg-emerald-500/10', 'M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z'],
-    ];
-    @endphp
-    @foreach($kpis as [$lbl, $val, $valCls, $bg, $icon])
-    <div class="rounded-2xl {{ $bg }} border border-gray-100 dark:border-white/8 p-4 flex items-center gap-3">
-        <div class="w-9 h-9 rounded-xl bg-white/60 dark:bg-black/20 flex items-center justify-center flex-shrink-0">
-            <svg class="w-4 h-4 {{ $valCls }}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                <path stroke-linecap="round" stroke-linejoin="round" d="{{ $icon }}"/>
-            </svg>
-        </div>
-        <div>
-            <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wide">{{ $lbl }}</p>
-            <p class="text-2xl font-black {{ $valCls }} tabular-nums leading-tight">{{ number_format($val) }}</p>
-        </div>
-    </div>
+{{-- ── Quick views ── --}}
+<nav class="ax-views" aria-label="Quick views">
+    @foreach($views as $key => $label)
+    <a href="{{ $keep(['view' => $key]) }}" class="ax-view {{ $filters['view'] === $key ? 'on' : '' }}">
+        {{ $label }} <b>{{ number_format($viewCounts[$key] ?? 0) }}</b>
+    </a>
     @endforeach
-</div>
-
-{{-- ── Main card ── --}}
-<div class="card p-0 overflow-hidden">
-
-    {{-- Cohort year tabs --}}
-    @if($years->isNotEmpty())
-    <div class="px-5 pt-4 pb-0 flex items-center gap-2 flex-wrap border-b border-gray-100 dark:border-white/5">
-        <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wide mr-1 mb-4">Cohort</span>
-        <button @click="year=''; program=''; search=''; liveMode=false; submitForm()"
-                class="px-3 py-1.5 rounded-full text-xs font-semibold mb-4 transition-all {{ !$yearFilter ? 'bg-emerald-600 text-white shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200' }}">
-            All
-        </button>
-        @foreach($years as $yr)
-        <a href="{{ route('admin.alumni.directory.index', array_merge(request()->except('year','page'), ['year'=>$yr])) }}"
-           class="px-3 py-1.5 rounded-full text-xs font-semibold mb-4 transition-all {{ $yearFilter == $yr ? 'bg-emerald-600 text-white shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/8' }}">
-            {{ $yr }}
-        </a>
-        @endforeach
-    </div>
+    @if($stats['removal_requests'] || $filters['removal'])
+    <a href="{{ $filters['removal'] ? $keep([], ['removal']) : $keep(['removal' => 1]) }}" class="ax-view {{ $filters['removal'] ? 'on' : 'warn' }}">
+        Asked for removal <b>{{ number_format($stats['removal_requests']) }}</b>
+    </a>
     @endif
+</nav>
 
-    {{-- Filter toolbar --}}
-    <form method="GET" id="alumniFilterForm" class="px-5 py-3 border-b border-gray-100 dark:border-white/5 flex flex-wrap items-center gap-3">
-        @if(request('industry'))<input type="hidden" name="industry" value="{{ request('industry') }}">@endif
-        @if($removalFilter)<input type="hidden" name="removal" value="1">@endif
+<div class="ax-card" style="overflow:hidden">
+    {{-- ── Filters ── --}}
+    <form method="GET" action="{{ route('admin.alumni.directory.index') }}" class="ax-bar" x-ref="form" @submit.prevent="submitFilters()">
+        <input type="hidden" name="view" value="{{ $filters['view'] }}">
+        @if($filters['removal'])<input type="hidden" name="removal" value="1">@endif
+        <input type="hidden" name="per" value="{{ $perPage }}">
 
-        {{-- Live search --}}
-        <div class="relative flex-1 min-w-52 max-w-sm">
-            <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none transition-colors z-10"
-                 :class="search ? 'text-emerald-500' : 'text-gray-400'"
-                 fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-            </svg>
-            <input type="text" name="search" x-model="search"
-                   placeholder="Search by name or index number…"
-                   class="form-input h-9 text-sm w-full transition-all"
-                   style="padding-left:2.25rem;padding-right:2rem;"
-                   :class="search ? 'border-emerald-400 dark:border-emerald-500/50 ring-1 ring-emerald-400/20' : ''"
-                   autocomplete="off" spellcheck="false">
-            <button x-show="search" type="button" @click="search=''; doLive()" x-cloak
-                    class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors p-0.5 rounded-full hover:bg-gray-100 dark:hover:bg-white/10">
-                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-            </button>
-        </div>
+        <label class="ax-in">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+            <input type="search" name="search" x-ref="q" x-model="q" @input="searchSoon()" @keydown.escape="q=''; searchNow()"
+                   placeholder="Search alumni…" title="Searches name, index number, phone, email and employer" autocomplete="off" spellcheck="false" aria-label="Search alumni">
+            <span class="ax-in-k" x-show="!q">/</span>
+        </label>
 
-        {{-- Programme filter --}}
+        <select name="year" class="ax-sel {{ $filters['year'] ? 'on' : '' }}" @change="submitFilters()" aria-label="Class">
+            <option value="">All classes</option>
+            @foreach($years as $y => $n)
+            <option value="{{ $y }}" @selected((string) $filters['year'] === (string) $y)>Class of {{ $y }} ({{ $n }})</option>
+            @endforeach
+        </select>
+
         @if($programmes->isNotEmpty())
-        <select name="program" x-model="program" class="form-input h-9 text-sm pr-8 min-w-40">
+        <select name="program" class="ax-sel {{ $filters['program'] ? 'on' : '' }}" @change="submitFilters()" aria-label="Programme">
             <option value="">All programmes</option>
-            @foreach($programmes as $prog)
-            <option value="{{ $prog }}" {{ $progFilter === $prog ? 'selected' : '' }}>{{ $prog }}</option>
+            @foreach($programmes as $p)
+            <option value="{{ $p }}" @selected($filters['program'] === $p)>{{ $p }}</option>
             @endforeach
         </select>
         @endif
 
-        {{-- Result count / loading --}}
-        <div class="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-            <svg x-show="loading" class="w-4 h-4 text-emerald-500 animate-spin" fill="none" viewBox="0 0 24 24">
-                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
-                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
-            </svg>
-            <span x-show="!loading">
-                <span class="font-semibold text-gray-800 dark:text-gray-200" x-text="liveMode ? results.length : {{ $alumni->total() }}"></span>
-                alumni
-            </span>
-        </div>
-
-        {{-- Clear all filters --}}
-        @if($search || $yearFilter || $progFilter || request('industry') || $removalFilter)
-        <a href="{{ route('admin.alumni.directory.index') }}"
-           class="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 underline-offset-2 hover:underline whitespace-nowrap">
-            Clear filters
-        </a>
+        @if($industries->isNotEmpty())
+        <select name="industry" class="ax-sel {{ $filters['industry'] ? 'on' : '' }}" @change="submitFilters()" aria-label="Industry">
+            <option value="">All industries</option>
+            @foreach($industries as $i)
+            <option value="{{ $i }}" @selected($filters['industry'] === $i)>{{ $i }}</option>
+            @endforeach
+        </select>
         @endif
+
+        <select name="sort" class="ax-sel" @change="submitFilters()" aria-label="Sort">
+            @foreach($sorts as $k => $label)
+            <option value="{{ $k }}" @selected($filters['sort'] === $k)>{{ $label }}</option>
+            @endforeach
+        </select>
+
+        <div class="ax-seg" role="group" aria-label="Layout">
+            <button type="button" :class="layout==='table' && 'on'" @click="setLayout('table')" title="Table">
+                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+            </button>
+            <button type="button" :class="layout==='cards' && 'on'" @click="setLayout('cards')" title="Cards">
+                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM14 5a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zM14 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"/></svg>
+            </button>
+        </div>
     </form>
 
-    {{-- Active filter chips --}}
-    @if($search || $yearFilter || $progFilter || request('industry') || $removalFilter)
-    <div class="px-5 py-2 border-b border-gray-100 dark:border-white/5 flex flex-wrap gap-2">
-        @if($search)
-        <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/25">
-            <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-            "{{ $search }}"
-            <a href="{{ route('admin.alumni.directory.index', array_merge(request()->except('search','page'))) }}" class="ml-0.5 opacity-60 hover:opacity-100">✕</a>
+    @if($chips)
+    <div class="ax-chips">
+        @foreach($chips as $key => $label)
+        <span class="ax-chip">{{ $label }}
+            <a href="{{ $keep([], [$key]) }}" aria-label="Remove filter"><svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></a>
         </span>
-        @endif
-        @if($yearFilter)
-        <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/25">
-            Cohort {{ $yearFilter }}
-            <a href="{{ route('admin.alumni.directory.index', array_merge(request()->except('year','page'))) }}" class="ml-0.5 opacity-60 hover:opacity-100">✕</a>
-        </span>
-        @endif
-        @if(request('industry'))
-        <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/25">
-            {{ request('industry') }}
-            <a href="{{ route('admin.alumni.directory.index', request()->except('industry','page')) }}" class="ml-0.5 opacity-60 hover:opacity-100">✕</a>
-        </span>
-        @endif
-        @if($removalFilter)
-        <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-500/25">
-            Asked for removal
-            <a href="{{ route('admin.alumni.directory.index', request()->except('removal','page')) }}" class="ml-0.5 opacity-60 hover:opacity-100">✕</a>
-        </span>
-        @endif
-        @if($progFilter)
-        <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/25">
-            {{ $progFilter }}
-            <a href="{{ route('admin.alumni.directory.index', array_merge(request()->except('program','page'))) }}" class="ml-0.5 opacity-60 hover:opacity-100">✕</a>
-        </span>
-        @endif
+        @endforeach
+        <a href="{{ route('admin.alumni.directory.index') }}" class="ax-clearall">Clear all</a>
     </div>
     @endif
 
-    {{-- Table — server-rendered rows (hidden in live mode) --}}
-    <div x-show="!liveMode">
-        @if($alumni->isNotEmpty())
-        <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-                <thead class="bg-gray-50 dark:bg-white/[0.02] border-b border-gray-100 dark:border-white/5">
-                    <tr>
-                        <th class="px-5 py-3 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Alumni</th>
-                        <th class="px-4 py-3 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Index No.</th>
-                        <th class="px-4 py-3 text-center text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Cohort</th>
-                        <th class="px-4 py-3 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider hidden sm:table-cell">Programme</th>
-                        <th class="px-4 py-3 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider hidden lg:table-cell">Occupation</th>
-                        <th class="px-4 py-3 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider hidden md:table-cell">Phone</th>
-                        <th class="px-5 py-3 text-right text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Actions</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-50 dark:divide-white/[0.04]">
-                    @foreach($alumni as $a)
-                    @php $initial = strtoupper(substr($a->full_name, 0, 1)); @endphp
-                    <tr class="hover:bg-gray-50/60 dark:hover:bg-white/[0.02] transition-colors group cursor-pointer"
-                        onclick="window.location='{{ route('admin.alumni.directory.show', $a) }}'">
-                        <td class="px-5 py-3.5">
-                            <div class="flex items-center gap-3">
-                                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-100 to-indigo-100 dark:from-violet-900/30 dark:to-indigo-900/30 text-violet-700 dark:text-violet-400 flex items-center justify-center text-sm font-bold flex-shrink-0">
-                                    {{ $initial }}
-                                </div>
-                                <div>
-                                    <p class="font-semibold text-gray-900 dark:text-white text-sm leading-tight">{{ $a->full_name }}</p>
-                                    @if($a->current_location)
-                                    <p class="text-[11px] text-gray-400 mt-0.5 flex items-center gap-1">
-                                        <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-                                        {{ $a->current_location }}
-                                    </p>
-                                    @endif
-                                </div>
-                            </div>
-                        </td>
-                        <td class="px-4 py-3.5">
-                            <span class="font-mono text-xs text-gray-500 dark:text-gray-400">{{ $a->index_number }}</span>
-                        </td>
-                        <td class="px-4 py-3.5 text-center">
-                            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-violet-100 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300">
-                                {{ $a->graduation_year }}
-                            </span>
-                        </td>
-                        <td class="px-4 py-3.5 hidden sm:table-cell">
-                            @if($a->program)
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-100 dark:border-blue-500/20">
-                                {{ $a->program }}
-                            </span>
-                            @else
-                            <span class="text-gray-300 dark:text-gray-600">—</span>
-                            @endif
-                        </td>
-                        <td class="px-4 py-3.5 hidden lg:table-cell">
-                            <span class="text-sm text-gray-600 dark:text-gray-400">{{ $a->current_occupation ?? '—' }}</span>
-                        </td>
-                        <td class="px-4 py-3.5 hidden md:table-cell">
-                            @if($a->phone_number)
-                            <a href="tel:{{ $a->phone_number }}" onclick="event.stopPropagation()"
-                               class="text-sm text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1">
-                                <svg class="w-3 h-3 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/></svg>
-                                {{ $a->phone_number }}
-                            </a>
-                            @else
-                            <span class="text-gray-300 dark:text-gray-600">—</span>
-                            @endif
-                        </td>
-                        <td class="px-5 py-3.5 text-right" onclick="event.stopPropagation()">
-                            <div class="flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <a href="{{ route('admin.alumni.directory.show', $a) }}" title="View profile"
-                                   class="w-8 h-8 inline-flex items-center justify-center rounded-lg text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-500/10 transition-colors">
-                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-                                </a>
-                                @can('manage_alumni')
-                                <a href="{{ route('admin.alumni.directory.edit', $a) }}" title="Edit"
-                                   class="w-8 h-8 inline-flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors">
-                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-                                </a>
-                                @endcan
-                            </div>
-                        </td>
-                    </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </div>
-
-        @if($alumni->hasPages())
-        <div class="px-5 py-3 border-t border-gray-100 dark:border-white/5">
-            {{ $alumni->withQueryString()->links() }}
-        </div>
-        @endif
-
-        @else
-        {{-- Empty state --}}
-        <div class="py-20 text-center">
-            <div class="w-16 h-16 rounded-2xl bg-violet-50 dark:bg-violet-500/10 flex items-center justify-center mx-auto mb-4">
-                <svg class="w-8 h-8 text-violet-400 dark:text-violet-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
-                </svg>
-            </div>
-            @if($search || $yearFilter || $progFilter || request('industry') || $removalFilter)
-            <p class="text-sm font-semibold text-gray-700 dark:text-gray-200">No alumni match your filters</p>
-            <p class="text-xs text-gray-400 mt-1">Try adjusting or <a href="{{ route('admin.alumni.directory.index') }}" class="text-emerald-600 hover:underline">clearing the filters</a>.</p>
-            @else
-            <p class="text-sm font-semibold text-gray-700 dark:text-gray-200">No alumni records yet</p>
-            <p class="text-xs text-gray-400 mt-1">Graduate a final-year class to create alumni records automatically.</p>
-            <a href="{{ route('admin.alumni.directory.create') }}" class="inline-flex items-center gap-2 mt-4 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                Add manually
-            </a>
-            @endif
-        </div>
-        @endif
+    {{-- ── Results (replaced in place by instant search and paging) ── --}}
+    <div x-ref="results" :class="busy && 'ax-busy'" @click="pageLink($event)">
+        @include('admin.alumni.directory._results')
     </div>
+</div>
 
-    {{-- Live search results --}}
-    <div x-show="liveMode" x-cloak>
-        <div x-show="loading" class="py-12 text-center">
-            <svg class="w-8 h-8 text-emerald-500 animate-spin mx-auto" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
-        </div>
-        <div x-show="!loading && results.length === 0" class="py-12 text-center">
-            <p class="text-sm font-semibold text-gray-500 dark:text-gray-400">No alumni match "<span x-text="search"></span>"</p>
-        </div>
-        <div x-show="!loading && results.length > 0" class="overflow-x-auto">
-            <table class="w-full text-sm">
-                <thead class="bg-gray-50 dark:bg-white/[0.02] border-b border-gray-100 dark:border-white/5">
-                    <tr>
-                        <th class="px-5 py-3 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Alumni</th>
-                        <th class="px-4 py-3 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Index No.</th>
-                        <th class="px-4 py-3 text-center text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Cohort</th>
-                        <th class="px-4 py-3 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider hidden sm:table-cell">Programme</th>
-                        <th class="px-4 py-3 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider hidden md:table-cell">Phone</th>
-                        <th class="px-5 py-3 text-right text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Actions</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-50 dark:divide-white/[0.04]">
-                    <template x-for="a in results" :key="a.id">
-                        <tr class="hover:bg-gray-50/60 dark:hover:bg-white/[0.02] transition-colors group cursor-pointer"
-                            @click="window.location = a.show_url">
-                            <td class="px-5 py-3.5">
-                                <div class="flex items-center gap-3">
-                                    <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-100 to-indigo-100 dark:from-violet-900/30 dark:to-indigo-900/30 text-violet-700 dark:text-violet-400 flex items-center justify-center text-sm font-bold flex-shrink-0"
-                                         x-text="a.initial"></div>
-                                    <p class="font-semibold text-gray-900 dark:text-white text-sm" x-text="a.full_name"></p>
-                                </div>
-                            </td>
-                            <td class="px-4 py-3.5">
-                                <span class="font-mono text-xs text-gray-500 dark:text-gray-400" x-text="a.index_number"></span>
-                            </td>
-                            <td class="px-4 py-3.5 text-center">
-                                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-violet-100 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300" x-text="a.graduation_year"></span>
-                            </td>
-                            <td class="px-4 py-3.5 hidden sm:table-cell">
-                                <template x-if="a.program">
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-100 dark:border-blue-500/20" x-text="a.program"></span>
-                                </template>
-                                <template x-if="!a.program"><span class="text-gray-300 dark:text-gray-600">—</span></template>
-                            </td>
-                            <td class="px-4 py-3.5 hidden md:table-cell">
-                                <template x-if="a.phone_number">
-                                    <a :href="'tel:' + a.phone_number" @click.stop
-                                       class="text-sm text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1">
-                                        <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/></svg>
-                                        <span x-text="a.phone_number"></span>
-                                    </a>
-                                </template>
-                                <template x-if="!a.phone_number"><span class="text-gray-300 dark:text-gray-600">—</span></template>
-                            </td>
-                            <td class="px-5 py-3.5 text-right" @click.stop>
-                                <div class="flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <a :href="a.show_url" title="View" class="w-8 h-8 inline-flex items-center justify-center rounded-lg text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-500/10 transition-colors">
-                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-                                    </a>
-                                    @can('manage_alumni')
-                                    <a :href="a.edit_url" title="Edit" class="w-8 h-8 inline-flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors">
-                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-                                    </a>
-                                    @endcan
-                                </div>
-                            </td>
-                        </tr>
-                    </template>
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-</div>{{-- end main card --}}
+{{-- ── Selection bar ── --}}
+<div class="ax-bulk" x-show="count() > 0" x-cloak x-transition>
+    <span><b x-text="count()"></b> selected</span>
+    <button type="button" @click="copyPhones()">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+        Copy phone numbers
+    </button>
+    <a :href="exportSelectedUrl()">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+        Export selected
+    </a>
+    <button type="button" @click="picked = {}" title="Clear selection">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+    </button>
+</div>
+<div class="ax-toast" x-show="toast" x-cloak x-transition x-text="toast"></div>
 
 </div>
+
+<script>
+function axDirectory() {
+    return {
+        q: @js($filters['search']),
+        layout: 'table',
+        picked: {},
+        busy: false,
+        toast: '',
+        timer: null,
+        baseUrl: @js(route('admin.alumni.directory.index')),
+        exportBase: @js(route('admin.alumni.directory.export.excel')),
+
+        boot() {
+            try { this.layout = localStorage.getItem('ax-dir-layout') || 'table'; } catch (e) {}
+        },
+        hotkey(e) {
+            const tag = document.activeElement?.tagName;
+            if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) { e.preventDefault(); this.$refs.q.focus(); }
+        },
+        setLayout(v) { this.layout = v; try { localStorage.setItem('ax-dir-layout', v); } catch (e) {} },
+
+        params() {
+            const p = new URLSearchParams(new FormData(this.$refs.form));
+            for (const [k, v] of [...p.entries()]) if (!v) p.delete(k);
+            return p;
+        },
+        submitFilters() { window.location = this.baseUrl + '?' + this.params().toString(); },
+        searchSoon() { clearTimeout(this.timer); this.timer = setTimeout(() => this.searchNow(), 260); },
+        searchNow() { clearTimeout(this.timer); this.load(this.baseUrl + '?' + this.params().toString()); },
+
+        async load(url) {
+            this.busy = true;
+            const u = new URL(url, window.location.origin);
+            u.searchParams.delete('_partial');
+            const fetchUrl = new URL(u); fetchUrl.searchParams.set('_partial', '1');
+            try {
+                const res = await fetch(fetchUrl, { headers: { 'Accept': 'text/html' } });
+                if (res.ok) {
+                    this.$refs.results.innerHTML = await res.text();
+                    history.replaceState(null, '', u.pathname + u.search);
+                }
+            } catch (e) {}
+            this.busy = false;
+        },
+        pageLink(e) {
+            const a = e.target.closest('.ax-pager nav a[href]');
+            if (!a) return;
+            e.preventDefault();
+            this.load(a.href);
+            this.$refs.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        },
+        setPer(n) {
+            const u = new URL(window.location.href);
+            u.searchParams.set('per', n); u.searchParams.delete('page');
+            this.$refs.form.querySelector('[name=per]').value = n;
+            this.load(u.toString());
+        },
+        exportUrl() { return this.exportBase + '?' + this.params().toString(); },
+
+        // Selection (kept across pages and searches)
+        pageItems() {
+            const el = this.$refs.results.querySelector('[data-page-items]');
+            try { return el ? JSON.parse(el.textContent) : []; } catch (e) { return []; }
+        },
+        toggle(id, phone, on) { if (on) this.picked[id] = phone || ''; else delete this.picked[id]; },
+        count() { return Object.keys(this.picked).length; },
+        pageAllSelected() { const items = this.pageItems(); return items.length > 0 && items.every(i => this.picked[i.id] !== undefined); },
+        selectPage(on) { this.pageItems().forEach(i => this.toggle(i.id, i.phone, on)); },
+        exportSelectedUrl() {
+            const p = new URLSearchParams();
+            Object.keys(this.picked).forEach(id => p.append('ids[]', id));
+            return this.exportBase + '?' + p.toString();
+        },
+        async copyPhones() {
+            const phones = [...new Set(Object.values(this.picked).filter(Boolean))];
+            if (!phones.length) { this.flash('None of the selected alumni has a phone number.'); return; }
+            try { await navigator.clipboard.writeText(phones.join(', ')); this.flash(phones.length + ' phone numbers copied'); }
+            catch (e) { window.prompt('Copy these numbers:', phones.join(', ')); }
+        },
+        flash(msg) { this.toast = msg; setTimeout(() => this.toast = '', 2200); },
+    };
+}
+</script>
 @endsection
