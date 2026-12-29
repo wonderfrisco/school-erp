@@ -108,12 +108,28 @@ class PtaController extends Controller
         return $items->filter(fn ($i) => $i['at'])->sortByDesc('at')->take($limit)->values();
     }
 
-    /** Guardians of current students who are not PTA members yet (no account, or an account not enrolled). */
+    /**
+     * Accounts that may be PTA members: the first (primary) guardian of a current
+     * student. One per family, so members never outnumber students.
+     */
+    private function firstGuardianUsers(int $schoolId)
+    {
+        return DB::table('guardians')
+            ->join('students', 'students.id', '=', 'guardians.student_id')
+            ->where('guardians.school_id', $schoolId)
+            ->where('guardians.priority', 'primary')
+            ->where('students.is_active', true)
+            ->whereNotNull('guardians.user_id')
+            ->select('guardians.user_id');
+    }
+
+    /** First guardians of current students who are not PTA members yet (no account, or an account not enrolled). */
     private function guardiansNotEnrolled(int $schoolId): int
     {
         return DB::table('guardians')
             ->join('students', 'students.id', '=', 'guardians.student_id')
             ->where('guardians.school_id', $schoolId)
+            ->where('guardians.priority', 'primary')
             ->where('students.is_active', true)
             ->where(fn ($w) => $w->whereNull('guardians.user_id')
                 ->orWhereNotIn('guardians.user_id', DB::table('pta_members')->where('school_id', $schoolId)->select('user_id')))
@@ -168,6 +184,7 @@ class PtaController extends Controller
             ->get()->groupBy('user_id')->map(fn ($rows) => $rows->unique('id')->values());
 
         $parents = User::where('role', 'parent')->where('is_active', true)
+            ->whereIn('id', $this->firstGuardianUsers($schoolId))
             ->whereNotIn('id', PtaMember::select('user_id'))
             ->orderBy('name')->get(['id', 'name', 'phone']);
 
@@ -180,6 +197,7 @@ class PtaController extends Controller
             ->join('students', 'students.id', '=', 'guardians.student_id')
             ->where('guardians.school_id', $schoolId)
             ->where('students.is_active', true)
+            ->where('guardians.priority', 'primary')
             ->whereNull('guardians.user_id')
             ->distinct('guardians.phone_number')
             ->count();
@@ -204,15 +222,14 @@ class PtaController extends Controller
             ->orderByDesc('students.is_active')->orderBy('students.full_name')
             ->get()->unique('id')->values();
 
-        // Everyone else on record for the same children, and whether they are PTA members
+        // The other guardian(s) on record for the same children. Only a child's first
+        // guardian has an account, so these are contacts only (no account, not members).
         $others = DB::table('guardians')
-            ->leftJoin('users', 'users.id', '=', 'guardians.user_id')
-            ->leftJoin('pta_members', fn ($j) => $j->on('pta_members.user_id', '=', 'guardians.user_id')->where('pta_members.school_id', $schoolId))
-            ->whereIn('guardians.student_id', $kids->pluck('id'))
-            ->where(fn ($w) => $w->whereNull('guardians.user_id')->orWhere('guardians.user_id', '!=', $member->user_id))
-            ->select('guardians.student_id', 'guardians.name', 'guardians.relationship', 'guardians.phone_number',
-                'pta_members.id as member_id', 'pta_members.status as member_status')
-            ->get()->groupBy('student_id');
+            ->whereIn('student_id', $kids->pluck('id'))
+            ->where(fn ($w) => $w->whereNull('user_id')->orWhere('user_id', '!=', $member->user_id))
+            ->orderByRaw("priority = 'primary' desc")
+            ->get(['student_id', 'name', 'relationship', 'phone_number', 'priority'])
+            ->groupBy('student_id');
 
         $dues = PtaDue::with('term:id,name')->where('member_id', $member->id)->orderByDesc('created_at')->get();
         $attendance = PtaMeetingAttendance::where('member_id', $member->id)
@@ -248,7 +265,11 @@ class PtaController extends Controller
     public function storeMember(Request $request)
     {
         $data = $request->validate([
-            'user_id' => 'required|exists:users,id',
+            'user_id' => ['required', function ($attr, $value, $fail) {
+                if (! $this->firstGuardianUsers(auth()->user()->school_id)->where('guardians.user_id', $value)->exists()) {
+                    $fail('Only the first guardian of a current student can be a PTA member (one per family).');
+                }
+            }],
             'role' => 'required|in:' . implode(',', array_keys(PtaMember::ROLES)),
             'occupation' => 'nullable|string|max:100',
             'workplace' => 'nullable|string|max:100',
@@ -583,6 +604,7 @@ class PtaController extends Controller
             ->when($term, fn ($q) => $q->where('term_id', $term->id), fn ($q) => $q->whereNull('term_id'))
             ->pluck('member_id')->flip();
         $childCounts = \App\Models\Guardian::where('guardians.school_id', $schoolId)->whereNotNull('guardians.user_id')
+            ->where('guardians.priority', 'primary')
             ->join('students', 'students.id', '=', 'guardians.student_id')->where('students.is_active', true)
             ->selectRaw('guardians.user_id, COUNT(DISTINCT guardians.student_id) as children')
             ->groupBy('guardians.user_id')->pluck('children', 'guardians.user_id');
@@ -601,15 +623,12 @@ class PtaController extends Controller
     {
         $request->validate([
             'amount' => 'required|numeric|min:0.01',
-            'due_type' => 'required|in:per_family,per_child',
         ]);
         if (! Term::where('is_active', true)->exists()) {
             return back()->withInput()->with('error', 'Set an active term first. Dues are billed per term.');
         }
         @set_time_limit(120);
-        $result = $this->ptaService->bulkGenerateDues(
-            auth()->user()->school_id, (float) $request->amount, null, $request->due_type
-        );
+        $result = $this->ptaService->bulkGenerateDues(auth()->user()->school_id, (float) $request->amount);
         if ($result['created'] === 0) {
             return back()->with('error', $result['skipped']
                 ? "No new dues: all {$result['skipped']} active members already have a due this term."

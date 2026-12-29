@@ -13,7 +13,7 @@
     $enrollStatus = \Illuminate\Support\Facades\Cache::get(\App\Jobs\AutoEnrollPtaParentsJob::statusKey(auth()->user()->school_id));
     $filtered = request('search') || request('role') || request('status');
     $viewUrl  = fn ($v) => route('admin.pta.members', array_filter(['view' => $v, 'search' => request('search'), 'role' => request('role'), 'status' => request('status')]));
-    $enrollMsg = 'Every guardian of a current student becomes a PTA member.<br><br>Guardians without a parent account get one. Those with an email can set a password with <b>Forgot password</b> on the parent login.'
+    $enrollMsg = 'The <b>first guardian</b> of every current student becomes a PTA member. One account per family: second guardians do not get an account.<br><br>First guardians without a parent account get one, and can sign in to the parent portal with their phone number and an SMS code.'
         .($guardiansWithoutAccount > 0 ? '<br><br><b>'.number_format($guardiansWithoutAccount).'</b> guardians do not have an account yet.' : '');
 @endphp
 
@@ -87,7 +87,7 @@ a.pt-co-n:hover{color:var(--ax-accent);text-decoration:underline}
         <a href="{{ route('admin.pta.members.export') }}" class="ax-tb">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>Export
         </a>
-        <button type="button" class="ax-tb" @click="showConfirm(@js(route('admin.pta.auto-enroll')), 'Enrol all guardians', @js($enrollMsg), 'Enrol all', '', 'action', 'POST')">
+        <button type="button" class="ax-tb" @click="showConfirm(@js(route('admin.pta.auto-enroll')), 'Enrol first guardians', @js($enrollMsg), 'Enrol all', '', 'action', 'POST')">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>Auto-enrol
         </button>
         <button type="button" class="ax-tb ax-tb-primary" @click="showAdd = true">
@@ -107,8 +107,8 @@ a.pt-co-n:hover{color:var(--ax-accent);text-decoration:underline}
 @elseif($notEnrolled > 0)
 <div class="pt-banner amber">
     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>
-    <span><b>{{ number_format($notEnrolled) }}</b> {{ Str::plural('guardian', $notEnrolled) }} of current students {{ $notEnrolled === 1 ? 'is' : 'are' }} not PTA members yet.</span>
-    <button type="button" @click="showConfirm(@js(route('admin.pta.auto-enroll')), 'Enrol all guardians', @js($enrollMsg), 'Enrol all', '', 'action', 'POST')">Enrol them →</button>
+    <span><b>{{ number_format($notEnrolled) }}</b> first {{ Str::plural('guardian', $notEnrolled) }} of current students {{ $notEnrolled === 1 ? 'is' : 'are' }} not PTA members yet.</span>
+    <button type="button" @click="showConfirm(@js(route('admin.pta.auto-enroll')), 'Enrol first guardians', @js($enrollMsg), 'Enrol all', '', 'action', 'POST')">Enrol them →</button>
 </div>
 @endif
 
@@ -149,7 +149,7 @@ a.pt-co-n:hover{color:var(--ax-accent);text-decoration:underline}
         @if($filtered || $view)
         <b>No members match</b>Try a different search or view.
         @else
-        <b>No members yet</b>Use Auto-enrol to add every guardian at once, or add members one by one.
+        <b>No members yet</b>Use Auto-enrol to add the first guardian of every current student at once, or add members one by one.
         @endif
     </div>
     @else

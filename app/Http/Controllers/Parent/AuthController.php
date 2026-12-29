@@ -35,7 +35,8 @@ class AuthController extends Controller
         $guardianCount = Guardian::where('user_id', $user->id)->count();
         if ($guardianCount === 0) {
             // Try match by email and auto-link
-            $byEmail = Guardian::where('email', $user->email)->first();
+            // Only a first (primary) guardian may have an account: one per family.
+            $byEmail = Guardian::where('email', $user->email)->where('priority', 'primary')->first();
             if ($byEmail) {
                 $byEmail->update(['user_id' => $user->id]);
                 $guardianCount = 1;

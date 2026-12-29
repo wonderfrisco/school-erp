@@ -313,6 +313,8 @@ class AdmissionFormController extends BaseStudentPortalController
 
             // Create or retrieve parent portal account and send credentials
             if ($g1->email) {
+                // A removed account (e.g. from when this person was a second guardian) comes back.
+                if ($old = User::onlyTrashed()->where('email', $g1->email)->first()) { $old->restore(); $old->update(['is_active' => true]); }
                 $isNewAccount = ! User::where('email', $g1->email)->exists();
 
                 // Generate a new readable password

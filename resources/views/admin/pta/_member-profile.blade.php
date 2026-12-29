@@ -45,7 +45,9 @@
 
     {{-- Children --}}
     <section class="pt-pf-s">
+        @php $current = $kids->where('is_active', true)->count(); @endphp
         <div class="pt-pf-st">{{ $kids->count() === 1 ? 'Child' : 'Children' }} <b>{{ $kids->count() }}</b></div>
+        <div class="pt-help" style="margin:-4px 0 10px">First guardian of {{ $current === 1 ? 'this child' : 'these children' }}. PTA dues are billed per child: {{ $current }} current {{ Str::plural('child', $current) }}.</div>
         @forelse($kids as $k)
         <div class="pt-kid">
             <div style="display:flex;align-items:flex-start;gap:10px">
@@ -64,17 +66,9 @@
                 @foreach($co as $o)
                 <div class="pt-co-r">
                     <span class="pt-co-l">{{ $rel($o->relationship) }}</span>
-                    @if($o->member_id)
-                    <a href="#" class="pt-co-n" @click.prevent="openProfile({{ $o->member_id }})">{{ $o->name }}</a>
-                    @else
                     <span class="pt-co-n">{{ $o->name }}</span>
-                    @endif
-                    <span class="pt-co-p">{{ $o->phone_number }}</span>
-                    @if($o->member_id)
-                    <span class="ax-pill {{ $o->member_status === 'active' ? 'p-active' : 'p-none' }}" style="height:19px;font-size:10px;margin-left:auto">{{ $o->member_status === 'active' ? 'Member' : ucfirst($o->member_status) }}</span>
-                    @else
-                    <span class="ax-pill p-never" style="height:19px;font-size:10px;margin-left:auto">Not a member</span>
-                    @endif
+                    @if($o->phone_number)<a href="tel:{{ $o->phone_number }}" class="pt-co-p">{{ $o->phone_number }}</a>@endif
+                    <span class="ax-pill p-never" style="height:19px;font-size:10px;margin-left:auto">{{ $o->priority === 'primary' ? 'First guardian' : 'Second guardian' }}</span>
                 </div>
                 @endforeach
             </div>

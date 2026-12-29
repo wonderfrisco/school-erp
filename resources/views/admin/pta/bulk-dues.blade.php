@@ -27,10 +27,8 @@
 @endpush
 
 @section('content')
-<div class="ax" x-data="{ amount: {{ json_encode(old('amount') !== null ? (float) old('amount') : '') }}, type: '{{ old('due_type', 'per_family') }}',
-    members: {{ (int) $preview['members'] }}, children: {{ (int) $preview['children'] }},
-    get units() { return this.type === 'per_child' ? this.children : this.members },
-    get total() { return (Number(this.amount) || 0) * this.units },
+<div class="ax" x-data="{ amount: {{ json_encode(old('amount') !== null ? (float) old('amount') : '') }}, members: {{ (int) $preview['members'] }}, children: {{ (int) $preview['children'] }},
+    get total() { return (Number(this.amount) || 0) * this.children },
     fmt(v) { return '{{ $cur }} ' + Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 }) },
     confirmModal: false, confirmAction: '', confirmTitle: '', confirmMsg: '', confirmBtnText: 'Confirm', confirmBtnClass: '', confirmIcon: 'action', confirmFormMethod: 'POST',
     showConfirm(a,t,m,btn,cls,icon,method) { this.confirmAction=a; this.confirmTitle=t; this.confirmMsg=m; this.confirmBtnText=btn||'Confirm'; this.confirmBtnClass=cls||''; this.confirmIcon=icon||'action'; this.confirmFormMethod=method||'POST'; this.confirmModal=true; } }">
@@ -87,15 +85,9 @@
         <div class="ax-card-h"><div><div class="ax-card-t">New bill</div><div class="ax-card-s">Members who already have a due this term are skipped</div></div></div>
         <form method="POST" action="{{ route('admin.pta.bulk-dues.generate') }}" class="ax-card-b pt-stack" x-data="{ busy: false }" @submit="busy = true">
             @csrf
+            <div class="pt-help" style="margin:0">Each parent is billed for <b>every child</b> they are the first guardian of: a parent with 3 children in school pays 3 × the amount.</div>
             <div>
-                <span class="pt-f">How to charge</span>
-                <div class="pt-opts">
-                    <label class="pt-opt"><input type="radio" name="due_type" value="per_family" x-model="type"><span>Per family<small>One amount per member</small></span></label>
-                    <label class="pt-opt"><input type="radio" name="due_type" value="per_child" x-model="type"><span>Per child<small>Amount × children in school</small></span></label>
-                </div>
-            </div>
-            <div>
-                <label class="pt-f" for="bd-amt" x-text="type === 'per_child' ? 'Amount per child ({{ $cur }})' : 'Amount per family ({{ $cur }})'">Amount ({{ $cur }})</label>
+                <label class="pt-f" for="bd-amt">Amount per child ({{ $cur }})</label>
                 <input id="bd-amt" type="number" name="amount" required step="0.01" min="0.01" class="pt-fi" x-model="amount" placeholder="e.g. 50">
                 <div class="pt-quick">
                     @foreach(array_unique(array_filter([$lastAmount, 20, 50, 100, 150])) as $v)
@@ -104,9 +96,9 @@
                 </div>
             </div>
             <div>
-                <button type="submit" class="ax-tb ax-tb-primary" :disabled="busy || !amount || units === 0 || {{ $term ? 'false' : 'true' }}" style="height:42px;padding:0 18px" @if(! $term) disabled @endif>
+                <button type="submit" class="ax-tb ax-tb-primary" :disabled="busy || !amount || members === 0 || {{ $term ? 'false' : 'true' }}" style="height:42px;padding:0 18px" @if(! $term) disabled @endif>
                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                    <span x-text="busy ? 'Billing…' : (units ? 'Bill ' + members.toLocaleString() + ' ' + (members === 1 ? 'member' : 'members') : 'Nobody left to bill')">Bill members</span>
+                    <span x-text="busy ? 'Billing…' : (members ? 'Bill ' + members.toLocaleString() + ' ' + (members === 1 ? 'member' : 'members') : 'Nobody left to bill')">Bill members</span>
                 </button>
             </div>
         </form>
@@ -115,7 +107,7 @@
     <section class="pt-calc" aria-live="polite">
         <div class="pt-calc-l">This bill will raise</div>
         <div class="pt-calc-v" x-text="fmt(total)">{{ $cur }} 0</div>
-        <div class="pt-calc-f" x-text="amount ? fmt(amount) + ' × ' + units.toLocaleString() + (type === 'per_child' ? ' children' : ' families') : 'Enter an amount to see the total'"></div>
+        <div class="pt-calc-f" x-text="amount ? fmt(amount) + ' × ' + children.toLocaleString() + ' children' : 'Enter an amount to see the total'"></div>
         <div class="pt-calc-g">
             <div><b>{{ number_format($preview['members']) }}</b><span>to bill</span></div>
             <div><b>{{ number_format($preview['children']) }}</b><span>children</span></div>

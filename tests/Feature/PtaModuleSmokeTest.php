@@ -111,7 +111,7 @@ class PtaModuleSmokeTest extends TestCase
         $other = User::factory()->create(['school_id' => $this->school->id, 'role' => 'parent', 'name' => 'Second Parent']);
         Guardian::create(['school_id' => $this->school->id, 'student_id' => $kidId, 'user_id' => $other->id, 'name' => 'Second Parent',
             'phone_number' => '0241112222', 'relationship' => 'mother', 'priority' => 'secondary']);
-        $this->get(route('admin.pta.members.profile', $members[1]))->assertOk()->assertSee($kidName)->assertSee('Second Parent');
+        $this->get(route('admin.pta.members.profile', $members[1]))->assertOk()->assertSee($kidName)->assertSee('Second Parent')->assertSee('Second guardian');
         // the members list can be searched by a child's name
         $this->get(route('admin.pta.members', ['search' => $kidName]))->assertOk()->assertSee($members[1]->user->name);
         $ok($this->post(route('admin.pta.expenses.store'), ['category' => 'Maintenance', 'amount' => 100, 'expense_date' => today()->toDateString(), 'project_id' => $project->id]), 'store expense');
@@ -122,8 +122,13 @@ class PtaModuleSmokeTest extends TestCase
         $ok($this->post(route('admin.pta.donations.store'), ['donor_name' => 'Old Student', 'donor_type' => 'alumni', 'amount' => 300, 'donation_date' => today()->toDateString(), 'project_id' => $project->id]), 'store donation');
 
         // Members
+        // only a current student's first guardian can be added (one account per family)
         $extra = User::factory()->create(['school_id' => $this->school->id, 'role' => 'parent']);
+        $this->post(route('admin.pta.members.store'), ['user_id' => $extra->id, 'role' => 'member'])->assertSessionHasErrors('user_id');
+        Guardian::create(['school_id' => $this->school->id, 'student_id' => Student::factory()->create(['school_id' => $this->school->id, 'is_active' => true])->id,
+            'user_id' => $extra->id, 'name' => $extra->name, 'phone_number' => '0241113333', 'relationship' => 'father', 'priority' => 'primary']);
         $ok($this->post(route('admin.pta.members.store'), ['user_id' => $extra->id, 'role' => 'member']), 'store member');
+        $this->assertTrue(PtaMember::where('user_id', $extra->id)->exists());
         $ok($this->put(route('admin.pta.members.update', $members[4]), ['role' => 'secretary', 'status' => 'active']), 'update member');
         $ok($this->post(route('admin.pta.auto-enroll')), 'auto enroll');
         // a member whose only child has left is deactivated; executives are kept

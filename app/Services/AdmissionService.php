@@ -56,6 +56,8 @@ class AdmissionService
             );
 
             if ($i === 0 && ! empty($gd['email'])) {
+                // Only the first guardian gets an account; a removed one comes back.
+                if ($old = User::onlyTrashed()->where('email', $gd['email'])->first()) { $old->restore(); $old->update(['is_active' => true]); }
                 $password = Str::random(8);
                 $user = User::firstOrCreate(
                     ['email' => $gd['email']],

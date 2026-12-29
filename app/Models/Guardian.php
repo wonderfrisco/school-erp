@@ -13,6 +13,20 @@ class Guardian extends Model
     // DB uses phone_number; some code uses contact — support both
     protected $appends = ['contact'];
 
+    /**
+     * One parent account per family: only the first (primary) guardian of a
+     * student may be linked to a user account. A second guardian (or one moved
+     * down to second) is always saved without an account link.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Guardian $g) {
+            if ($g->priority !== null && $g->priority !== 'primary') {
+                $g->user_id = null;
+            }
+        });
+    }
+
     public function student(): BelongsTo { return $this->belongsTo(Student::class); }
 
     /** All guardian records for a given user (multi-child) */

@@ -12,9 +12,11 @@ class PtaService
     public function __construct(private SmsService $sms) {}
 
     /**
-     * Generate dues for all active members in one batch.
+     * Bill every active member for the term: $amount for each current child they
+     * are the first guardian of (a parent with 3 children pays 3 × $amount).
+     * Only first guardians have accounts, so each child is billed exactly once.
      */
-    public function bulkGenerateDues(int $schoolId, float $amount, ?int $termId = null, string $dueType = 'per_child'): array
+    public function bulkGenerateDues(int $schoolId, float $amount, ?int $termId = null): array
     {
         $termId  = $termId ?? Term::where('is_active', true)->value('id');
         $batchId = Str::uuid()->toString();
@@ -24,16 +26,15 @@ class PtaService
             ->when($termId, fn ($q) => $q->where('term_id', $termId), fn ($q) => $q->whereNull('term_id'))
             ->pluck('member_id')->flip();
 
-        // Active children per parent account, via the guardians table
-        $childCounts = $dueType === 'per_child'
-            ? \App\Models\Guardian::where('guardians.school_id', $schoolId)
-                ->whereNotNull('guardians.user_id')
-                ->join('students', 'students.id', '=', 'guardians.student_id')
-                ->where('students.is_active', true)
-                ->selectRaw('guardians.user_id, COUNT(DISTINCT guardians.student_id) as children')
-                ->groupBy('guardians.user_id')
-                ->pluck('children', 'guardians.user_id')
-            : collect();
+        // Active children per parent account: every child they are the first guardian of
+        $childCounts = \App\Models\Guardian::where('guardians.school_id', $schoolId)
+            ->whereNotNull('guardians.user_id')
+            ->where('guardians.priority', 'primary')
+            ->join('students', 'students.id', '=', 'guardians.student_id')
+            ->where('students.is_active', true)
+            ->selectRaw('guardians.user_id, COUNT(DISTINCT guardians.student_id) as children')
+            ->groupBy('guardians.user_id')
+            ->pluck('children', 'guardians.user_id');
 
         $created = 0;
         $skipped = 0;
@@ -42,13 +43,11 @@ class PtaService
 
         PtaMember::where('school_id', $schoolId)->where('status', 'active')
             ->select(['id', 'user_id'])
-            ->chunkById(500, function ($members) use (&$created, &$skipped, &$total, $alreadyBilled, $childCounts, $dueType, $amount, $schoolId, $termId, $batchId, $now) {
+            ->chunkById(500, function ($members) use (&$created, &$skipped, &$total, $alreadyBilled, $childCounts, $amount, $schoolId, $termId, $batchId, $now) {
                 $rows = [];
                 foreach ($members as $member) {
                     if (isset($alreadyBilled[$member->id])) { $skipped++; continue; }
-                    $due = $dueType === 'per_child'
-                        ? $amount * max(1, (int) ($childCounts[$member->user_id] ?? 0))
-                        : $amount;
+                    $due = $amount * max(1, (int) ($childCounts[$member->user_id] ?? 0));
                     $rows[] = [
                         'school_id' => $schoolId, 'member_id' => $member->id, 'term_id' => $termId,
                         'amount' => round($due, 2), 'paid_amount' => 0, 'status' => 'unpaid', 'batch_id' => $batchId,
@@ -200,6 +199,10 @@ class PtaService
     /**
      * Auto-enroll all parents who have active students but aren't PTA members.
      *
+     * Only the first (primary) guardian of each student gets an account and a
+     * membership: one account per family, so members never outnumber students
+     * and each child is billed once (see bulkGenerateDues).
+     *
      * Built for thousands of guardians: users and memberships are looked up per batch
      * (not per guardian), and a single password hash is reused for every account made
      * in this run (it hashes a random secret nobody knows, so each account is equally
@@ -223,7 +226,8 @@ class PtaService
         $activeGuardians = fn () => DB::table('guardians')
             ->join('students', 'students.id', '=', 'guardians.student_id')
             ->where('students.is_active', true)
-            ->where('students.school_id', $schoolId);
+            ->where('students.school_id', $schoolId)
+            ->where('guardians.priority', 'primary');
 
         // 1. Guardians who already have accounts → bulk insert memberships
         $rows = [];
@@ -248,11 +252,15 @@ class PtaService
 
             $phones = $batch->map(fn ($g) => trim((string) $g->phone_number))->filter()->unique()->values()->all();
             $emails = $batch->map(fn ($g) => strtolower(trim((string) $g->email)))->filter()->unique()->values()->all();
-            $byPhone = []; $byEmail = [];
-            User::query()
+            $byPhone = []; $byEmail = []; $trashed = [];
+            // Includes removed accounts (e.g. a second guardian's, removed when the
+            // one-account-per-family rule came in): if that guardian is now the first
+            // guardian, their old account is restored rather than clashing with it.
+            User::withTrashed()
                 ->where(fn ($q) => $q->whereIn('phone', $phones ?: ['']) ->orWhereIn('username', $phones ?: [''])->orWhereIn('email', $emails ?: ['']))
-                ->get(['id', 'phone', 'username', 'email'])
-                ->each(function ($u) use (&$byPhone, &$byEmail) {
+                ->get(['id', 'phone', 'username', 'email', 'deleted_at'])
+                ->each(function ($u) use (&$byPhone, &$byEmail, &$trashed) {
+                    if ($u->deleted_at) $trashed[$u->id] = true;
                     if ($u->phone) $byPhone[$u->phone] ??= $u->id;
                     if ($u->username) $byPhone[$u->username] ??= $u->id;
                     if ($u->email) $byEmail[strtolower($u->email)] ??= $u->id;
@@ -265,7 +273,12 @@ class PtaService
                 $userId = ($phone ? ($byPhone[$phone] ?? null) : null) ?? ($email ? ($byEmail[strtolower($email)] ?? null) : null);
 
                 try {
-                    DB::transaction(function () use ($g, $phone, $email, $schoolId, $member, &$userId, &$hash, &$created, &$enrolled, &$memberSet) {
+                    DB::transaction(function () use ($g, $phone, $email, $schoolId, $member, &$userId, &$hash, &$created, &$enrolled, &$memberSet, &$trashed) {
+                        if ($userId && isset($trashed[$userId])) {
+                            User::withTrashed()->whereKey($userId)->restore();
+                            User::whereKey($userId)->update(['is_active' => true]);
+                            unset($trashed[$userId]);
+                        }
                         if (!$userId) {
                             // users.email is required and unique: guardians without one get a reserved,
                             // non-deliverable placeholder (RFC 2606 ".invalid") until a real email is added.
@@ -327,6 +340,7 @@ class PtaService
                     ->from('guardians')
                     ->join('students', 'students.id', '=', 'guardians.student_id')
                     ->whereColumn('guardians.user_id', 'pta_members.user_id')
+                    ->where('guardians.priority', 'primary')
                     ->where('students.is_active', true)
                     ->where('students.school_id', $schoolId);
             })

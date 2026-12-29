@@ -23,7 +23,7 @@
 
     // Suggestions worked out from the figures: [icon, html text, action label, alpine call or null, url]
     $tips = [];
-    if ($notEnrolled > 0) $tips[] = ['users', '<b>'.number_format($notEnrolled).'</b> '.Str::plural('guardian', $notEnrolled).' of current students '.($notEnrolled === 1 ? 'is' : 'are').' not PTA members yet.', 'Enrol them all', "showConfirm('".route('admin.pta.auto-enroll')."', 'Enrol all guardians', 'Every guardian of a current student becomes a PTA member. Guardians without a parent account get one.', 'Enrol all', '', 'action', 'POST')", null];
+    if ($notEnrolled > 0) $tips[] = ['users', '<b>'.number_format($notEnrolled).'</b> '.'first '.Str::plural('guardian', $notEnrolled).' of current students '.($notEnrolled === 1 ? 'is' : 'are').' not PTA members yet.', 'Enrol them all', "showConfirm('".route('admin.pta.auto-enroll')."', 'Enrol first guardians', 'The first guardian of every current student becomes a PTA member (one account per family). Second guardians do not get an account.', 'Enrol all', '', 'action', 'POST')", null];
     if ($owingCount > 0) $tips[] = ['sms', '<b>'.number_format($owingCount).'</b> '.Str::plural('member', $owingCount).' owe <b>'.e($money($owingAmount)).'</b>. A reminder text usually brings in the next wave of payments.', 'Send dues reminder', "showConfirm('".route('admin.pta.dues.reminder')."', 'Send dues reminders', 'Text every member with unpaid dues this term. Messages go out in the background.', 'Send SMS', '', 'info', 'POST')", null];
     if (! $nextMeeting) {
         $tips[] = ['cal', 'No meeting is scheduled. Most PTAs meet at least once a term.', 'Schedule a meeting', null, route('admin.pta.meetings', ['new' => 1])];
