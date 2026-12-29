@@ -133,6 +133,22 @@ class AlumniAssociationTest extends TestCase
         $this->assertDatabaseHas('alumni_officers', ['alumni_id' => $leader->id, 'graduation_year' => '2018']);
     }
 
+    public function test_year_group_pages_show_reach_flags_and_member_filters(): void
+    {
+        $this->alumnus(['full_name' => 'Ama Confirmed', 'graduation_year' => '2017', 'contact_verified_at' => now()]);
+        $this->alumnus(['full_name' => 'Kofi Unconfirmed', 'graduation_year' => '2017']);
+        $this->alumnus(['full_name' => 'Yaw Nophone', 'graduation_year' => '2017', 'phone_number' => null]);
+
+        $this->actingAs($this->admin);
+        $this->get(route('admin.alumni.year-groups.index'))->assertOk()
+            ->assertSee('No leader')->assertSee('No WhatsApp link')->assertSee('<b>33%</b> confirmed', false);
+
+        $this->get(route('admin.alumni.year-groups.show', ['year' => '2017', 'reach' => 'no_phone']))->assertOk()
+            ->assertSee('Yaw Nophone')->assertSee('1 match')->assertSee('Year group setup');
+        $this->get(route('admin.alumni.year-groups.show', ['year' => '2017', 'q' => 'Kofi']))->assertOk()
+            ->assertSee('Kofi Unconfirmed')->assertSee('1 match');
+    }
+
     public function test_association_officers_and_end_term(): void
     {
         $president = $this->alumnus(['index_number' => 'PRES1']);
