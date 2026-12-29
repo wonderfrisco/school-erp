@@ -29,6 +29,19 @@ class Guardian extends Model
 
     public function student(): BelongsTo { return $this->belongsTo(Student::class); }
 
+    /**
+     * Students whose first guardian can't be reached by SMS: no phone number,
+     * or one that isn't a valid Ghana number (so no SMS, no sign-in code).
+     *
+     * @return array<int, int>
+     */
+    public static function unreachableStudentIds(): array
+    {
+        return static::where('priority', 'primary')->toBase()->get(['student_id', 'phone_number'])
+            ->reject(fn ($g) => $g->phone_number && \App\Support\PhoneNumber::normalizeGhana((string) $g->phone_number))
+            ->pluck('student_id')->unique()->values()->all();
+    }
+
     /** All guardian records for a given user (multi-child) */
     public static function childrenForUser(int $userId): \Illuminate\Database\Eloquent\Collection
     {

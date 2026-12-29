@@ -59,6 +59,7 @@ class AdmissionController extends Controller
         'status', 'gender', 'program', 'boarding_status', 'search',
         'class_id', 'house_id', 'is_protocol', 'is_full', 'exam_year',
         'agg_min', 'agg_max', 'academic_year_id', 'admitted_from', 'admitted_to',
+        'guardian',
     ];
 
     public function __construct(

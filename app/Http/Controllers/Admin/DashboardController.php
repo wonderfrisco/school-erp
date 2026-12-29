@@ -204,6 +204,10 @@ class DashboardController extends Controller
         $actionNoClass = Student::where('admission_status', 'admitted')->whereNull('class_id')->count();
         $paidStudentIds = AdmissionPayment::where('status', 'success')->pluck('student_id');
         $actionPaidNoForm = Student::where('admission_status', 'form_pending')->whereIn('id', $paidStudentIds)->where('updated_at', '<', now()->subDays(7))->count();
+        // Admitted students with no first guardian, or one SMS can't reach (no parent account / no sign-in code)
+        $admittedNow = fn () => Student::where('admission_status', 'admitted')->where('is_active', true);
+        $actionNoGuardian = $admittedNow()->whereDoesntHave('guardians', fn ($g) => $g->where('priority', 'primary'))->count();
+        $actionGuardianNoSms = $admittedNow()->whereIn('id', \App\Models\Guardian::unreachableStudentIds() ?: [0])->count();
 
         $houses = House::withCount('students')->orderByDesc('students_count')->get();
         $pendingLetters = Letter::whereIn('status', ['received', 'under_review'])->latest()->take(5)->get();
@@ -257,7 +261,7 @@ class DashboardController extends Controller
             'houses', 'pendingLetters', 'recentStudents',
             'presentToday', 'absentToday', 'overdueBooks', 'genderBreakdown',
             'admissionFeeRevenue', 'admissionFeePending', 'admissionFeeTarget', 'admissionFeePercent',
-            'actionDocsPending', 'actionRejectedStuck', 'actionNoClass', 'actionPaidNoForm',
+            'actionDocsPending', 'actionRejectedStuck', 'actionNoClass', 'actionPaidNoForm', 'actionNoGuardian', 'actionGuardianNoSms',
             'enrollmentByClass', 'enrollmentByProgram', 'announcements',
             'upcomingEvents', 'gradeProgress', 'feeDefaulters'
         );

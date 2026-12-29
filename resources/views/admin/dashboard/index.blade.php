@@ -279,7 +279,7 @@
                     <p class="text-sm font-bold text-gray-900 dark:text-white">Pending Actions</p>
                     <p class="text-xs text-gray-400 mt-0.5">Items needing your attention today</p>
                 </div>
-                @php $totalActions = $actionDocsPending + $actionRejectedStuck + $actionNoClass + $actionPaidNoForm; @endphp
+                @php $totalActions = $actionDocsPending + $actionRejectedStuck + $actionNoClass + $actionPaidNoForm + $actionNoGuardian + $actionGuardianNoSms; @endphp
                 @if($totalActions > 0)
                 <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400 text-xs font-bold">
                     {{ $totalActions }}
@@ -326,6 +326,22 @@
                         'color'  => 'blue',
                         'icon'   => 'M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z',
                         'href'   => route('admin.admission.index', ['status' => 'form_pending']),
+                    ],
+                    [
+                        'count'  => $actionNoGuardian,
+                        'label'  => 'Students with no guardian',
+                        'sub'    => 'No first guardian on record: no parent account',
+                        'color'  => 'red',
+                        'icon'   => 'M13 7a4 4 0 11-8 0 4 4 0 018 0zM9 14a6 6 0 00-6 6v1h12v-1a6 6 0 00-6-6zM21 12h-6',
+                        'href'   => route('admin.admission.index', ['status' => 'admitted', 'guardian' => 'none']),
+                    ],
+                    [
+                        'count'  => $actionGuardianNoSms,
+                        'label'  => "Guardian phone can't get SMS",
+                        'sub'    => 'Missing or invalid number: no SMS, no sign-in code',
+                        'color'  => 'amber',
+                        'icon'   => 'M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z',
+                        'href'   => route('admin.admission.index', ['status' => 'admitted', 'guardian' => 'no_sms']),
                     ],
                 ];
                 @endphp

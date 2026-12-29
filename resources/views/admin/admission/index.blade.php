@@ -247,6 +247,14 @@
                 </select>
                 @endif
 
+                {{-- Guardian problems --}}
+                <select x-model="f.guardian"
+                        class="text-sm border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2 bg-white dark:bg-white/5 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-emerald-400">
+                    <option value="">Any guardian</option>
+                    <option value="none">No guardian</option>
+                    <option value="no_sms">Guardian can't get SMS</option>
+                </select>
+
                 {{-- Admission date range --}}
                 <div class="flex items-center gap-1.5">
                     <input type="date" x-model="f.admitted_from" title="Admitted from"
@@ -286,6 +294,12 @@
                 <span class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/25">
                     <span x-text="f.boarding_status"></span>
                     <button @click="f.boarding_status = ''" class="ml-0.5 hover:text-violet-900 dark:hover:text-white">✕</button>
+                </span>
+            </template>
+            <template x-if="f.guardian">
+                <span class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/25">
+                    <span x-text="f.guardian === 'none' ? 'No guardian' : 'Guardian can\'t get SMS'"></span>
+                    <button @click="f.guardian = ''" class="ml-0.5 hover:text-amber-900 dark:hover:text-white">✕</button>
                 </span>
             </template>
             <template x-if="f.admitted_from || f.admitted_to">
@@ -997,6 +1011,7 @@ function studentsPage() {
             academic_year_id: @json(request('academic_year_id', '')),
             admitted_from:    @json(request('admitted_from', '')),
             admitted_to:      @json(request('admitted_to', '')),
+            guardian:         @json(request('guardian', '')),
             sort:             @json(request('sort', 'created_at')),
             direction:        @json(request('direction', 'desc')),
             per_page:         @json((int) request('per_page', 20)),
@@ -1183,6 +1198,7 @@ function studentsPage() {
             this.f.boarding_status = ''; this.f.is_protocol = ''; this.f.is_full = ''; this.f.exam_year = '';
             this.f.academic_year_id = '';
             this.f.admitted_from = ''; this.f.admitted_to = '';
+            this.f.guardian = '';
         },
 
         // ── Selection ─────────────────────────────────────────────────

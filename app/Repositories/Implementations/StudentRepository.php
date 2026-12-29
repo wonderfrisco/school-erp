@@ -4,6 +4,7 @@ namespace App\Repositories\Implementations;
 
 use App\Enums\AdmissionStatus;
 use App\Models\Gender;
+use App\Models\Guardian;
 use App\Models\Student;
 use App\Repositories\Contracts\StudentRepositoryContract;
 use Illuminate\Database\Eloquent\Builder;
@@ -206,6 +207,12 @@ class StudentRepository extends BaseRepository implements StudentRepositoryContr
         }
         if (! empty($filters['admitted_to'])) {
             $query->whereDate('admitted_at', '<=', $filters['admitted_to']);
+        }
+        // No first (primary) guardian on record, or a first guardian SMS can't reach.
+        if (($filters['guardian'] ?? '') === 'none') {
+            $query->whereDoesntHave('guardians', fn ($g) => $g->where('priority', 'primary'));
+        } elseif (($filters['guardian'] ?? '') === 'no_sms') {
+            $query->whereIn('id', Guardian::unreachableStudentIds() ?: [0]);
         }
     }
 }
