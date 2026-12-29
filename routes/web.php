@@ -1636,6 +1636,11 @@ Route::prefix('parent-portal')->name('parent.')->group(function () {
     Route::middleware('guest:parent_portal')->group(function () {
         Route::get('/login', [App\Http\Controllers\Parent\AuthController::class, 'showLogin'])->name('login');
         Route::post('/login', [App\Http\Controllers\Parent\AuthController::class, 'login'])->name('login.post');
+        // Phone + SMS code sign-in (email + password above stays available)
+        Route::post('/login/code', [App\Http\Controllers\Parent\CodeLoginController::class, 'sendCode'])->name('login.code.send')->middleware('throttle:5,1');
+        Route::get('/login/code/verify', [App\Http\Controllers\Parent\CodeLoginController::class, 'showVerify'])->name('login.code.verify');
+        Route::post('/login/code/verify', [App\Http\Controllers\Parent\CodeLoginController::class, 'verify'])->name('login.code.verify.post')->middleware('throttle:10,1');
+        Route::post('/login/code/resend', [App\Http\Controllers\Parent\CodeLoginController::class, 'resend'])->name('login.code.resend')->middleware('throttle:3,1');
     });
 
     Route::post('/logout', [App\Http\Controllers\Parent\AuthController::class, 'logout'])->name('logout');
