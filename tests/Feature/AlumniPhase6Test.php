@@ -328,4 +328,34 @@ class AlumniPhase6Test extends TestCase
         $y2015 = $page->viewData('reach')->firstWhere('year', '2015');
         $this->assertSame([4, 2, 1, 1, 50], [$y2015['active'], $y2015['numbers'], $y2015['no_phone'], $y2015['opted_out'], $y2015['pct']]);
     }
+
+    public function test_import_page_shows_result_gaps_sources_and_history(): void
+    {
+        $this->alumnus(['index_number' => 'OLD001', 'graduation_year' => '2008', 'signup_source' => Alumni::SOURCE_GRADUATION]);
+        $this->alumnus(['graduation_year' => '2012', 'signup_source' => Alumni::SOURCE_MANUAL]);
+
+        $file = $this->csv(implode("\n", [
+            'Full name,Index number,Graduation year,Phone',
+            'Kofi Mensah,NEW001,2010,0244123456',
+            'Ama Owusu,OLD001,2008,',
+            ',NEW002,2011,',
+        ]));
+
+        $this->actingAs($this->admin, 'web')
+            ->followingRedirects()
+            ->post(route('admin.alumni.import.store'), ['file' => $file])
+            ->assertOk()
+            ->assertSee('1 alumnus added, some rows need fixing')
+            ->assertSee('Row 4')->assertSee('Name is missing.')
+            ->assertSee('Show the 1 row already on record', false);
+
+        $page = $this->get(route('admin.alumni.import.index'))->assertOk()->assertDontSee('some rows need fixing');
+        $this->assertSame([2009, 2011], $page->viewData('gaps')->all());
+        $this->assertSame(1, $page->viewData('importStats')['total']);
+        $this->assertSame(1, $page->viewData('importStats')['phone']);
+        $this->assertSame(1, $page->viewData('sources')->firstWhere('key', Alumni::SOURCE_IMPORT)['count']);
+        $this->assertSame(3, $page->viewData('total'));
+        $this->assertCount(1, $page->viewData('history'));
+        $page->assertSee('+1');
+    }
 }
