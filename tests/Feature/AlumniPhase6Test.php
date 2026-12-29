@@ -358,4 +358,30 @@ class AlumniPhase6Test extends TestCase
         $this->assertCount(1, $page->viewData('history'));
         $page->assertSee('+1');
     }
+
+    public function test_settings_page_shows_checklist_portal_links_and_usage(): void
+    {
+        $this->alumnus(['last_login_at' => now()->subDays(3)]);
+        $this->alumnus(['last_login_at' => now()->subDays(60)]);
+        $this->alumnus();
+        $this->alumnus(['status' => Alumni::STATUS_PENDING]);
+        $this->school->setSetting('alumni_association_name', 'Old Students Association');
+
+        $page = $this->actingAs($this->admin, 'web')->get(route('admin.alumni.settings'))
+            ->assertOk()
+            ->assertSee('Online payment is off')
+            ->assertSee(route('alumni.login', 'test-shs'))
+            ->assertSee(route('alumni.signup', 'test-shs'))
+            ->assertSee('Save payment account')->assertSee('Save messaging');
+
+        $this->assertSame(['active' => 3, 'signed_in' => 2, 'recent' => 1, 'pending' => 1, 'numbers' => 3], $page->viewData('portal'));
+        $done = collect($page->viewData('checks'))->pluck('done', 'title');
+        $this->assertTrue($done['Name the association']);
+        $this->assertFalse($done['Take dues and gifts online']);
+        $this->assertTrue($done['Welcome new alumni by SMS']);
+        $this->assertFalse($done['Set your SMS rate']);
+
+        $this->put(route('admin.alumni.association.settings'), ['alumni_sms_price' => '0.04'])->assertSessionHasNoErrors();
+        $this->assertTrue(collect($this->get(route('admin.alumni.settings'))->viewData('checks'))->pluck('done', 'title')['Set your SMS rate']);
+    }
 }

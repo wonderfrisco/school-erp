@@ -63,12 +63,47 @@ class AssociationController extends Controller
         $this->authorize('view_alumni');
         $school = current_school();
 
+        $name        = (string) $school->getSetting('alumni_association_name', '');
+        $subaccount  = $this->dues->subaccount($school);
+        $online      = $this->dues->onlineEnabled($school);
+        $hasPaystack = app(\App\Services\PaymentGatewayService::class)->paystackSecret($school) !== '';
+        $welcome     = $this->alumni->welcomeSmsEnabled($school->id);
+        $customPrice = (string) $school->getSetting('alumni_sms_price', '') !== '';
+        $smsPrice    = app(\App\Services\AlumniCampaignService::class)->pricePerSms($school);
+
+        $officers = AlumniOfficer::associationWide()->current()->count();
+        $dues     = \App\Models\AlumniDue::active()->count();
+
+        $portal = [
+            'active'    => Alumni::where('status', Alumni::STATUS_ACTIVE)->count(),
+            'signed_in' => Alumni::where('status', Alumni::STATUS_ACTIVE)->whereNotNull('last_login_at')->count(),
+            'recent'    => Alumni::where('status', Alumni::STATUS_ACTIVE)->where('last_login_at', '>=', now()->subDays(30))->count(),
+            'pending'   => Alumni::pending()->count(),
+            'numbers'   => $this->alumni->recipientCountsByYear()[''] ?? 0,
+        ];
+
+        $checks = [
+            ['done' => $name !== '', 'title' => 'Name the association', 'text' => $name !== '' ? $name : 'Shown on receipts and the alumni portal.', 'href' => '#payments'],
+            ['done' => $online, 'title' => 'Take dues and gifts online', 'text' => $online ? 'Paystack is paying into '.$subaccount.'.' : ($subaccount === '' ? 'Add the association\'s Paystack subaccount.' : 'The school\'s Paystack keys are not set yet.'), 'href' => '#payments'],
+            ['done' => $officers > 0, 'title' => 'Add the executives', 'text' => $officers ? $officers.' in office.' : 'Nobody is listed in office.', 'href' => route('admin.alumni.association.index')],
+            ['done' => $dues > 0, 'title' => 'Set up dues', 'text' => $dues ? $dues.' active '.\Illuminate\Support\Str::plural('due', $dues).'.' : 'No active dues yet.', 'href' => route('admin.alumni.dues.index')],
+            ['done' => $welcome, 'title' => 'Welcome new alumni by SMS', 'text' => $welcome ? 'New graduates get the portal link.' : 'Turned off.', 'href' => '#messaging'],
+            ['done' => $customPrice, 'title' => 'Set your SMS rate', 'text' => $customPrice ? school_currency().' '.number_format($smsPrice, 3).' a part.' : 'Using the default '.school_currency().' '.number_format($smsPrice, 3).'.', 'href' => '#messaging'],
+        ];
+
         return view('admin.alumni.settings', [
-            'associationName' => $school->getSetting('alumni_association_name', ''),
-            'subaccount'      => $this->dues->subaccount($school),
-            'onlineEnabled'   => $this->dues->onlineEnabled($school),
-            'welcomeSms'      => $this->alumni->welcomeSmsEnabled($school->id),
-            'smsPrice'        => app(\App\Services\AlumniCampaignService::class)->pricePerSms($school),
+            'associationName' => $name,
+            'subaccount'      => $subaccount,
+            'onlineEnabled'   => $online,
+            'hasPaystack'     => $hasPaystack,
+            'welcomeSms'      => $welcome,
+            'smsPrice'        => $smsPrice,
+            'customPrice'     => $customPrice,
+            'portal'          => $portal,
+            'checks'          => $checks,
+            'portalUrl'       => route('alumni.login', $school->slug),
+            'signupUrl'       => route('alumni.signup', $school->slug),
+            'schoolName'      => $school->name,
         ]);
     }
 
