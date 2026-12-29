@@ -226,6 +226,7 @@ a.pt-co-n:hover{color:var(--ax-accent);text-decoration:underline}
             </td>
             <td class="c-act" @click.stop>
                 <div class="ax-acts">
+                    <button type="button" class="ax-ib" title="View profile" aria-label="View profile" @click="openProfile({{ $m->id }})"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg></button>
                     <button type="button" class="ax-ib" title="Edit" @click="edit = @js($editData)"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.232-6.232a2.5 2.5 0 113.536 3.536L12.536 16.5 8 17.5l1-4.5z"/></svg></button>
                     @if($owes > 0)
                     <a href="{{ route('admin.pta.finance', ['q' => $m->user?->name]) }}" class="ax-ib" title="See dues"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"/></svg></a>
