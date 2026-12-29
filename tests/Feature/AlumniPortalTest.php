@@ -444,4 +444,29 @@ class AlumniPortalTest extends TestCase
         $this->post(route('alumni.logout', 'test-shs'))->assertRedirect(route('alumni.login', 'test-shs'));
         $this->assertGuest('alumni_portal');
     }
+
+    public function test_signup_review_shows_checks_against_school_records(): void
+    {
+        $sid = $this->school->id;
+        Student::factory()->create(['school_id' => $sid, 'index_number' => 'IDX777', 'full_name' => 'Kwabena Owusu Ansah', 'date_of_birth' => '1999-03-14', 'is_active' => false]);
+        Alumni::create(['school_id' => $sid, 'full_name' => 'Yaw Ansah', 'index_number' => 'Y1', 'graduation_year' => '2017', 'status' => 'active', 'phone_number' => '0209876543']);
+        $leader = Alumni::create(['school_id' => $sid, 'full_name' => 'Abena Mensah', 'index_number' => 'L1', 'graduation_year' => '2017', 'status' => 'active', 'phone_number' => '0244555111']);
+        \App\Models\AlumniOfficer::create(['school_id' => $sid, 'alumni_id' => $leader->id, 'position' => 'Class prefect', 'graduation_year' => '2017']);
+
+        $pending = Alumni::create(['school_id' => $sid, 'full_name' => 'Kwabena Ansah', 'index_number' => 'IDX777', 'graduation_year' => '2017',
+            'status' => 'pending', 'signup_source' => 'self_signup',
+            'signup_details' => ['full_name' => 'Kwabena Ansah', 'graduation_year' => '2017', 'date_of_birth' => '1999-03-15', 'phone_number' => '+233209876543']]);
+
+        $page = $this->actingAs($this->admin)->get(route('admin.alumni.signups.index'))
+            ->assertOk()
+            ->assertSee('Check before approving')
+            ->assertSee('Abena Mensah')->assertSee('0244555111');
+
+        $texts = collect($page->viewData('checks')[$pending->id])->map(fn ($c) => $c[0].': '.$c[1]);
+        $this->assertContains('good: School records have this index number for Kwabena Owusu Ansah.', $texts);
+        $this->assertContains('warn: Date of birth on the school record is '.school_date('1999-03-14').'.', $texts);
+        $this->assertTrue($texts->contains(fn ($t) => str_starts_with($t, "warn: This phone is already on Yaw Ansah's record")));
+        $this->assertTrue($texts->contains(fn ($t) => str_contains($t, 'Similar names in the class of 2017: Yaw Ansah')));
+        $this->assertSame(1, $page->viewData('stats')['waiting']);
+    }
 }
