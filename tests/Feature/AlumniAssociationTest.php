@@ -149,6 +149,21 @@ class AlumniAssociationTest extends TestCase
             ->assertSee('Kofi Unconfirmed')->assertSee('1 match');
     }
 
+    public function test_association_page_shows_board_vacancies_and_unled_classes(): void
+    {
+        $this->actingAs($this->admin);
+        $pres = $this->alumnus(['full_name' => 'Board President', 'graduation_year' => '2010']);
+        $this->alumnus(['graduation_year' => '2012']);
+        AlumniOfficer::create(['alumni_id' => $pres->id, 'position' => 'President', 'ends_on' => now()->addDays(20)]);
+
+        $this->get(route('admin.alumni.association.index'))->assertOk()
+            ->assertSee('Board President')
+            ->assertSee('Vice President')->assertSee('Vacant')
+            ->assertSee('Classes without a leader')
+            ->assertSee('Terms ending soon')
+            ->assertSee('Add an executive');
+    }
+
     public function test_association_officers_and_end_term(): void
     {
         $president = $this->alumnus(['index_number' => 'PRES1']);

@@ -16,13 +16,40 @@ class AssociationController extends Controller
 {
     public function __construct(private AlumniDuesService $dues, private AlumniService $alumni) {}
 
+    /** Posts every association is expected to fill; empty ones are shown as vacancies. */
+    private const CORE_POSITIONS = ['President', 'Vice President', 'General Secretary', 'Treasurer', 'Financial Secretary', 'Organiser', 'Public Relations Officer'];
+
     public function index(): View
     {
         $this->authorize('view_alumni');
         $school = current_school();
 
+        $officers = AlumniOfficer::associationWide()
+            ->with('alumni:id,full_name,graduation_year,phone_number,email,profile_photo,status')->ordered()->get();
+        [$current, $past] = $officers->partition(fn (AlumniOfficer $o) => $o->isCurrent());
+
+        $filled = $current->pluck('position')->map(fn ($p) => mb_strtolower(trim($p)))->all();
+        $vacant = array_values(array_filter(self::CORE_POSITIONS, fn ($p) => ! in_array(mb_strtolower($p), $filled, true)));
+
+        // Year group leadership coverage.
+        $years = Alumni::confirmed()->groupBy('graduation_year')->orderByDesc('graduation_year')
+            ->select('graduation_year')->selectRaw('COUNT(*) as members')->pluck('members', 'graduation_year');
+        $yearLeaders = AlumniOfficer::current()->whereNotNull('graduation_year')
+            ->with('alumni:id,full_name,phone_number')->ordered()->get()->groupBy('graduation_year');
+        $unled = $years->reject(fn ($m, $y) => $yearLeaders->has($y));
+
+        $endingSoon = AlumniOfficer::current()->whereNotNull('ends_on')
+            ->whereDate('ends_on', '<=', today()->addDays(60))
+            ->with('alumni:id,full_name,graduation_year')->orderBy('ends_on')->limit(8)->get();
+
         return view('admin.alumni.association.index', [
-            'officers'       => AlumniOfficer::associationWide()->with('alumni:id,full_name,graduation_year,phone_number')->ordered()->get(),
+            'current'        => $current->values(),
+            'past'           => $past->sortByDesc(fn ($o) => $o->ends_on?->timestamp ?? 0)->values(),
+            'vacant'         => $vacant,
+            'years'          => $years,
+            'yearLeaders'    => $yearLeaders,
+            'unled'          => $unled,
+            'endingSoon'     => $endingSoon,
             'associationName'=> $school->getSetting('alumni_association_name', ''),
             'subaccount'     => $this->dues->subaccount($school),
             'onlineEnabled'  => $this->dues->onlineEnabled($school),
