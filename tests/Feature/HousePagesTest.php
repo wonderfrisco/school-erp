@@ -40,6 +40,8 @@ class HousePagesTest extends TestCase
 
         $this->get(route('admin.houses.show', $house))->assertOk()
             ->assertSee('House Masters')->assertSee('Ama Mensah')->assertSee('Kofi Boateng');
+        $this->get(route('admin.houses.index'))->assertOk()
+            ->assertSee('Ama Mensah, Kofi Boateng')->assertSee('House Masters');
         $this->get(route('admin.houses.edit', $house))->assertOk()
             ->assertSee("[\\u0022{$master->id}\\u0022,\\u0022{$second->id}\\u0022]", false);
 

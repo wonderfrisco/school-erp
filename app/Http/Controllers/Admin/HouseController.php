@@ -43,7 +43,7 @@ class HouseController extends Controller
 
         $academicYears = AcademicYear::orderByDesc('start_date')->get(['id', 'name', 'is_active']);
 
-        $houses = House::with('color')
+        $houses = House::with(['color', 'houseMasters:id,house_id,full_name'])
             ->accessibleBy(auth()->user())
             ->withCount(['students as students_count' => fn($q) => $q
                 ->where('is_active', true)
