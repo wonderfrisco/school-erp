@@ -93,10 +93,12 @@
                                 </span>
                             @endif
                         </div>
-                        @if($house->houseMaster)
+                        @if($house->houseMasters->isNotEmpty())
                         <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                            House Master: <span class="font-semibold text-gray-700 dark:text-gray-200">{{ $house->houseMaster->full_name }}</span>
-                            @if($house->houseMaster->department) <span class="text-gray-400">&middot; {{ $house->houseMaster->department }}</span> @endif
+                            {{ $house->houseMasters->count() === 1 ? 'House Master' : 'House Masters' }}:
+                            @foreach($house->houseMasters as $m)
+                                <span class="font-semibold text-gray-700 dark:text-gray-200">{{ $m->full_name }}</span>@if($m->department) <span class="text-gray-400">({{ $m->department }})</span>@endif{{ $loop->last ? '' : ',' }}
+                            @endforeach
                         </p>
                         @endif
                     </div>

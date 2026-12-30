@@ -178,10 +178,10 @@
                         <svg class="w-4 h-4 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
                         </svg>
-                        House Master
+                        House Masters
                     </h2>
-                    <p class="text-xs text-gray-400 dark:text-gray-500">Designate a lead staff member responsible for this house.</p>
-                    @include('admin.partials.staff-picker', ['name' => 'house_master_id', 'options' => $masterOptions, 'value' => old('house_master_id', ''), 'placeholder' => 'Search staff by name, staff no. or department…'])
+                    <p class="text-xs text-gray-400 dark:text-gray-500">Pick one or more staff. Each gets this house on their dashboard; a staff member serves one house, so picking someone from another house moves them here.</p>
+                    @include('admin.partials.staff-multi-picker', ['name' => 'house_masters', 'options' => $masterOptions, 'value' => old('house_masters', []), 'placeholder' => 'Search staff by name, staff no. or department…'])
                 </div>
                 @endif
 

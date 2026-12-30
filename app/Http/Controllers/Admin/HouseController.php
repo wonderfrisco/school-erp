@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\{AcademicYear, AuditLog, House, HousePoint, Color, Program, SchoolClass, Staff, Student};
 use App\Services\{AuditService, HouseService};
 use Illuminate\Http\{JsonResponse, RedirectResponse, Request};
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -42,7 +43,7 @@ class HouseController extends Controller
 
         $academicYears = AcademicYear::orderByDesc('start_date')->get(['id', 'name', 'is_active']);
 
-        $houses = House::with(['color', 'houseMaster'])
+        $houses = House::with('color')
             ->accessibleBy(auth()->user())
             ->withCount(['students as students_count' => fn($q) => $q
                 ->where('is_active', true)
@@ -68,7 +69,7 @@ class HouseController extends Controller
         $this->authorize('manage_houses');
         return view('admin.houses.create', [
             'colors'         => Color::paletteFor(auth()->user()->school_id),
-            'masterOptions'  => Staff::pickerOptions($this->schoolStaff(), [], byStaff: true),
+            'masterOptions'  => $this->masterOptions(),
             'allowedGenders' => auth()->user()->allowedHouseGenders(),
         ]);
     }
@@ -85,7 +86,8 @@ class HouseController extends Controller
             'color_id'        => ['nullable', Rule::exists('colors', 'id')->where('school_id', $schoolId)],
             'custom_color_hex'  => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'custom_color_name' => 'nullable|string|max:30',
-            'house_master_id' => ['nullable', Rule::exists('staff', 'id')->where('school_id', $schoolId)],
+            'house_masters'   => 'nullable|array',
+            'house_masters.*' => ['integer', Rule::exists('staff', 'id')->where('school_id', $schoolId)],
             'house_number'    => 'nullable|integer|min:1',
             'capacity'        => 'required|integer|min:1',
             'is_closed'       => 'boolean',
@@ -97,10 +99,14 @@ class HouseController extends Controller
         $data['is_closed']  = $request->boolean('is_closed');
         $data['school_id']  = $schoolId;
         $data['color_id']   = $this->resolveColor($request, $schoolId);
-        $data['house_master_id'] = $request->filled('house_master_id') ? $data['house_master_id'] : null;
-        unset($data['custom_color_hex'], $data['custom_color_name']);
+        $masterIds = array_map('intval', $data['house_masters'] ?? []);
+        unset($data['custom_color_hex'], $data['custom_color_name'], $data['house_masters']);
 
-        $house = House::create($data);
+        $house = DB::transaction(function () use ($data, $masterIds) {
+            $house = House::create($data);
+            $this->syncMasters($house, $masterIds);
+            return $house;
+        });
         $this->audit->log('house.created', $house);
 
         return redirect()->route('admin.houses.index')->with('success', 'House created.');
@@ -113,7 +119,7 @@ class HouseController extends Controller
         $this->authorize('view_houses');
         $this->guardHouse($house);
 
-        $house->loadMissing(['color', 'houseMaster']);
+        $house->loadMissing(['color', 'houseMasters']);
 
         $activeYearId = AcademicYear::current()?->id;
         $yearFilter = $request->has('year_id')
@@ -200,9 +206,9 @@ class HouseController extends Controller
         $this->guardHouse($house);
 
         return view('admin.houses.edit', [
-            'house'          => $house->loadMissing(['color', 'houseMaster']),
+            'house'          => $house->loadMissing(['color', 'houseMasters']),
             'colors'         => Color::paletteFor($house->school_id),
-            'masterOptions'  => Staff::pickerOptions($this->schoolStaff(), [$house->houseMaster], byStaff: true),
+            'masterOptions'  => $this->masterOptions($house),
             'allowedGenders' => auth()->user()->allowedHouseGenders(),
         ]);
     }
@@ -219,7 +225,8 @@ class HouseController extends Controller
             'color_id'        => ['nullable', Rule::exists('colors', 'id')->where('school_id', $house->school_id)],
             'custom_color_hex'  => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'custom_color_name' => 'nullable|string|max:30',
-            'house_master_id' => ['nullable', Rule::exists('staff', 'id')->where('school_id', $house->school_id)],
+            'house_masters'   => 'nullable|array',
+            'house_masters.*' => ['integer', Rule::exists('staff', 'id')->where('school_id', $house->school_id)],
             'capacity'        => 'required|integer|min:1',
             'house_number'    => 'nullable|integer|min:1',
             'is_closed'       => 'boolean',
@@ -229,10 +236,13 @@ class HouseController extends Controller
         ]);
 
         $data['color_id']        = $this->resolveColor($request, $house->school_id);
-        $data['house_master_id'] = $request->filled('house_master_id') ? $data['house_master_id'] : null;
-        unset($data['custom_color_hex'], $data['custom_color_name']);
+        $masterIds = array_map('intval', $data['house_masters'] ?? []);
+        unset($data['custom_color_hex'], $data['custom_color_name'], $data['house_masters']);
 
-        $house->update($data);
+        DB::transaction(function () use ($house, $data, $masterIds) {
+            $house->update($data);
+            $this->syncMasters($house, $masterIds);
+        });
         $this->audit->log('house.updated', $house);
 
         return redirect()->route('admin.houses.show', $house)->with('success', 'House updated.');
@@ -464,12 +474,34 @@ class HouseController extends Controller
         return $request->filled('color_id') ? (int) $request->input('color_id') : null;
     }
 
-    private function schoolStaff()
+    /**
+     * Picker options for house masters (posted as staff ids). Staff already
+     * over another house are labelled, since picking them moves them here.
+     */
+    private function masterOptions(?House $house = null)
     {
         // Staff have a status (not is_active) and a department (not a role).
-        return Staff::where('school_id', auth()->user()->school_id)
+        $staff = Staff::where('school_id', auth()->user()->school_id)
             ->where('status', 'active')
+            ->with('house:id,name')
             ->orderBy('full_name')
-            ->get(['id', 'user_id', 'full_name', 'staff_number', 'department']);
+            ->get(['id', 'user_id', 'full_name', 'staff_number', 'department', 'house_id']);
+
+        $elsewhere = $staff->filter(fn ($s) => $s->house && $s->house_id !== $house?->id)
+            ->mapWithKeys(fn ($s) => [$s->id => $s->house->name]);
+
+        return Staff::pickerOptions($staff, $house?->houseMasters ?? [], byStaff: true)
+            ->map(fn ($o) => isset($elsewhere[$o['id']])
+                ? [...$o, 'sub' => $o['sub'] . ' · now in ' . $elsewhere[$o['id']]]
+                : $o);
+    }
+
+    /** Make exactly these staff the house's masters (a staff member serves one house). */
+    private function syncMasters(House $house, array $staffIds): void
+    {
+        Staff::where('house_id', $house->id)->whereNotIn('id', $staffIds ?: [0])->update(['house_id' => null]);
+        if ($staffIds) {
+            Staff::where('school_id', $house->school_id)->whereIn('id', $staffIds)->update(['house_id' => $house->id]);
+        }
     }
 }

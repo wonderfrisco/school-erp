@@ -9,7 +9,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-/** The house pages list active staff to pick a housemaster from. */
+/** House pages: colour palette and picking one or more house masters. */
 class HousePagesTest extends TestCase
 {
     use RefreshDatabase;
@@ -24,25 +24,46 @@ class HousePagesTest extends TestCase
         $master = Staff::factory()->create(['school_id' => $school->id, 'full_name' => 'Ama Mensah', 'department' => 'Science', 'status' => 'active']);
         Staff::factory()->create(['school_id' => $school->id, 'full_name' => 'Gone Teacher', 'status' => 'inactive']);
 
+        $second = Staff::factory()->create(['school_id' => $school->id, 'full_name' => 'Kofi Boateng', 'department' => 'Arts', 'status' => 'active']);
+
         $this->actingAs($admin);
-        // Searchable picker posting the staff id; staff without a login can be picked too.
+        // Searchable multi-select posting staff ids; staff without a login can be picked too.
         $this->get(route('admin.houses.create'))->assertOk()
-            ->assertSee('staffPicker(', false)->assertSee('name="house_master_id"', false)
-            ->assertSee('Ama Mensah')->assertSee('Science')->assertDontSee('Gone Teacher')
-            ->assertDontSee('no login account yet', false);
+            ->assertSee('staffMultiPicker(', false)->assertSee('name="house_masters[]"', false)
+            ->assertSee('Ama Mensah')->assertSee('Science')->assertDontSee('Gone Teacher');
 
-        $this->post(route('admin.houses.store'), ['name' => 'Aggrey', 'gender' => 'mixed', 'capacity' => 100, 'house_master_id' => $master->id])
-            ->assertSessionHasNoErrors();
+        // Several house masters at once; each gets the house on their staff record.
+        $this->post(route('admin.houses.store'), ['name' => 'Aggrey', 'gender' => 'mixed', 'capacity' => 100,
+            'house_masters' => [$master->id, $second->id]])->assertSessionHasNoErrors();
         $house = House::where('name', 'Aggrey')->firstOrFail();
-        $this->assertSame($master->id, $house->house_master_id);
+        $this->assertEqualsCanonicalizing([$master->id, $second->id], $house->houseMasters->pluck('id')->all());
 
+        $this->get(route('admin.houses.show', $house))->assertOk()
+            ->assertSee('House Masters')->assertSee('Ama Mensah')->assertSee('Kofi Boateng');
         $this->get(route('admin.houses.edit', $house))->assertOk()
-            ->assertSee("setFrom('{$master->id}')", false);
-        $this->get(route('admin.houses.show', $house))->assertOk()->assertSee('Science');
+            ->assertSee("[\\u0022{$master->id}\\u0022,\\u0022{$second->id}\\u0022]", false);
 
-        // A housemaster who has since left stays selectable on edit.
+        // Another house shows them as taken, and picking one moves them there.
+        $this->post(route('admin.houses.store'), ['name' => 'Nkrumah', 'gender' => 'mixed', 'capacity' => 100])->assertSessionHasNoErrors();
+        $other = House::where('name', 'Nkrumah')->firstOrFail();
+        $this->get(route('admin.houses.edit', $other))->assertOk()->assertSee('now in Aggrey');
+        $this->put(route('admin.houses.update', $other), ['name' => 'Nkrumah', 'gender' => 'mixed', 'capacity' => 100,
+            'house_masters' => [$second->id]])->assertSessionHasNoErrors();
+        $this->assertSame([$master->id], $house->fresh()->houseMasters->pluck('id')->all());
+        $this->assertSame($other->id, $second->fresh()->house_id);
+
+        // A house master who has since left stays on the edit page; unticking everyone clears the house.
         $master->update(['status' => 'inactive']);
         $this->get(route('admin.houses.edit', $house))->assertOk()->assertSee('Currently assigned');
+        $this->put(route('admin.houses.update', $house), ['name' => 'Aggrey', 'gender' => 'mixed', 'capacity' => 100])
+            ->assertSessionHasNoErrors();
+        $this->assertNull($master->fresh()->house_id);
+
+        // Staff from another school are rejected.
+        $outsider = Staff::factory()->create(['school_id' => School::factory()->create()->id, 'status' => 'active']);
+        $this->put(route('admin.houses.update', $house), ['name' => 'Aggrey', 'gender' => 'mixed', 'capacity' => 100,
+            'house_masters' => [$outsider->id]])->assertSessionHasErrors('house_masters.0');
+        $this->assertNull($outsider->fresh()->house_id);
     }
 
     public function test_a_school_with_no_colours_gets_a_palette_and_can_add_a_custom_one(): void

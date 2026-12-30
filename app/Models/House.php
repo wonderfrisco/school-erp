@@ -14,7 +14,7 @@ class House extends Model
     use HasFactory, HasSchoolTenant;
 
     protected $fillable = [
-        'school_id', 'color_id', 'house_master_id', 'name', 'gender',
+        'school_id', 'color_id', 'name', 'gender',
         'house_number', 'capacity', 'current_count', 'is_closed',
     ];
 
@@ -28,7 +28,8 @@ class House extends Model
 
     public function school(): BelongsTo      { return $this->belongsTo(School::class); }
     public function color(): BelongsTo       { return $this->belongsTo(Color::class); }
-    public function houseMaster(): BelongsTo { return $this->belongsTo(Staff::class, 'house_master_id'); }
+    /** House masters/mistresses: staff whose house_id is this house (gives them the house dashboard and access). */
+    public function houseMasters(): HasMany  { return $this->hasMany(Staff::class)->orderBy('full_name'); }
     public function students(): HasMany      { return $this->hasMany(Student::class); }
     public function staffMembers(): HasMany  { return $this->hasMany(Staff::class); }
     public function points(): HasMany        { return $this->hasMany(HousePoint::class); }
