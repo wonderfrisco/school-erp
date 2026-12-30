@@ -67,8 +67,8 @@ class HouseController extends Controller
     {
         $this->authorize('manage_houses');
         return view('admin.houses.create', [
-            'colors'         => Color::all(),
-            'staff'          => $this->schoolStaff(),
+            'colors'         => Color::paletteFor(auth()->user()->school_id),
+            'masterOptions'  => Staff::pickerOptions($this->schoolStaff(), [], byStaff: true),
             'allowedGenders' => auth()->user()->allowedHouseGenders(),
         ]);
     }
@@ -82,7 +82,9 @@ class HouseController extends Controller
             'name'            => ['required', 'string', 'max:100',
                                   Rule::unique('houses')->where('school_id', $schoolId)],
             'gender'          => ['required', Rule::in($this->genderRule())],
-            'color_id'        => 'nullable|exists:colors,id',
+            'color_id'        => ['nullable', Rule::exists('colors', 'id')->where('school_id', $schoolId)],
+            'custom_color_hex'  => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'custom_color_name' => 'nullable|string|max:30',
             'house_master_id' => ['nullable', Rule::exists('staff', 'id')->where('school_id', $schoolId)],
             'house_number'    => 'nullable|integer|min:1',
             'capacity'        => 'required|integer|min:1',
@@ -94,8 +96,9 @@ class HouseController extends Controller
 
         $data['is_closed']  = $request->boolean('is_closed');
         $data['school_id']  = $schoolId;
-        $data['color_id']   = $request->filled('color_id') ? $data['color_id'] : null;
+        $data['color_id']   = $this->resolveColor($request, $schoolId);
         $data['house_master_id'] = $request->filled('house_master_id') ? $data['house_master_id'] : null;
+        unset($data['custom_color_hex'], $data['custom_color_name']);
 
         $house = House::create($data);
         $this->audit->log('house.created', $house);
@@ -198,8 +201,8 @@ class HouseController extends Controller
 
         return view('admin.houses.edit', [
             'house'          => $house->loadMissing(['color', 'houseMaster']),
-            'colors'         => Color::all(),
-            'staff'          => $this->schoolStaff(),
+            'colors'         => Color::paletteFor($house->school_id),
+            'masterOptions'  => Staff::pickerOptions($this->schoolStaff(), [$house->houseMaster], byStaff: true),
             'allowedGenders' => auth()->user()->allowedHouseGenders(),
         ]);
     }
@@ -213,7 +216,9 @@ class HouseController extends Controller
             'name'            => ['required', 'string', 'max:100',
                                   Rule::unique('houses')->where('school_id', $house->school_id)->ignore($house->id)],
             'gender'          => ['required', Rule::in($this->genderRule())],
-            'color_id'        => 'nullable|exists:colors,id',
+            'color_id'        => ['nullable', Rule::exists('colors', 'id')->where('school_id', $house->school_id)],
+            'custom_color_hex'  => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'custom_color_name' => 'nullable|string|max:30',
             'house_master_id' => ['nullable', Rule::exists('staff', 'id')->where('school_id', $house->school_id)],
             'capacity'        => 'required|integer|min:1',
             'house_number'    => 'nullable|integer|min:1',
@@ -223,8 +228,9 @@ class HouseController extends Controller
             'gender.in'   => 'You may only manage houses for the gender(s) you oversee.',
         ]);
 
-        $data['color_id']        = $request->filled('color_id') ? $data['color_id'] : null;
+        $data['color_id']        = $this->resolveColor($request, $house->school_id);
         $data['house_master_id'] = $request->filled('house_master_id') ? $data['house_master_id'] : null;
+        unset($data['custom_color_hex'], $data['custom_color_name']);
 
         $house->update($data);
         $this->audit->log('house.updated', $house);
@@ -448,12 +454,22 @@ class HouseController extends Controller
 
     // ── Private helpers ───────────────────────────────────────────────────────
 
+    /** The colour chosen on the form: a custom colour wins over a palette swatch. */
+    private function resolveColor(Request $request, int $schoolId): ?int
+    {
+        if ($request->filled('custom_color_hex')) {
+            return Color::custom($schoolId, $request->input('custom_color_hex'), $request->input('custom_color_name'))->id;
+        }
+
+        return $request->filled('color_id') ? (int) $request->input('color_id') : null;
+    }
+
     private function schoolStaff()
     {
         // Staff have a status (not is_active) and a department (not a role).
         return Staff::where('school_id', auth()->user()->school_id)
             ->where('status', 'active')
             ->orderBy('full_name')
-            ->get(['id', 'full_name', 'department']);
+            ->get(['id', 'user_id', 'full_name', 'staff_number', 'department']);
     }
 }

@@ -25,6 +25,7 @@
 
     $currentHex     = old('color_id') ? ($colors->firstWhere('id', old('color_id'))?->hex_code ?? '#6366f1') : '#6366f1';
     $currentColorId = (string) old('color_id', '');
+    if (old('custom_color_hex')) { $currentColorId = 'custom'; $currentHex = old('custom_color_hex'); }
 @endphp
 
 <div x-data="createHouse()" class="max-w-5xl space-y-6">
@@ -132,7 +133,8 @@
                         House Colour
                     </h2>
 
-                    <input type="hidden" name="color_id" x-model="selectedColorId">
+                    <input type="hidden" name="color_id" :value="selectedColorId === 'custom' ? '' : selectedColorId">
+                    <input type="hidden" name="custom_color_hex" :value="selectedColorId === 'custom' ? customHex : ''">
 
                     <div class="flex flex-wrap gap-3">
                         {{-- No colour option --}}
@@ -155,6 +157,13 @@
                                 title="{{ $color->name }}">
                         </button>
                         @endforeach
+                        @include('admin.houses._custom-colour')
+                    </div>
+
+                    <div x-show="selectedColorId === 'custom'" x-cloak>
+                        <input type="text" name="custom_color_name" x-model="customName" maxlength="30"
+                               placeholder="Name this colour (e.g. Gold, Wine)"
+                               class="w-full px-4 py-2.5 border border-gray-200 dark:border-white/10 rounded-xl text-sm bg-white dark:bg-slate-700 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-400">
                     </div>
 
                     <p class="text-xs text-gray-400 dark:text-gray-500">
@@ -163,7 +172,7 @@
                 </div>
 
                 {{-- House Master card --}}
-                @if($staff->isNotEmpty())
+                @if($masterOptions->isNotEmpty())
                 <div class="bg-white dark:bg-slate-800 rounded-2xl border border-gray-200/70 dark:border-white/8 shadow-sm p-6 space-y-3">
                     <h2 class="text-sm font-bold text-gray-700 dark:text-gray-200 uppercase tracking-wide flex items-center gap-2">
                         <svg class="w-4 h-4 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -172,15 +181,7 @@
                         House Master
                     </h2>
                     <p class="text-xs text-gray-400 dark:text-gray-500">Designate a lead staff member responsible for this house.</p>
-                    <select name="house_master_id"
-                            class="w-full px-4 py-2.5 border border-gray-200 dark:border-white/10 rounded-xl text-sm bg-white dark:bg-slate-700 text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-emerald-400">
-                        <option value="">— None —</option>
-                        @foreach($staff as $s)
-                        <option value="{{ $s->id }}" {{ old('house_master_id') == $s->id ? 'selected' : '' }}>
-                            {{ $s->full_name }}{{ $s->department ? ' (' . $s->department . ')' : '' }}
-                        </option>
-                        @endforeach
-                    </select>
+                    @include('admin.partials.staff-picker', ['name' => 'house_master_id', 'options' => $masterOptions, 'value' => old('house_master_id', ''), 'placeholder' => 'Search staff by name, staff no. or department…'])
                 </div>
                 @endif
 
@@ -294,11 +295,14 @@ function createHouse() {
         houseName:       {{ Js::from(old('name', '')) }},
         selectedColorId: {{ Js::from($currentColorId) }},
         selectedHex:     {{ Js::from($currentHex) }},
+        customHex:       {{ Js::from(old('custom_color_hex', '#0f766e')) }},
+        customName:      {{ Js::from(old('custom_color_name', '')) }},
         capacity:        {{ (int) old('capacity', 0) }},
         isClosed:        {{ old('is_closed') ? 'true' : 'false' }},
 
         getColorName() {
             if (!this.selectedColorId) return 'No colour';
+            if (this.selectedColorId === 'custom') return this.customName || ('Custom ' + this.customHex.toUpperCase());
             return colorMap[this.selectedColorId]?.name ?? '';
         },
     };

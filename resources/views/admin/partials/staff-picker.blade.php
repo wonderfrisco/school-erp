@@ -4,9 +4,10 @@
     $options: [{id, name, sub, disabled}] from Staff::pickerOptions()
     $bind:    optional JS expression in the parent scope holding the current
               value (e.g. dept.hod_id); the picker follows it when it changes.
+    $value:   optional starting value for a plain form (no $bind).
 --}}
 <div x-data="staffPicker(@js($options))"
-     @if(! empty($bind)) x-effect="setFrom({{ $bind }})" @endif
+     @if(! empty($bind)) x-effect="setFrom({{ $bind }})" @elseif(isset($value)) x-init="setFrom(@js((string) $value))" @endif
      @click.outside="open = false" @keydown.escape.stop="open = false"
      class="relative">
     <input type="hidden" name="{{ $name }}" :value="selectedId">

@@ -76,21 +76,26 @@ class Staff extends Model {
      * but disabled. $current: users already assigned (e.g. a HOD who has since
      * left) stay selectable, so editing a record never clears them by accident.
      *
+     * With $byStaff the picker posts a staff id instead (e.g. a housemaster),
+     * so every staff member can be picked and $current holds Staff records.
+     *
      * @param  \Illuminate\Support\Collection<int, Staff>  $staff
-     * @param  iterable<\App\Models\User>  $current
+     * @param  iterable<\App\Models\User|Staff>  $current
      */
-    public static function pickerOptions(\Illuminate\Support\Collection $staff, iterable $current = []): \Illuminate\Support\Collection
+    public static function pickerOptions(\Illuminate\Support\Collection $staff, iterable $current = [], bool $byStaff = false): \Illuminate\Support\Collection
     {
+        $sub = fn ($s) => collect([$s->staff_number, $s->department])->filter()->implode(' · ') ?: 'Staff';
         $options = $staff->map(fn ($s) => [
-            'id'       => $s->user_id ?: 'staff-' . $s->id,
+            'id'       => $byStaff ? $s->id : ($s->user_id ?: 'staff-' . $s->id),
             'name'     => $s->full_name,
-            'sub'      => collect([$s->staff_number, $s->department])->filter()->implode(' · ') ?: 'Staff',
-            'disabled' => ! $s->user_id,
+            'sub'      => $sub($s),
+            'disabled' => ! $byStaff && ! $s->user_id,
         ]);
-        $listed = $staff->pluck('user_id')->filter()->all();
+        $listed = $byStaff ? $staff->pluck('id')->all() : $staff->pluck('user_id')->filter()->all();
         foreach (collect($current)->filter()->unique('id') as $u) {
             if (! in_array($u->id, $listed, true)) {
-                $options->push(['id' => $u->id, 'name' => $u->name, 'sub' => 'Currently assigned', 'disabled' => false]);
+                $options->push(['id' => $u->id, 'name' => $byStaff ? $u->full_name : $u->name,
+                    'sub' => 'Currently assigned', 'disabled' => false]);
             }
         }
 
