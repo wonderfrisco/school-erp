@@ -1255,6 +1255,9 @@ Route::prefix('admin')
             Route::post('/sms/campaigns/{campaign}/cancel', [\App\Http\Controllers\Admin\SmsCampaignController::class, 'cancel'])->name('sms.campaigns.cancel');
             Route::get('/sms/opt-outs', [\App\Http\Controllers\Admin\SmsToolsController::class, 'optOuts'])->name('sms.opt-outs');
             Route::get('/sms/numbers-to-fix', [\App\Http\Controllers\Admin\SmsToolsController::class, 'numbersToFix'])->name('sms.numbers-to-fix');
+            Route::post('/sms/numbers-to-fix/tidy', [\App\Http\Controllers\Admin\SmsToolsController::class, 'tidyNumbers'])->name('sms.numbers-to-fix.tidy');
+            Route::patch('/sms/numbers-to-fix/{kind}/{id}', [\App\Http\Controllers\Admin\SmsToolsController::class, 'fixNumber'])
+                ->whereIn('kind', ['guardian', 'student', 'staff'])->whereNumber('id')->name('sms.numbers-to-fix.update');
             Route::post('/sms/opt-outs', [\App\Http\Controllers\Admin\SmsToolsController::class, 'storeOptOut'])->name('sms.opt-outs.store');
             Route::delete('/sms/opt-outs/{optOut}', [\App\Http\Controllers\Admin\SmsToolsController::class, 'destroyOptOut'])->name('sms.opt-outs.destroy');
             Route::post('/sms/audiences', [\App\Http\Controllers\Admin\SmsToolsController::class, 'storeAudience'])->name('sms.audiences.store');

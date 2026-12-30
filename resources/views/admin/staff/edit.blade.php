@@ -509,4 +509,5 @@ function staffFormEdit() {
     };
 }
 </script>
+@include('partials.phone-check')
 @endsection

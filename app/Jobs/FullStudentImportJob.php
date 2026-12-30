@@ -13,6 +13,7 @@ use App\Models\Stream;
 use App\Models\Student;
 use App\Services\EnrolmentService;
 use App\Services\HouseService;
+use App\Support\PhoneNumber;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -184,6 +185,7 @@ class FullStudentImportJob implements ShouldQueue
         $total = count($this->rows);
         $saved = 0;
         $errors = [];
+        $phoneIssues = 0;
 
         // Resolve academic year: use the one passed in, or fall back to the
         // school's currently-active year.
@@ -207,7 +209,7 @@ class FullStudentImportJob implements ShouldQueue
         DB::transaction(function () use (
             $houseService, $enrolmentService, $academicYearId,
             $classes, $streams, $houses, $programs,
-            $cacheKey, &$saved, &$errors, $total
+            $cacheKey, &$saved, &$errors, &$phoneIssues, $total
         ) {
             foreach ($this->rows as $i => $row) {
                 try {
@@ -266,7 +268,7 @@ class FullStudentImportJob implements ShouldQueue
                         'gender_id' => $genderId,
                         'date_of_birth' => $this->n($row['date_of_birth'] ?? ''),
                         'place_of_birth' => $this->n($row['place_of_birth'] ?? ''),
-                        'contact' => $this->n($row['contact'] ?? ''),
+                        'contact' => $this->n($this->tidyPhones((string) ($row['contact'] ?? ''), $phoneIssues)[0]),
                         'email' => $this->n($row['email'] ?? ''),
                         'status' => $status,
                         'program_id' => $programId,
@@ -335,14 +337,22 @@ class FullStudentImportJob implements ShouldQueue
 
                     // ── 10. Primary guardian ──────────────────────────────
                     $gName = trim($row['guardian_name'] ?? '');
-                    $gContact = trim($row['guardian_contact'] ?? '');
+                    // Numbers are kept one per field: a second number in the
+                    // guardian's cell moves to the emergency contact when that is empty.
+                    $gPhones = $this->tidyPhones((string) ($row['guardian_contact'] ?? ''), $phoneIssues);
+                    $ePhones = $this->tidyPhones((string) ($row['emergency_phone'] ?? ''), $phoneIssues);
+                    if (isset($gPhones[1]) && $ePhones[0] === '' && trim($row['emergency_name'] ?? '') !== '') {
+                        $ePhones = [array_splice($gPhones, 1, 1)[0]];
+                    }
+                    $gContact = implode(' / ', $gPhones);
+                    $eContact = implode(' / ', $ePhones);
                     if ($gName || $gContact) {
                         Guardian::updateOrCreate(
                             ['student_id' => $student->id, 'priority' => 'primary'],
                             [
                                 'school_id' => $this->schoolId,
                                 'name' => $gName ?: 'Unknown',
-                                'phone_number' => $gContact ?: 'N/A',
+                                'phone_number' => $gContact,
                                 'relationship' => $this->normalizeRelationship($row['guardian_relationship'] ?? ''),
                                 'email' => $this->n($row['guardian_email'] ?? ''),
                                 'occupation' => $this->n($row['guardian_occupation'] ?? ''),
@@ -353,14 +363,13 @@ class FullStudentImportJob implements ShouldQueue
 
                     // ── 11. Secondary / emergency contact ─────────────────
                     $eName = trim($row['emergency_name'] ?? '');
-                    $eContact = trim($row['emergency_phone'] ?? '');
                     if ($eName || $eContact) {
                         Guardian::updateOrCreate(
                             ['student_id' => $student->id, 'priority' => 'secondary'],
                             [
                                 'school_id' => $this->schoolId,
                                 'name' => $eName ?: 'Unknown',
-                                'phone_number' => $eContact ?: 'N/A',
+                                'phone_number' => $eContact,
                                 'relationship' => $this->normalizeRelationship($row['emergency_relationship'] ?? ''),
                                 'occupation' => $this->n($row['emergency_occupation'] ?? ''),
                                 'address' => $this->n($row['emergency_address'] ?? ''),
@@ -404,6 +413,7 @@ class FullStudentImportJob implements ShouldQueue
             'total' => $total,
             'saved' => $saved,
             'errors' => $errors,
+            'phone_issues' => $phoneIssues,
             'progress' => 100,
             'done' => true,
         ], 3600);
@@ -478,6 +488,29 @@ class FullStudentImportJob implements ShouldQueue
      * Return null for blank / whitespace-only strings, otherwise return the
      * trimmed value.  "n" stands for nullify-if-blank.
      */
+    /**
+     * Phone numbers in an imported cell, tidied (0244123456, +44… abroad).
+     * A cell that can't be read is kept as typed and counted, so it shows
+     * on the Numbers to fix page; an empty or "N/A" cell becomes ''.
+     *
+     * @return non-empty-list<string>
+     */
+    private function tidyPhones(string $raw, int &$issues): array
+    {
+        if (PhoneNumber::isBlank($raw)) {
+            return [''];
+        }
+        if ($found = PhoneNumber::ghanaAll($raw)) {
+            return array_map(fn ($n) => PhoneNumber::local($n), $found);
+        }
+        if ($abroad = PhoneNumber::abroad($raw)) {
+            return [$abroad];
+        }
+        $issues++;
+
+        return [trim($raw)];
+    }
+
     private function n(mixed $v): ?string
     {
         $s = trim((string) $v);

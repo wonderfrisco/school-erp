@@ -80,7 +80,7 @@ class StaffController extends Controller
             'full_name' => 'required|string|max:200',
             'gender' => 'required|in:male,female,other',
             'date_of_birth' => 'nullable|date|before:today',
-            'phone_number' => 'required|string|max:20',
+            'phone_number' => ['required', 'string', 'max:40', new \App\Rules\OnePhoneNumber],
             'email' => 'nullable|email|max:255|unique:users,email',
             'employment_type' => 'required|in:teaching,non-teaching',
             'department_id' => 'nullable|exists:departments,id',
@@ -88,7 +88,7 @@ class StaffController extends Controller
             'joining_date' => 'nullable|date',
             'address' => 'nullable|string',
             'ghana_card_number' => 'nullable|string|max:20',
-            'emergency_contact_phone' => 'nullable|string|max:20',
+            'emergency_contact_phone' => ['nullable', 'string', 'max:40', new \App\Rules\OnePhoneNumber],
             'class_id' => 'nullable|exists:classes,id',
             'house_id' => 'nullable|exists:houses,id',
             'photo' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
@@ -100,6 +100,11 @@ class StaffController extends Controller
             'coord_subjects' => 'nullable|array',
             'coord_subjects.*' => 'exists:subjects,id',
         ]);
+
+        $data['phone_number'] = \App\Support\PhoneNumber::forStorage($data['phone_number']);
+        if (! empty($data['emergency_contact_phone'])) {
+            $data['emergency_contact_phone'] = \App\Support\PhoneNumber::forStorage($data['emergency_contact_phone']);
+        }
 
         $generatedPassword = null;
 
@@ -253,7 +258,7 @@ class StaffController extends Controller
             'full_name' => 'required|string|max:200',
             'gender' => 'required|in:male,female,other',
             'date_of_birth' => 'nullable|date|before:today',
-            'phone_number' => 'required|string|max:20',
+            'phone_number' => ['required', 'string', 'max:40', new \App\Rules\OnePhoneNumber],
             'email' => 'nullable|email|max:255|unique:users,email,'.(optional($staff->user)->id ?? 'NULL').',id',
             'employment_type' => 'required|in:teaching,non-teaching',
             'department_id' => 'nullable|exists:departments,id',
@@ -262,7 +267,7 @@ class StaffController extends Controller
             'address' => 'nullable|string',
             'ghana_card_number' => 'nullable|string|max:20',
             'status' => 'required|in:active,inactive',
-            'emergency_contact_phone' => 'nullable|string|max:20',
+            'emergency_contact_phone' => ['nullable', 'string', 'max:40', new \App\Rules\OnePhoneNumber],
             'class_id' => 'nullable|exists:classes,id',
             'house_id' => 'nullable|exists:houses,id',
             'photo' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
@@ -279,6 +284,11 @@ class StaffController extends Controller
         $assignments = $data['assignments'] ?? [];
         $coordSubjects = $data['coord_subjects'] ?? [];
         unset($data['roles'], $data['assignments'], $data['coord_subjects']);
+
+        $data['phone_number'] = \App\Support\PhoneNumber::forStorage($data['phone_number']);
+        if (! empty($data['emergency_contact_phone'])) {
+            $data['emergency_contact_phone'] = \App\Support\PhoneNumber::forStorage($data['emergency_contact_phone']);
+        }
 
         $old = $staff->only(['full_name', 'status', 'employment_type']);
 

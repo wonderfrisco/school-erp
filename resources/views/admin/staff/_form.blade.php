@@ -64,7 +64,7 @@
             <label class="form-label">Phone Number <span class="text-red-500">*</span></label>
             <div class="relative">
                 <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm select-none">🇬🇭</span>
-                <input type="tel" name="phone_number" value="{{ old('phone_number', $staff->phone_number) }}" required
+                <input type="tel" name="phone_number" data-phone value="{{ old('phone_number', $staff->phone_number) }}" required
                        class="form-input w-full pl-9 @error('phone_number') border-red-400 @enderror"
                        placeholder="0244 000 000">
             </div>
@@ -81,7 +81,7 @@
 
         <div>
             <label class="form-label">Emergency Contact Phone</label>
-            <input type="tel" name="emergency_contact_phone"
+            <input type="tel" name="emergency_contact_phone" data-phone
                    value="{{ old('emergency_contact_phone', $staff->emergency_contact_phone) }}"
                    class="form-input w-full" placeholder="0244 000 000">
         </div>

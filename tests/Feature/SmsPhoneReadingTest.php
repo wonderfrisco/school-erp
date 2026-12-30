@@ -77,7 +77,8 @@ class SmsPhoneReadingTest extends TestCase
         $this->assertSame('A digit is missing', PhoneNumber::problem('054631944'));
         $this->assertSame('One digit too many', PhoneNumber::problem('02442016349'));
         $this->assertSame('A name or other text, not a phone number', PhoneNumber::problem('Mr Mensah'));
-        $this->assertStringStartsWith('Foreign number', PhoneNumber::problem('+44 7911 123456'));
+        $this->assertSame(PhoneNumber::ABROAD, PhoneNumber::problem('+44 7911 123456'));
+        $this->assertSame('No phone number', PhoneNumber::problem('N/A'));
         $this->assertSame([], PhoneNumber::ghanaAll('054631944'));
     }
 
@@ -113,17 +114,93 @@ class SmsPhoneReadingTest extends TestCase
         $this->student('Kofi Two', '0208124934/0244138342');
         $this->student('Esi None', '');
         $this->student('Fine Parent', '0244123456', '0201111111');
-        Staff::factory()->create(['school_id' => $this->school->id, 'full_name' => 'Teacher Text', 'phone_number' => 'none', 'status' => 'active']);
+        Staff::factory()->create(['school_id' => $this->school->id, 'full_name' => 'Teacher Text', 'phone_number' => 'call the office', 'status' => 'active']);
 
         $page = fn (string $type) => $this->actingAs($this->admin)
             ->get(route('admin.communication.sms.numbers-to-fix', ['type' => $type]))->assertOk();
 
         $page('fix')->assertSee('Parent of Yaw Bad')->assertSee('A digit is missing')->assertSee('Teacher Text')
-            ->assertSee(route('admin.admission.edit', $bad->id))->assertDontSee('Parent of Fine Parent');
+            ->assertSee(route('admin.admission.show', $bad->id))->assertDontSee('Parent of Fine Parent');
         $page('missing')->assertSee('Parent of Esi None');
         $page('tidy')->assertSee('Parent of Kofi Two')->assertSee('2 numbers in one field');
 
         $clerk = User::factory()->create(['school_id' => $this->school->id, 'is_active' => true]);
         $this->actingAs($clerk)->get(route('admin.communication.sms.numbers-to-fix'))->assertForbidden();
+    }
+
+    public function test_forms_take_one_number_and_save_it_tidily(): void
+    {
+        $this->assertSame('0244123456', PhoneNumber::forStorage('024 412 3456'));
+        $this->assertSame('0277194696', PhoneNumber::forStorage('O277194696'));
+        $this->assertSame('0553616453', PhoneNumber::forStorage('553616453'));
+        $this->assertSame('+447911123456', PhoneNumber::forStorage('+44 7911 123456'));
+        $this->assertNull(PhoneNumber::forStorage('0208124934/0244138342'));
+
+        $v = fn ($phone) => \Illuminate\Support\Facades\Validator::make(['p' => $phone], ['p' => [new \App\Rules\OnePhoneNumber('Use Parent 2.')]]);
+        $this->assertTrue($v('024 412 3456')->passes());
+        $this->assertSame('Enter one phone number only. Use Parent 2.', $v('0208124934/0244138342')->errors()->first('p'));
+        $this->assertSame('A digit is missing.', $v('054631944')->errors()->first('p'));
+    }
+
+    public function test_numbers_are_fixed_in_place_and_tidied_in_bulk(): void
+    {
+        $bad = $this->student('Yaw Bad', '054631944');
+        $twoFree = $this->student('Kofi Two', '0208124934/0244138342', 'N/A');
+        $twoTaken = $this->student('Esi Two', '0201111111/0242222222', '0559999999');
+        $oddO = $this->student('Ama O', 'O277194696');
+        $parentUser = User::factory()->create(['school_id' => $this->school->id, 'role' => 'parent', 'phone' => '054631944']);
+        Guardian::where('student_id', $bad->id)->update(['user_id' => $parentUser->id]);
+
+        $g = Guardian::where('student_id', $bad->id)->first();
+        $update = fn ($phone) => $this->actingAs($this->admin)
+            ->patch(route('admin.communication.sms.numbers-to-fix.update', ['guardian', $g->id]), ['phone' => $phone]);
+
+        $update('0201/0244')->assertSessionHasErrors('phone');
+        $update('054 631 9440')->assertSessionHasNoErrors();
+        $this->assertSame('0546319440', $g->fresh()->phone_number);
+        $this->assertSame('0546319440', $parentUser->fresh()->phone);   // sign-in follows the fix
+
+        $this->actingAs($this->admin)->get(route('admin.communication.sms.numbers-to-fix', ['type' => 'tidy']))
+            ->assertSee('Becomes 0208124934; 0244138342 moves to Mum of Kofi Two')
+            ->assertSee('Left as is: Mum of Esi Two already has a different number')
+            ->assertSee('Tidy them all');
+
+        $this->actingAs($this->admin)->post(route('admin.communication.sms.numbers-to-fix.tidy'))->assertSessionHas('success');
+        $phones = fn ($s) => Guardian::where('student_id', $s->id)->orderBy('priority')->pluck('phone_number')->all();
+        $this->assertSame(['0208124934', '0244138342'], $phones($twoFree));
+        $this->assertSame(['0201111111/0242222222', '0559999999'], $phones($twoTaken));
+        $this->assertSame(['0277194696'], $phones($oddO));
+
+        $clerk = User::factory()->create(['school_id' => $this->school->id, 'is_active' => true]);
+        $this->actingAs($clerk)->patch(route('admin.communication.sms.numbers-to-fix.update', ['guardian', $g->id]), ['phone' => '0244123456'])
+            ->assertForbidden();
+    }
+
+    public function test_numbers_abroad_get_their_own_tab(): void
+    {
+        $this->student('Abroad Kid', '+44 7911 123456');
+
+        $this->actingAs($this->admin)->get(route('admin.communication.sms.numbers-to-fix', ['type' => 'abroad']))
+            ->assertOk()->assertSee('Parent of Abroad Kid');
+        $this->actingAs($this->admin)->get(route('admin.communication.sms.numbers-to-fix', ['type' => 'fix']))
+            ->assertDontSee('Parent of Abroad Kid');
+    }
+
+    public function test_import_keeps_one_number_per_field(): void
+    {
+        \App\Jobs\FullStudentImportJob::dispatchSync([[
+            'Index Number' => 'IX001', 'Full Name' => 'Import Kid', 'Gender' => 'Male', 'Class' => '1 Sci A',
+            'Guardian Name' => 'Mr Import', 'Guardian Contact' => '0208124934 / 0244138342',
+            'Emergency Contact Name' => 'Mrs Import', 'Emergency Contact Phone' => '',
+        ], [
+            'Index Number' => 'IX002', 'Full Name' => 'Import Two', 'Gender' => 'Female', 'Class' => '1 Sci A',
+            'Guardian Name' => 'Mr Two', 'Guardian Contact' => 'N/A',
+        ]], $this->school->id, $this->admin->id, null);
+
+        $this->assertSame([], \Illuminate\Support\Facades\Cache::get("full_import_{$this->school->id}_{$this->admin->id}")['errors']);
+        $kid = Student::where('full_name', 'like', '%Import Kid%')->firstOrFail();
+        $this->assertSame(['0208124934', '0244138342'], Guardian::where('student_id', $kid->id)->orderBy('priority')->pluck('phone_number')->all());
+        $two = Student::where('full_name', 'like', '%Import Two%')->firstOrFail();
+        $this->assertSame('', Guardian::where('student_id', $two->id)->value('phone_number'));
     }
 }

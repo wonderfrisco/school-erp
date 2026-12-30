@@ -93,6 +93,10 @@
                     <span x-text="result ? result.errors.length : 0"></span> errors.
                 </span>
             </p>
+            <p x-show="result && result.phone_issues > 0" class="text-sm mt-1 text-amber-700 dark:text-amber-400">
+                <span x-text="result ? result.phone_issues : 0"></span> phone numbers couldn’t be read and were kept as typed.
+                @can('send_sms')<a href="{{ route('admin.communication.sms.numbers-to-fix') }}" class="font-semibold underline">Fix them →</a>@endcan
+            </p>
             <div x-show="result && result.errors && result.errors.length > 0" class="mt-2 max-h-32 overflow-y-auto">
                 <template x-for="err in (result ? result.errors : [])">
                     <p class="text-xs text-red-600 dark:text-red-400 font-mono" x-text="err"></p>

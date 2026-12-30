@@ -90,7 +90,39 @@ class SmsToolsController extends Controller
             ->when($request->filled('q'), fn ($c) => $c->filter(fn ($r) => str_contains(mb_strtolower($r['who'].' '.$r['role'].' '.$r['phone']), mb_strtolower((string) $request->q))))
             ->sortBy('problem')->values();
 
-        return view('admin.communication.numbers-to-fix', compact('issues', 'counts', 'type'));
+        $canFix = collect(PhoneFixService::ABILITY)->map(fn ($ability) => $request->user()->can($ability))->all();
+
+        return view('admin.communication.numbers-to-fix', compact('issues', 'counts', 'type', 'canFix'));
+    }
+
+    /** Correct one number in place on the fix list. */
+    public function fixNumber(Request $request, PhoneFixService $fixes, string $kind, int $id): RedirectResponse
+    {
+        $this->authorize('send_sms');
+        abort_unless(isset(PhoneFixService::ABILITY[$kind]), 404);
+        $this->authorize(PhoneFixService::ABILITY[$kind]);
+
+        $other = $kind === 'guardian' ? 'Add the other number to the student’s other guardian.' : 'Keep one number here.';
+        $data = $request->validate(['phone' => ['required', 'string', 'max:40', new \App\Rules\OnePhoneNumber($other)]],
+            ['phone.required' => 'Type the correct number.']);
+        $phone = PhoneNumber::forStorage($data['phone']);
+
+        $changed = $fixes->update($kind, $id, $phone);
+        $this->audit->log('sms.number_fixed', null, null, ['kind' => $kind, 'id' => $id, 'phone' => $phone], "Corrected a {$kind} phone number on the SMS fix list");
+
+        return back()->with('success', "Saved $phone".($changed > 1 ? ' on '.$changed.' records (the same person for brothers and sisters).' : '.'));
+    }
+
+    /** Tidy every "readable, but typed oddly" number at once. */
+    public function tidyNumbers(Request $request, PhoneFixService $fixes): RedirectResponse
+    {
+        $this->authorize('send_sms');
+
+        $result = $fixes->tidyAll(fn ($kind) => $request->user()->can(PhoneFixService::ABILITY[$kind]));
+        $this->audit->log('sms.numbers_tidied', null, null, $result, "Tidied {$result['tidied']} phone number(s) on the SMS fix list");
+
+        return redirect()->route('admin.communication.sms.numbers-to-fix', ['type' => 'tidy'])->with('success',
+            number_format($result['tidied']).' numbers tidied.'.($result['left'] ? ' '.number_format($result['left']).' left as they are (see the reason on each).' : ''));
     }
 
     // ── Saved audiences ─────────────────────────────────────────────────────

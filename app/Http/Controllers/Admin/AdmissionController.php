@@ -241,7 +241,7 @@ class AdmissionController extends Controller
             'full_name' => 'required|string|max:255',
             'gender_id' => 'required|integer|exists:genders,id',
             'date_of_birth' => 'required|date',
-            'contact' => 'required|string|max:20',
+            'contact' => ['required', 'string', 'max:40', new \App\Rules\OnePhoneNumber],
             'nationality' => 'required|string|max:100',
             'religion' => 'required|string|max:100',
             'hometown' => 'required|string|max:150',
@@ -259,6 +259,7 @@ class AdmissionController extends Controller
         ]);
 
         $validated['full_name'] = strtoupper(trim($validated['full_name']));
+        $validated['contact'] = \App\Support\PhoneNumber::forStorage($validated['contact']);
 
         $subjectIds = $validated['subject_ids'] ?? [];
         unset($validated['subject_ids'], $validated['remove_photo']);

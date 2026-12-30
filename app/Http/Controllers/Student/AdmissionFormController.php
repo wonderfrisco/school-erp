@@ -150,14 +150,14 @@ class AdmissionFormController extends BaseStudentPortalController
             'known_allergies' => 'nullable|string|max:500',
             'g1_name' => 'required|string|max:100',
             'g1_relationship' => 'required|string',
-            'g1_phone' => 'required|string|max:20',
+            'g1_phone' => ['required', 'string', 'max:40', new \App\Rules\OnePhoneNumber('Put the other parent’s number under Parent 2.')],
             'g1_email' => 'nullable|email|max:100',
             'g1_occupation' => 'required|string|max:100',
             'g1_hometown' => 'required|string|max:100',
             'g1_address' => 'required|string|max:255',
             'g2_name' => 'required|string|max:100',
             'g2_relationship' => 'required|string',
-            'g2_phone' => 'required|string|max:20',
+            'g2_phone' => ['required', 'string', 'max:40', new \App\Rules\OnePhoneNumber('Put the other parent’s number under Parent 1.')],
             'g2_email' => 'nullable|email|max:100',
             'g2_occupation' => 'required|string|max:100',
             'g2_hometown' => 'required|string|max:100',
@@ -185,6 +185,9 @@ class AdmissionFormController extends BaseStudentPortalController
             'g2_hometown.required' => 'Parent 2 home town is required.',
             'g2_address.required' => 'Parent 2 address is required.',
         ]);
+
+        $validated['g1_phone'] = \App\Support\PhoneNumber::forStorage($validated['g1_phone']);
+        $validated['g2_phone'] = \App\Support\PhoneNumber::forStorage($validated['g2_phone']);
 
         // Same relationship check
         if ($validated['g1_relationship'] === $validated['g2_relationship']) {

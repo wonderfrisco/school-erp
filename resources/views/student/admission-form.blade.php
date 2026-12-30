@@ -1571,7 +1571,7 @@
                         </div>
                         <div class="field">
                             <label class="field-label">Phone Number <span class="req">*</span></label>
-                            <input type="tel" name="g1_phone" value="{{ old('g1_phone', $g1?->phone_number) }}"
+                            <input type="tel" name="g1_phone" data-phone data-phone-other="Put the other parent’s number under Parent 2." value="{{ old('g1_phone', $g1?->phone_number) }}"
                                 class="field-input {{ $errors->has('g1_phone') ? 'err' : '' }}" required>
                         </div>
                         <div class="field">
@@ -1651,7 +1651,7 @@
                         </div>
                         <div class="field">
                             <label class="field-label">Phone Number <span class="req">*</span></label>
-                            <input type="tel" name="g2_phone" value="{{ old('g2_phone', $g2?->phone_number) }}"
+                            <input type="tel" name="g2_phone" data-phone data-phone-other="Put the other parent’s number under Parent 1." value="{{ old('g2_phone', $g2?->phone_number) }}"
                                 class="field-input {{ $errors->has('g2_phone') ? 'err' : '' }}" required>
                         </div>
                         <div class="field">
@@ -2535,6 +2535,7 @@
             });
         })();
     </script>
+@include('partials.phone-check')
 </body>
 
 </html>

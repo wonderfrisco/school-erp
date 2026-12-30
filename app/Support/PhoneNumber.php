@@ -100,7 +100,7 @@ final class PhoneNumber
     public static function problem(?string $raw): ?string
     {
         $raw = trim((string) $raw);
-        if ($raw === '') {
+        if (self::isBlank($raw)) {
             return 'No phone number';
         }
         if (self::ghanaAll($raw)) {
@@ -114,13 +114,73 @@ final class PhoneNumber
             strlen($digits) < 5 => 'A name or other text, not a phone number',
             str_starts_with($compact, '00') || (str_starts_with($compact, '+') && ! str_starts_with($compact, '+233'))
                 || (strlen($digits) >= 11 && ! str_starts_with($digits, '0') && ! str_starts_with($digits, '233'))
-                => 'Foreign number (SMS only reaches Ghana numbers)',
+                => self::ABROAD,
             strlen($digits) === 9 && $digits[0] === '0' => 'A digit is missing',
             strlen($digits) < 9 => 'Too short to be a phone number',
             strlen($digits) === 11 && $digits[0] === '0' => 'One digit too many',
             strlen($digits) === 10 && $digits[0] !== '0' => 'Not a Ghana number (10 digits without a leading 0)',
             default => 'Not a valid Ghana mobile number',
         };
+    }
+
+    public const ABROAD = 'Number abroad (SMS only reaches Ghana numbers)';
+
+    /** "N/A", "none", "-" and the like: a phone field that means "no number". */
+    public static function isBlank(?string $raw): bool
+    {
+        $raw = strtolower(trim((string) $raw, " \t\n\r\0\x0B."));
+
+        return in_array($raw, ['', 'n/a', 'na', 'nil', 'none', 'null', '-', '--', '0', 'no', 'nill', 'not available'], true);
+    }
+
+    /** One international number outside Ghana (+44…, 0044…) as +…, or null. */
+    public static function abroad(?string $raw): ?string
+    {
+        $raw = trim((string) $raw);
+        if (! preg_match('/^(\+|00)[\d\s().\-]+$/', $raw)) {
+            return null;
+        }
+        $digits = preg_replace('/\D/', '', $raw);
+        if (str_starts_with($raw, '00')) {
+            $digits = substr($digits, 2);
+        }
+
+        return ! str_starts_with($digits, '233') && strlen($digits) >= 8 && strlen($digits) <= 15 ? '+'.$digits : null;
+    }
+
+    /** +233244123456 → 0244123456 (how numbers are kept on record). */
+    public static function local(string $e164): string
+    {
+        return str_starts_with($e164, '+233') ? '0'.substr($e164, 4) : $e164;
+    }
+
+    /**
+     * A single number typed into a form, in the form we keep on record:
+     * 0244123456 for Ghana, +447911123456 for abroad; null when it isn't one
+     * usable number (see entryError for why).
+     */
+    public static function forStorage(?string $raw): ?string
+    {
+        $found = self::ghanaAll($raw);
+        if (count($found) === 1) {
+            return self::local($found[0]);
+        }
+
+        return $found ? null : self::abroad($raw);
+    }
+
+    /** Why a form's phone field can't be saved, or null when it can. */
+    public static function entryError(?string $raw, string $other = 'Put any other number in its own field.'): ?string
+    {
+        if (count(self::ghanaAll($raw)) > 1) {
+            return 'Enter one phone number only. '.$other;
+        }
+        if (self::forStorage($raw)) {
+            return null;
+        }
+        $problem = self::problem($raw);
+
+        return $problem === 'No phone number' ? 'Enter a phone number.' : $problem.'.';
     }
 
     private static function clean(string $phone): string

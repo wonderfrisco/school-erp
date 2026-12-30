@@ -47,6 +47,16 @@ class ParentCodeLoginTest extends TestCase
         return $m[1];
     }
 
+    public function test_parent_whose_record_holds_two_numbers_still_gets_a_code(): void
+    {
+        $parent = $this->parent('0208124934/0244138342');
+
+        $this->post(route('parent.login.code.send'), ['phone' => '0244138342'])->assertRedirect(route('parent.login.code.verify'));
+        $this->assertSame('+233244138342', \App\Support\PhoneNumber::normalizeGhana($this->sms[0][0] ?? ''));
+        $this->post(route('parent.login.code.verify.post'), ['code' => $this->lastCode()])->assertRedirect(route('parent.dashboard'));
+        $this->assertAuthenticatedAs($parent, 'parent_portal');
+    }
+
     public function test_parent_signs_in_with_phone_and_sms_code(): void
     {
         $parent = $this->parent('0244123456');

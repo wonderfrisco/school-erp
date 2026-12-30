@@ -98,8 +98,30 @@ class CodeLoginController extends Controller
         $forms = [$phone, substr($phone, 1), $local];
 
         $matches = User::whereIn('phone', $forms)->where('role', 'parent')->limit(2)->get();
+        if ($matches->isEmpty()) {
+            $matches = $this->messyMatches($phone);
+        }
 
         return $matches->count() === 1 ? $this->eligible($matches->first()) : null;
+    }
+
+    /**
+     * Parent accounts whose number on record is typed loosely: two numbers in
+     * one field ("0208124934/0244138342"), spaces, a letter O for a zero. The
+     * account's own phone and its guardian records both count.
+     */
+    private function messyMatches(string $phone): \Illuminate\Support\Collection
+    {
+        $hint = '%'.substr($phone, -3).'%';
+        $holds = fn ($raw) => in_array($phone, PhoneNumber::ghanaAll($raw), true);
+
+        $ids = User::where('role', 'parent')->where('phone', 'like', $hint)->limit(500)->get(['id', 'phone'])
+            ->filter(fn ($u) => $holds($u->phone))->pluck('id')
+            ->merge(\App\Models\Guardian::withoutGlobalScopes()->whereNotNull('user_id')->where('phone_number', 'like', $hint)
+                ->limit(500)->get(['user_id', 'phone_number'])->filter(fn ($g) => $holds($g->phone_number))->pluck('user_id'))
+            ->unique();
+
+        return $ids->count() > 2 ? collect() : User::whereIn('id', $ids)->where('role', 'parent')->get();
     }
 
     private function eligible(?User $user): ?User
