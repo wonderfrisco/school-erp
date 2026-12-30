@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\AcademicYear;
 use App\Models\Announcement;
 use App\Models\EmailTemplate;
 use App\Models\Guardian;
@@ -14,7 +13,6 @@ use App\Models\Staff;
 use App\Models\Student;
 use App\Models\WhatsAppLog;
 use App\Services\CsvExportService;
-use App\Services\SmsService;
 use App\Services\WhatsAppService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -52,8 +50,25 @@ class CommunicationController extends Controller
         $smsFailMonth = SmsLog::whereMonth('sent_at', $now->month)->whereYear('sent_at', $now->year)->where('status', 'failed')->count();
         $smsDelivRate = $smsMonth > 0 ? round($smsSentMonth / $smsMonth * 100) : null;
 
-        // Classes for bulk SMS targeting
-        $classes = SchoolClass::where('is_active', true)->orderBy('name')->get(['id', 'name']);
+        // Bulk SMS audience builder options
+        $classes = SchoolClass::where('is_active', true)->orderBy('level_number')->orderBy('name')->get(['id', 'name', 'level_number']);
+        $smsOptions = [
+            'classes'      => $classes->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->values(),
+            'levels'       => $classes->pluck('level_number')->filter()->unique()->sort()->values(),
+            'programs'     => \App\Models\Program::orderBy('name')->get(['id', 'name']),
+            'houses'       => \App\Models\House::orderBy('name')->get(['id', 'name']),
+            'departments'  => Staff::where('status', 'active')->whereNotNull('department')->where('department', '!=', '')
+                ->distinct()->orderBy('department')->pluck('department'),
+            'placeholders' => collect(\App\Services\SmsAudienceService::GROUPS)
+                ->mapWithKeys(fn ($g) => [$g => \App\Services\SmsAudienceService::placeholdersFor($g)]),
+            'replacements' => \App\Support\SmsText::REPLACEMENTS,
+            'max_segments' => \App\Support\SmsText::MAX_SEGMENTS,
+            'gsm'          => [\App\Support\SmsText::GSM_BASIC, \App\Support\SmsText::GSM_EXTENDED],
+            'currency'     => current_school()->currency(),
+            'sender'       => current_school()->sms_sender_id ?? current_school()->short_name,
+            'quiet_until'  => app(\App\Services\SmsService::class)->quietHoursEnd(current_school())?->format('g:i a'),
+        ];
+        $recentCampaigns = \App\Models\SmsCampaign::with('creator:id,name')->latest()->limit(8)->get();
 
         // SMS Templates
         $templates = SmsTemplate::where('is_active', true)->orderBy('category')->orderBy('name')->get();
@@ -72,39 +87,9 @@ class CommunicationController extends Controller
         return view('admin.communication.index', compact(
             'recentAnnouncements', 'annStats',
             'smsToday', 'smsMonth', 'smsSentMonth', 'smsFailMonth', 'smsDelivRate',
-            'classes', 'templates',
+            'classes', 'templates', 'smsOptions', 'recentCampaigns',
             'waEnabled', 'waToday', 'waMonth', 'waSentMonth'
         ));
-    }
-
-    public function sendBulkSms(Request $request)
-    {
-        $this->authorize('send_sms');
-
-        $data = $request->validate([
-            'audience' => 'required|in:all_students,all_parents,all_staff,class,custom',
-            'class_id' => 'nullable|exists:classes,id',
-            'phones' => 'nullable|string',
-            'message' => 'required|string|max:320',
-        ]);
-
-        $school = current_school();
-        $sms = new SmsService;
-
-        $numbers = match ($data['audience']) {
-            'all_students' => Student::where('is_active', true)->whereNotNull('contact')->pluck('contact'),
-            'all_parents' => Guardian::whereHas('student', fn ($q) => $q->where('is_active', true))
-                ->whereNotNull('phone_number')->pluck('phone_number'),
-            'all_staff' => Staff::where('status', 'active')->whereNotNull('phone')->pluck('phone'),
-            'class' => Student::query()
-                ->forClassYear((int) $data['class_id'], AcademicYear::current()?->id, AcademicYear::current()?->id)
-                ->whereNotNull('contact')->pluck('contact'),
-            'custom' => collect(array_map('trim', explode(',', $data['phones'] ?? ''))),
-        };
-
-        $sent = $sms->sendBulk($numbers->filter()->unique()->toArray(), $data['message'], $school);
-
-        return back()->with('success', "Bulk SMS sent to {$sent} recipient(s).");
     }
 
     public function smsLog(Request $request)

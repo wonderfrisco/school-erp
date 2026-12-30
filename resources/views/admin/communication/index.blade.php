@@ -257,107 +257,7 @@ $audienceCfg = [
         @can('send_sms')
         <div x-show="tab==='sms'" style="display:none"
              class="p-5">
-            <form method="POST" action="{{ route('admin.communication.sms.bulk') }}"
-                  class="space-y-5" x-data="smsSender()" @submit="submitting = true">
-                @csrf
-
-                {{-- Audience --}}
-                <div>
-                    <label class="form-label">Send To <span class="text-red-500">*</span></label>
-                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-1">
-                        @foreach([
-                            'all_students' => ['All Students',           'blue'],
-                            'all_parents'  => ['All Parents / Guardians','teal'],
-                            'all_staff'    => ['All Staff',              'violet'],
-                            'class'        => ['Specific Class',         'amber'],
-                            'custom'       => ['Custom Numbers',         'gray'],
-                        ] as $val => [$label, $color])
-                        <label class="relative cursor-pointer">
-                            <input type="radio" name="audience" value="{{ $val }}"
-                                   x-model="audience" class="sr-only peer"
-                                   {{ $val === 'all_students' ? 'checked' : '' }}>
-                            <div class="flex items-center gap-2 px-3 py-2.5 rounded-xl border text-sm transition-colors
-                                        border-gray-200 dark:border-white/10
-                                        peer-checked:border-{{ $color }}-400 peer-checked:bg-{{ $color }}-50 dark:peer-checked:border-{{ $color }}-500 dark:peer-checked:bg-{{ $color }}-500/10
-                                        hover:border-gray-300 dark:hover:border-white/20">
-                                <span class="w-2 h-2 rounded-full bg-{{ $color }}-400 flex-shrink-0"></span>
-                                <span class="font-medium text-gray-700 dark:text-gray-300 text-xs">{{ $label }}</span>
-                            </div>
-                        </label>
-                        @endforeach
-                    </div>
-                </div>
-
-                {{-- Class picker --}}
-                <div x-show="audience === 'class'" style="display:none">
-                    <label class="form-label">Select Class</label>
-                    <select name="class_id" class="form-input w-full">
-                        @foreach($classes as $c)
-                        <option value="{{ $c->id }}">{{ $c->name }}</option>
-                        @endforeach
-                    </select>
-                </div>
-
-                {{-- Custom numbers --}}
-                <div x-show="audience === 'custom'" style="display:none">
-                    <label class="form-label">Phone Numbers</label>
-                    <textarea name="phones" rows="3" class="form-input w-full font-mono"
-                              placeholder="0244000001, 0244000002, …"></textarea>
-                    <p class="text-xs text-gray-400 mt-1">Comma-separated numbers</p>
-                </div>
-
-                {{-- Message --}}
-                <div>
-                    <div class="flex items-center justify-between mb-1.5">
-                        <label class="form-label mb-0">Message <span class="text-red-500">*</span></label>
-                        <div class="flex items-center gap-3 text-xs">
-                            <span :class="charCount > 320 ? 'text-red-500 font-bold' : charCount > 160 ? 'text-amber-500' : 'text-gray-400'">
-                                <span x-text="charCount"></span> / 320
-                            </span>
-                            <span class="px-2 py-0.5 rounded-full font-semibold text-[10px]"
-                                  :class="smsCredits === 1 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400' : 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'">
-                                <span x-text="smsCredits"></span> credit<span x-text="smsCredits > 1 ? 's' : ''"></span>
-                            </span>
-                        </div>
-                    </div>
-                    @if(isset($templates) && $templates->isNotEmpty())
-                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-                        <select @change="if($event.target.value) message = $event.target.value; $event.target.value = ''" class="form-input" style="width:auto;font-size:11px;flex:1">
-                            <option value="">Load from template...</option>
-                            @foreach($templates as $tpl)
-                            <option value="{{ $tpl->body }}">{{ $tpl->name }} ({{ \App\Models\SmsTemplate::CATEGORIES[$tpl->category] ?? $tpl->category }})</option>
-                            @endforeach
-                        </select>
-                        <a href="{{ route('admin.communication.sms-templates') }}" style="font-size:10px;font-weight:600;color:var(--primary);text-decoration:none;white-space:nowrap">Manage</a>
-                    </div>
-                    @endif
-                    <textarea name="message" required rows="5" maxlength="320"
-                              class="form-input w-full resize-none"
-                              x-model="message"
-                              placeholder="Type your message… (160 chars = 1 SMS credit, 320 = 2 credits)"></textarea>
-
-                    {{-- Character progress bar --}}
-                    <div class="h-1 bg-gray-100 dark:bg-gray-700 rounded-full mt-2 overflow-hidden">
-                        <div class="h-full rounded-full transition-all"
-                             :class="charCount > 160 ? 'bg-amber-400' : 'bg-emerald-500'"
-                             :style="`width: ${Math.min(100, charCount / 3.2)}%`"></div>
-                    </div>
-                    <p class="text-[11px] text-gray-400 mt-1">Standard SMS = 160 characters · under 160 = 1 credit per recipient</p>
-                </div>
-
-                <div class="flex items-center justify-between pt-1">
-                    <p class="text-xs text-gray-400" x-show="audience !== 'custom'">
-                        Message will be sent to all matching active records.
-                    </p>
-                    <button type="submit"
-                            class="btn-primary inline-flex items-center gap-2"
-                            :disabled="submitting || charCount > 320 || charCount === 0">
-                        <svg x-show="!submitting" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
-                        <svg x-show="submitting" style="display:none" class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
-                        <span x-text="submitting ? 'Sending…' : 'Send Bulk SMS'"></span>
-                    </button>
-                </div>
-            </form>
+            @include('admin.communication._bulk-sms')
         </div>
         @endcan
 
@@ -462,15 +362,6 @@ $audienceCfg = [
 
 @push('scripts')
 <script>
-function smsSender() {
-    return {
-        audience:   'all_students',
-        message:    '',
-        submitting: false,
-        get charCount()  { return this.message.length; },
-        get smsCredits() { return this.charCount <= 160 ? 1 : 2; },
-    };
-}
 function waSender() {
     return {
         audience:   'all_parents',

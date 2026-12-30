@@ -1237,7 +1237,11 @@ Route::prefix('admin')
         /* --- COMMUNICATION --- */
         Route::prefix('communication')->name('communication.')->group(function () {
             Route::get('/', [CommunicationController::class, 'index'])->name('index');
-            Route::post('/sms/bulk', [CommunicationController::class, 'sendBulkSms'])->name('sms.bulk');
+            Route::post('/sms/preview', [\App\Http\Controllers\Admin\SmsCampaignController::class, 'preview'])->name('sms.preview')->middleware('throttle:60,1');
+            Route::post('/sms/test', [\App\Http\Controllers\Admin\SmsCampaignController::class, 'test'])->name('sms.test')->middleware('throttle:5,1');
+            Route::post('/sms/campaigns', [\App\Http\Controllers\Admin\SmsCampaignController::class, 'store'])->name('sms.campaigns.store')->middleware('throttle:10,1');
+            Route::get('/sms/campaigns/{campaign}', [\App\Http\Controllers\Admin\SmsCampaignController::class, 'show'])->name('sms.campaigns.show');
+            Route::get('/sms/campaigns/{campaign}/status', [\App\Http\Controllers\Admin\SmsCampaignController::class, 'status'])->name('sms.campaigns.status');
             Route::resource('announcements', AnnouncementController::class);
             Route::post('announcements/{announcement}/duplicate', [AnnouncementController::class, 'duplicate'])->name('announcements.duplicate');
             Route::get('/sms-log', [CommunicationController::class, 'smsLog'])->name('sms-log');

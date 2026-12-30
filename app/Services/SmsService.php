@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Jobs\SendDeferredSmsJob;
 use App\Models\School;
 use App\Models\SmsLog;
 use App\Support\PhoneNumber;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -12,83 +14,131 @@ use Illuminate\Support\Facades\Log;
 class SmsService
 {
     /**
+     * Send one SMS. During the school's quiet hours it is queued to go out when
+     * they end (it used to be logged as failed and dropped).
+     *
      * @param  bool  $bypassQuietHours  for time-critical messages such as one-time login codes
+     * @return bool  true when sent, or queued for after quiet hours
      */
     public function send(string $phone, string $message, ?School $school = null, bool $bypassQuietHours = false): bool
     {
-        if (! $school) {
-            $schoolId = app()->bound('current_school_id') ? current_school_id() : null;
-            $school = $schoolId ? School::find($schoolId) : null;
-        }
+        $school ??= $this->currentSchool();
         if (! $school) {
             return false;
         }
 
-        // Check quiet hours
-        if (! $bypassQuietHours && $school->getSetting('sms_quiet_hours_enabled', 'false') === 'true') {
-            $now = now()->format('H:i');
-            $start = $school->getSetting('sms_quiet_start', '21:00');
-            $end = $school->getSetting('sms_quiet_end', '06:00');
-            $inQuiet = $start > $end
-                ? ($now >= $start || $now < $end)
-                : ($now >= $start && $now < $end);
-            if ($inQuiet) {
-                try {
-                    SmsLog::create([
-                        'school_id' => $school->id,
-                        'recipient_phone' => $phone,
-                        'message' => $message,
-                        'gateway' => 'arkesel',
-                        'status' => 'failed',
-                        'sent_at' => now(),
-                        'gateway_response' => 'Deferred — quiet hours',
-                    ]);
-                } catch (\Throwable) {
-                }
+        if (! $bypassQuietHours && ($until = $this->quietHoursEnd($school))) {
+            SendDeferredSmsJob::dispatch($school->id, [$phone], $message, Auth::id())->delay($until);
 
-                return false;
-            }
+            return true;
         }
 
-        $provider = $school->sms_gateway ?? $school->sms_provider ?? config('sms.default_provider', 'arkesel');
-        $success = match ($provider) {
-            'arkesel' => $this->sendArkesel($phone, $message, $school),
-            'hubtel' => $this->sendHubtel($phone, $message, $school),
-            'mnotify' => $this->sendMnotify($phone, $message, $school),
-            default => false,
-        };
-
-        $this->logSms($school->id, $phone, $message, $provider, $success);
-
-        return $success;
+        return (bool) ($this->sendMany([$phone], $message, $school)[$phone] ?? false);
     }
 
+    /**
+     * Send the same message to many numbers; returns how many were sent (or
+     * queued for after quiet hours).
+     */
     public function sendBulk(array $phones, string $message, ?School $school = null): int
     {
-        $sent = 0;
-        foreach ($phones as $phone) {
-            if ($this->send($phone, $message, $school)) {
-                $sent++;
+        $school ??= $this->currentSchool();
+        $phones = array_values(array_unique(array_filter($phones)));
+        if (! $school || ! $phones) {
+            return 0;
+        }
+
+        if ($until = $this->quietHoursEnd($school)) {
+            SendDeferredSmsJob::dispatch($school->id, $phones, $message, Auth::id())->delay($until);
+
+            return count($phones);
+        }
+
+        return count(array_filter($this->sendMany($phones, $message, $school)));
+    }
+
+    /**
+     * Send one message to many numbers now (no quiet-hours check: callers decide
+     * when). Arkesel takes up to 100 numbers per request; other providers are
+     * sent one by one. Every number is logged.
+     *
+     * @return array<string, bool>  original phone => sent
+     */
+    public function sendMany(array $phones, string $message, School $school, ?int $campaignId = null, ?int $senderId = null): array
+    {
+        $provider = $this->provider($school);
+        $results = [];
+
+        if ($provider === 'arkesel') {
+            $valid = [];
+            foreach ($phones as $phone) {
+                $n = PhoneNumber::normalizeGhana((string) $phone);
+                $n ? $valid[$phone] = $n : $results[$phone] = false;
+            }
+            foreach (array_chunk($valid, 100, true) as $chunk) {
+                $ok = $this->sendArkesel(array_values(array_unique($chunk)), $message, $school);
+                foreach (array_keys($chunk) as $phone) {
+                    $results[$phone] = $ok;
+                }
+            }
+        } else {
+            foreach ($phones as $phone) {
+                $results[$phone] = match ($provider) {
+                    'hubtel'  => $this->sendHubtel($phone, $message, $school),
+                    'mnotify' => $this->sendMnotify($phone, $message, $school),
+                    default   => false,
+                };
             }
         }
 
-        return $sent;
+        foreach ($phones as $phone) {
+            $this->logSms($school->id, $phone, $message, $provider, $results[$phone] ?? false, $campaignId, $senderId);
+        }
+
+        return $results;
     }
 
-    private function sendArkesel(string $phone, string $message, School $school): bool
+    /** When the school's quiet hours end, if it is inside them now; otherwise null. */
+    public function quietHoursEnd(School $school): ?Carbon
+    {
+        if ($school->getSetting('sms_quiet_hours_enabled', 'false') !== 'true') {
+            return null;
+        }
+        $start = $school->getSetting('sms_quiet_start', '21:00');
+        $end = $school->getSetting('sms_quiet_end', '06:00');
+        $now = now()->format('H:i');
+        $inQuiet = $start > $end ? ($now >= $start || $now < $end) : ($now >= $start && $now < $end);
+        if (! $inQuiet) {
+            return null;
+        }
+
+        $until = now()->setTimeFromTimeString($end);
+
+        return $until->lessThanOrEqualTo(now()) ? $until->addDay() : $until;
+    }
+
+    private function provider(School $school): string
+    {
+        return $school->sms_gateway ?? $school->sms_provider ?? config('sms.default_provider', 'arkesel');
+    }
+
+    private function currentSchool(): ?School
+    {
+        $schoolId = app()->bound('current_school_id') ? current_school_id() : null;
+
+        return $schoolId ? School::find($schoolId) : null;
+    }
+
+    /** @param  list<string>  $numbers  normalised +233… numbers */
+    private function sendArkesel(array $numbers, string $message, School $school): bool
     {
         try {
-            $normalized = PhoneNumber::normalizeGhana($phone);
-            if (! $normalized) {
-                Log::info("Arkesel: skipped non-Ghana number [{$phone}]");
-
-                return false;
-            }
-            $response = Http::withHeaders(['api-key' => $school->sms_api_key ?? config('sms.arkesel_key')])
+            $response = Http::timeout(30)
+                ->withHeaders(['api-key' => $school->sms_api_key ?? config('sms.arkesel_key')])
                 ->post('https://sms.arkesel.com/api/v2/sms/send', [
                     'sender' => $school->sms_sender_id ?? $school->short_name ?? config('sms.sender_id'),
                     'message' => $message,
-                    'recipients' => [$normalized],
+                    'recipients' => $numbers,
                 ]);
 
             return $response->successful() && ($response->json('status') === 'success');
@@ -137,16 +187,17 @@ class SmsService
         }
     }
 
-    private function logSms(int $schoolId, string $phone, string $message, string $provider, bool $success): void
+    private function logSms(int $schoolId, string $phone, string $message, string $provider, bool $success, ?int $campaignId = null, ?int $senderId = null): void
     {
         try {
             SmsLog::create([
                 'school_id' => $schoolId,
+                'sms_campaign_id' => $campaignId,
                 'recipient_phone' => $phone,
                 'message' => $message,
                 'gateway' => in_array($provider, ['arkesel', 'hubtel', 'mnotify']) ? $provider : 'arkesel',
                 'status' => $success ? 'sent' : 'failed',
-                'sender_id' => Auth::id(),
+                'sender_id' => $senderId ?? Auth::id(),
                 'sent_at' => now(),
             ]);
         } catch (\Throwable) {

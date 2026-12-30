@@ -17,6 +17,18 @@ class FakeSmsService extends SmsService
         return true;
     }
 
+    /** Bulk sends (sendBulk, campaigns) all go through here. */
+    public function sendMany(array $phones, string $message, School $school, ?int $campaignId = null, ?int $senderId = null): array
+    {
+        $results = [];
+        foreach ($phones as $phone) {
+            $this->sent[] = ['phone' => $phone, 'message' => $message, 'bypassQuietHours' => false];
+            $results[$phone] = true;
+        }
+
+        return $results;
+    }
+
     /** The 6-digit code in the most recent message. */
     public function lastCode(): ?string
     {
