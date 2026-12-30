@@ -656,6 +656,10 @@ class SettingsController extends Controller
             'sms_quiet_hours_enabled' => $school->getSetting('sms_quiet_hours_enabled', 'false') === 'true',
             'sms_quiet_start' => $school->getSetting('sms_quiet_start', '21:00'),
             'sms_quiet_end' => $school->getSetting('sms_quiet_end', '06:00'),
+            'sms_approval_threshold' => (int) $school->getSetting('sms_approval_threshold', 0),
+            'whatsapp_broadcast_template' => $school->getSetting('whatsapp_broadcast_template', ''),
+            'whatsapp_broadcast_language' => $school->getSetting('whatsapp_broadcast_language', 'en'),
+            'whatsapp_webhook_url' => route('webhooks.sms.whatsapp', app(\App\Services\SmsService::class)->webhookToken($school)),
             'fee_reminder_days_before' => (int) $school->getSetting('fee_reminder_days_before', 0),
             'fee_reminder_days_after' => (int) $school->getSetting('fee_reminder_days_after', 0),
 
@@ -732,6 +736,9 @@ class SettingsController extends Controller
             'sms_quiet_hours_enabled' => 'nullable',
             'sms_quiet_start' => 'nullable|date_format:H:i',
             'sms_quiet_end' => 'nullable|date_format:H:i',
+            'sms_approval_threshold' => 'nullable|integer|min:0|max:1000000',
+            'whatsapp_broadcast_template' => 'nullable|string|max:100|regex:/^[a-z0-9_]*$/',
+            'whatsapp_broadcast_language' => 'nullable|string|max:10',
             'fee_reminder_days_before' => 'nullable|integer|min:0|max:60',
             'fee_reminder_days_after' => 'nullable|integer|min:0|max:60',
             // Admission
@@ -802,6 +809,7 @@ class SettingsController extends Controller
             'promotion_criteria', 'promotion_pass_average',
             'receipt_prefix', 'fee_payment_deadline_days', 'partial_payment_minimum', 'currency_decimals',
             'sms_quiet_start', 'sms_quiet_end', 'fee_reminder_days_before', 'fee_reminder_days_after',
+            'sms_approval_threshold', 'whatsapp_broadcast_template', 'whatsapp_broadcast_language',
             'admission_form_instructions', 'photo_min_width', 'photo_max_size_kb', 'house_assignment_algorithm',
             'primary_color', 'login_background_style',
             'max_teacher_periods_per_class_per_day', 'max_consecutive_periods',

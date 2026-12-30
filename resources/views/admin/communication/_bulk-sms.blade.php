@@ -14,9 +14,29 @@
 
     {{-- ── 1 · WHO ─────────────────────────────────────────────────────── --}}
     <section class="rounded-2xl border border-gray-200 dark:border-white/10 p-4 sm:p-5 space-y-4">
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
             <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center">1</span>
             <h3 class="text-sm font-bold text-gray-800 dark:text-gray-100">Who should get it?</h3>
+            <div class="ml-auto flex flex-wrap items-center gap-2">
+                <div class="relative" x-data="{ open: false }" @click.outside="open = false">
+                    <button type="button" @click="open = !open" class="btn-secondary text-xs inline-flex items-center gap-1.5">
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
+                        Saved audiences
+                    </button>
+                    <div x-show="open" x-cloak class="absolute right-0 z-30 mt-1 w-64 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-xl shadow-xl p-2">
+                        <template x-for="s in saved" :key="s.id">
+                            <div class="flex items-center gap-1 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700">
+                                <button type="button" @click="loadAudience(s); open = false" class="flex-1 text-left px-2 py-1.5 text-sm text-gray-700 dark:text-gray-200 truncate" x-text="s.name"></button>
+                                <button type="button" @click="deleteAudience(s)" class="px-2 text-gray-300 hover:text-red-500" title="Delete">×</button>
+                            </div>
+                        </template>
+                        <p x-show="!saved.length" class="text-xs text-gray-400 px-2 py-1.5">None yet. Build an audience below, then save it here.</p>
+                        <button type="button" @click="saveAudience(); open = false" class="w-full mt-1 pt-2 border-t border-gray-100 dark:border-white/10 text-left px-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline">+ Save the current audience</button>
+                    </div>
+                </div>
+                <a href="{{ route('admin.communication.sms.opt-outs') }}" class="text-xs font-semibold text-gray-500 hover:text-emerald-700 hover:underline"
+                   title="Numbers that are never bulk-texted">Do-not-text list<span x-show="opts.opt_outs" x-text="' (' + fmt(opts.opt_outs) + ')'"></span></a>
+            </div>
         </div>
 
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -136,7 +156,7 @@
             </span>
             <button type="button" x-show="p.skipped_count" @click="showSkipped = !showSkipped"
                     class="text-sm text-amber-700 dark:text-amber-400 hover:underline">
-                <span x-text="fmt(p.skipped_count)"></span> skipped (no valid number) <span x-text="showSkipped ? '▴' : '▾'"></span>
+                <span x-text="fmt(p.skipped_count)"></span> skipped <span x-text="showSkipped ? '▴' : '▾'"></span>
             </button>
             <span class="text-xs text-gray-400 w-full sm:w-auto sm:ml-auto" x-text="p.label"></span>
         </div>
@@ -190,6 +210,43 @@
                 <textarea x-ref="msg" x-model="message" rows="6" class="form-input w-full resize-y"
                           placeholder="e.g. Dear {parent_name}, {first_name}'s fees balance for {term} is {balance}. Kindly pay by Friday. – {school}"></textarea>
 
+                {{-- AI writing help --}}
+                <div x-show="opts.ai" x-cloak class="space-y-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-[11px] font-semibold text-violet-700 dark:text-violet-300 inline-flex items-center gap-1 mr-1">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
+                            AI help
+                        </span>
+                        <template x-for="(label, key) in (opts.ai || {})" :key="key">
+                            <button type="button" x-show="key !== 'translate'" @click="aiRewrite(key)" :disabled="!message.trim() || ai.busy"
+                                    class="sms-pill" x-text="label"></button>
+                        </template>
+                        <span class="inline-flex items-center gap-1">
+                            <select x-model="ai.language" class="form-input text-xs" style="width:auto;padding-top:.2rem;padding-bottom:.2rem">
+                                <template x-for="(label, key) in opts.languages" :key="key"><option :value="key" x-text="label"></option></template>
+                            </select>
+                            <button type="button" @click="aiRewrite('translate')" :disabled="!message.trim() || ai.busy" class="sms-pill">Translate</button>
+                        </span>
+                        <svg x-show="ai.busy" class="w-4 h-4 animate-spin text-violet-600" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
+                    </div>
+                    <p x-show="ai.error" class="text-xs text-red-600" x-text="ai.error"></p>
+                    <div x-show="ai.text" x-cloak class="rounded-xl ring-1 ring-violet-200 dark:ring-violet-500/30 bg-violet-50/60 dark:bg-violet-500/10 p-3 space-y-2">
+                        <p class="text-[11px] font-semibold text-violet-700 dark:text-violet-300">Suggestion — check it before you use it</p>
+                        <p class="text-sm text-gray-800 dark:text-gray-100 whitespace-pre-wrap break-words" x-text="ai.text"></p>
+                        <p class="text-xs" :class="aiCost.segments > c.segments ? 'text-amber-700 dark:text-amber-400 font-semibold' : 'text-gray-500'">
+                            <span x-text="aiCost.segments + ' SMS per person'"></span>
+                            <span x-text="'(now ' + c.segments + ')'"></span>
+                            <span x-show="aiCost.encoding === 'unicode'"> · uses special letters, so each SMS holds 70 characters instead of 160</span>
+                            <span x-show="aiCost.segments > c.segments" x-text="' · about ' + fmt(Math.round(p.credits * aiCost.segments / Math.max(1, c.segments))) + ' credits for this audience instead of ' + fmt(p.credits)"></span>
+                        </p>
+                        <p x-show="ai.note" class="text-xs text-gray-500 italic" x-text="ai.note"></p>
+                        <div class="flex gap-2">
+                            <button type="button" @click="message = ai.text; ai.text = ''" class="btn-primary text-xs">Use this</button>
+                            <button type="button" @click="ai.text = ''" class="btn-secondary text-xs">Discard</button>
+                        </div>
+                    </div>
+                </div>
+
                 {{-- True cost counter --}}
                 <div class="flex flex-wrap items-center gap-2 text-xs">
                     <span class="px-2 py-0.5 rounded-full font-semibold"
@@ -242,12 +299,36 @@
     </section>
 
     {{-- ── 3 · REVIEW & SEND ───────────────────────────────────────────── --}}
-    <section class="rounded-2xl border border-gray-200 dark:border-white/10 p-4 sm:p-5 flex flex-wrap items-center gap-3">
+    <section class="rounded-2xl border border-gray-200 dark:border-white/10 p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <span class="text-xs font-semibold text-gray-500">When</span>
+            <div class="flex items-center gap-1.5">
+                <button type="button" @click="when = 'now'" class="sms-pill" :class="when === 'now' && 'sms-pill-on'">Now</button>
+                <button type="button" @click="when = 'later'" class="sms-pill" :class="when === 'later' && 'sms-pill-on'">Schedule</button>
+                <input type="datetime-local" x-show="when === 'later'" x-cloak x-model="scheduledFor" :min="minSchedule"
+                       class="form-input text-sm" style="width:auto;padding-top:.25rem;padding-bottom:.25rem">
+            </div>
+            <template x-if="Object.keys(opts.channels).length > 1">
+                <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-semibold text-gray-500 mr-1">Channel</span>
+                    <template x-for="(label, key) in opts.channels" :key="key">
+                        <button type="button" @click="channel = key" class="sms-pill" :class="channel === key && 'sms-pill-on'" x-text="label"></button>
+                    </template>
+                </div>
+            </template>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
         <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center">3</span>
         <div class="text-sm text-gray-700 dark:text-gray-200">
             <span class="font-bold" x-text="fmt(p.count)"></span> recipients ·
             <span class="font-bold" x-text="fmt(p.credits)"></span> SMS credits
-            <span x-show="opts.quiet_until" class="block text-xs text-amber-700 dark:text-amber-400">Quiet hours now — it will start sending at <span x-text="opts.quiet_until"></span>.</span>
+            <template x-if="p.balance">
+                <span class="text-gray-500"> · balance <span class="font-semibold" :class="short ? 'text-red-600' : (low ? 'text-amber-600' : 'text-gray-700 dark:text-gray-200')" x-text="fmt(p.balance.credits)"></span></span>
+            </template>
+            <span x-show="short" x-cloak class="block text-xs font-semibold text-red-600">Not enough SMS credits for this send. Top up with your SMS provider, or narrow the audience.</span>
+            <span x-show="!short && low" x-cloak class="block text-xs text-amber-700 dark:text-amber-400">This uses most of your remaining credits.</span>
+            <span x-show="p.needs_approval" x-cloak class="block text-xs text-violet-700 dark:text-violet-300">Uses <span x-text="fmt(opts.approval_threshold)"></span>+ credits, so a headmaster or admin must approve it before it goes out.</span>
+            <span x-show="opts.quiet_until && when === 'now'" class="block text-xs text-amber-700 dark:text-amber-400">Quiet hours now — it will start sending at <span x-text="opts.quiet_until"></span>.</span>
         </div>
         <span x-show="testMsg" x-cloak class="text-xs" :class="testOk ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'" x-text="testMsg"></span>
         <div class="ml-auto flex items-center gap-2">
@@ -258,6 +339,7 @@
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
                 Review &amp; send
             </button>
+        </div>
         </div>
     </section>
 
@@ -282,14 +364,21 @@
                     <p class="text-[11px] font-semibold text-gray-500 mb-1" x-text="'Example' + (sample && sample.name ? ' — to ' + sample.name : '')"></p>
                     <div class="rounded-xl bg-gray-50 dark:bg-white/5 px-3 py-2 text-[13px] whitespace-pre-wrap break-words text-gray-800 dark:text-gray-100" x-text="sample ? sample.message : ''"></div>
                 </div>
-                <p x-show="opts.quiet_until" class="text-xs text-amber-700 dark:text-amber-400">It's quiet hours: sending starts at <span x-text="opts.quiet_until"></span>.</p>
+                <dl class="text-xs grid grid-cols-3 gap-y-1">
+                    <dt class="text-gray-500">When</dt><dd class="col-span-2 font-semibold text-gray-800 dark:text-gray-100" x-text="when === 'later' && scheduledFor ? new Date(scheduledFor).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Now'"></dd>
+                    <dt class="text-gray-500">Channel</dt><dd class="col-span-2 font-semibold text-gray-800 dark:text-gray-100" x-text="opts.channels[channel]"></dd>
+                    <template x-if="p.balance"><dt class="text-gray-500">Balance after</dt></template>
+                    <template x-if="p.balance"><dd class="col-span-2 font-semibold" :class="short ? 'text-red-600' : 'text-gray-800 dark:text-gray-100'" x-text="fmt(p.balance.credits - p.credits) + ' credits'"></dd></template>
+                </dl>
+                <p x-show="p.needs_approval" class="text-xs text-violet-700 dark:text-violet-300">This will wait for a headmaster or admin to approve it. Nothing is sent until then.</p>
+                <p x-show="opts.quiet_until && when === 'now'" class="text-xs text-amber-700 dark:text-amber-400">It's quiet hours: sending starts at <span x-text="opts.quiet_until"></span>.</p>
                 <p class="text-xs text-gray-500">Sending runs in the background — you can leave the page. You'll see live progress next.</p>
                 <p x-show="sendError" class="text-xs text-red-600" x-text="sendError"></p>
             </div>
             <div class="px-6 py-4 border-t border-gray-100 dark:border-white/10 flex justify-end gap-2">
                 <button type="button" @click="review = false" :disabled="sending" class="btn-secondary text-sm">Back</button>
                 <button type="button" @click="send()" :disabled="sending" class="btn-primary text-sm">
-                    <span x-text="sending ? 'Starting…' : 'Send to ' + fmt(p.count) + (p.count === 1 ? ' person' : ' people')"></span>
+                    <span x-text="sending ? 'Starting…' : (p.needs_approval ? 'Submit for approval' : (when === 'later' ? 'Schedule for ' : 'Send to ') + fmt(p.count) + (p.count === 1 ? ' person' : ' people'))"></span>
                 </button>
             </div>
         </div>
@@ -313,9 +402,11 @@
                         <td class="px-4 py-2 text-right whitespace-nowrap">
                             <span class="font-semibold text-gray-800 dark:text-gray-100">{{ number_format($cmp->sent_count) }}</span><span class="text-gray-400"> / {{ number_format($cmp->recipients_count) }}</span>
                             @if($cmp->failed_count)<span class="text-red-500 text-xs"> · {{ $cmp->failed_count }} failed</span>@endif
+                            @if(($pct = $cmp->deliveredPercent()) !== null)<span class="block text-[11px] text-gray-400">{{ $pct }}% delivered</span>@endif
                         </td>
                         <td class="px-4 py-2 whitespace-nowrap">
-                            <span class="text-xs font-semibold {{ $cmp->status === 'completed' ? 'text-emerald-600' : 'text-amber-600' }}">{{ $cmp->statusLabel() }}</span>
+                            <span class="text-xs font-semibold {{ match($cmp->status) { 'completed' => 'text-emerald-600', 'cancelled', 'rejected' => 'text-gray-400', 'pending_approval', 'scheduled' => 'text-violet-600', default => 'text-amber-600' } }}">{{ $cmp->statusLabel() }}</span>
+                            @if($cmp->status === 'scheduled' && $cmp->scheduled_for)<span class="block text-[11px] text-gray-400">{{ $cmp->scheduled_for->format('j M, g:i a') }}</span>@endif
                         </td>
                     </tr>
                     @endforeach
@@ -354,6 +445,8 @@ function smsComposer(opts, templates) {
         ],
         a: blank(), owingOn: false, message: '',
         p: { count: 0, skipped_count: 0, skipped: [], credits: 0, samples: [], label: '', unknown_placeholders: [], unicode_recipients: 0 },
+        saved: opts.saved || [], when: 'now', scheduledFor: '', channel: 'sms',
+        ai: { busy: false, text: '', note: '', error: '', language: 'twi' },
         loading: false, showSkipped: false, si: 0, review: false, sending: false, sendError: '',
         testing: false, testMsg: '', testOk: false, _t: null, _seq: 0,
 
@@ -369,12 +462,18 @@ function smsComposer(opts, templates) {
         get sample() { return this.p.samples[this.si] || null; },
         get canSend() {
             return this.message.trim() && this.p.count > 0 && !this.loading && this.c.segments <= this.opts.max_segments
-                && !(this.p.unknown_placeholders || []).length;
+                && !(this.p.unknown_placeholders || []).length && !this.short
+                && (this.when === 'now' || (this.scheduledFor && new Date(this.scheduledFor) > new Date()));
         },
+        get short() { return !!this.p.balance && this.p.credits > this.p.balance.credits; },
+        get low() { return !!this.p.balance && this.p.credits > 0 && this.p.balance.credits - this.p.credits < this.p.balance.credits * 0.1; },
+        get minSchedule() { const d = new Date(Date.now() + 5 * 60000); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); },
+        get c() { return this.analyse(this.message); },
+        get aiCost() { return this.analyse(this.ai.text); },
 
         // Mirrors App\Support\SmsText::analyse()
-        get c() {
-            const chars = Array.from(this.message);
+        analyse(text) {
+            const chars = Array.from(text || '');
             let units = 0; const uni = new Set();
             for (const ch of chars) {
                 if (GSM.includes(ch)) units++;
@@ -410,7 +509,34 @@ function smsComposer(opts, templates) {
             r.readAsText(f); e.target.value = '';
         },
 
-        payload() { return { audience: { ...this.a, owing_min: this.owingOn ? this.a.owing_min : '' }, message: this.message }; },
+        payload() { return { audience: this.audience(), message: this.message }; },
+        audience() { return { ...this.a, owing_min: this.owingOn ? this.a.owing_min : '' }; },
+
+        loadAudience(s) {
+            this.a = { ...blank(), ...s.audience };
+            this.owingOn = !!s.audience.owing_min;
+        },
+        async saveAudience() {
+            const name = prompt('Name this audience (e.g. "Form 3 boarders owing fees")'); if (!name) return;
+            try {
+                const s = await this.post(@js(route('admin.communication.sms.audiences.store')), { name, audience: this.audience() });
+                this.saved = [...this.saved.filter(x => x.id !== s.id), s].sort((x, y) => x.name.localeCompare(y.name));
+            } catch (e) { alert(e.message); }
+        },
+        async deleteAudience(s) {
+            if (!confirm('Delete the saved audience "' + s.name + '"?')) return;
+            await fetch(@js(route('admin.communication.sms.audiences.store')) + '/' + s.id, { method: 'DELETE', headers: {
+                'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content } });
+            this.saved = this.saved.filter(x => x.id !== s.id);
+        },
+        async aiRewrite(action) {
+            this.ai.busy = true; this.ai.error = ''; this.ai.text = '';
+            try {
+                const d = await this.post(@js(route('admin.communication.sms.ai')), { message: this.message, action, language: action === 'translate' ? this.ai.language : null });
+                this.ai.text = d.text; this.ai.note = d.note || '';
+            } catch (e) { this.ai.error = e.message; }
+            this.ai.busy = false;
+        },
         async post(url, body) {
             const res = await fetch(url, { method: 'POST', body: JSON.stringify(body), headers: {
                 'Content-Type': 'application/json', 'Accept': 'application/json',
@@ -440,7 +566,8 @@ function smsComposer(opts, templates) {
         },
         async send() {
             this.sending = true; this.sendError = '';
-            try { const d = await this.post(@js(route('admin.communication.sms.campaigns.store')), this.payload()); window.location = d.redirect; }
+            const body = { ...this.payload(), channel: this.channel, scheduled_for: this.when === 'later' ? this.scheduledFor : null };
+            try { const d = await this.post(@js(route('admin.communication.sms.campaigns.store')), body); window.location = d.redirect; }
             catch (e) { this.sendError = e.message; this.sending = false; }
         },
         async saveTemplate() {

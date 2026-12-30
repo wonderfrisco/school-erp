@@ -90,3 +90,8 @@ Schedule::job(new SendFeeReminderJob)
 Schedule::job(new SendBirthdayMessagesJob)
     ->dailyAt('07:00')
     ->withoutOverlapping();
+
+// Bulk SMS delivery reports the provider's callback missed — every 15 minutes
+Schedule::command('sms:sync-delivery')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping();

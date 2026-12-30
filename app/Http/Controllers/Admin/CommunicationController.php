@@ -67,6 +67,13 @@ class CommunicationController extends Controller
             'currency'     => current_school()->currency(),
             'sender'       => current_school()->sms_sender_id ?? current_school()->short_name,
             'quiet_until'  => app(\App\Services\SmsService::class)->quietHoursEnd(current_school())?->format('g:i a'),
+            'channels'     => SmsCampaignController::channels(),
+            'saved'        => \App\Models\SmsSavedAudience::orderBy('name')->get(['id', 'name', 'audience']),
+            'approval_threshold' => SmsCampaignController::approvalThreshold(),
+            'can_approve'  => SmsCampaignController::canApprove(request()->user()),
+            'opt_outs'     => \App\Models\SmsOptOut::count(),
+            'ai'           => \App\Services\SmsWriterService::enabled() ? \App\Services\SmsWriterService::ACTIONS : null,
+            'languages'    => \App\Services\SmsWriterService::LANGUAGES,
         ];
         $recentCampaigns = \App\Models\SmsCampaign::with('creator:id,name')->latest()->limit(8)->get();
 

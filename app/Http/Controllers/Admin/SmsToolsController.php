@@ -1,0 +1,123 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\SmsOptOut;
+use App\Models\SmsSavedAudience;
+use App\Services\AuditService;
+use App\Services\SmsWriterService;
+use App\Support\PhoneNumber;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+/** The bulk SMS extras: do-not-text list, saved audiences and AI writing help. */
+class SmsToolsController extends Controller
+{
+    public function __construct(private AuditService $audit) {}
+
+    // ── Do-not-text list ────────────────────────────────────────────────────
+
+    public function optOuts(Request $request): View
+    {
+        $this->authorize('send_sms');
+
+        $optOuts = SmsOptOut::with('creator:id,name')
+            ->when($request->filled('q'), fn ($q) => $q->where(fn ($w) => $w
+                ->where('phone', 'like', '%'.preg_replace('/\D/', '', (string) $request->q).'%')
+                ->orWhere('name', 'like', '%'.$request->q.'%')))
+            ->latest()->paginate(50)->withQueryString();
+
+        return view('admin.communication.opt-outs', compact('optOuts'));
+    }
+
+    public function storeOptOut(Request $request): RedirectResponse
+    {
+        $this->authorize('send_sms');
+        $data = $request->validate([
+            'phones' => 'required|string|max:5000',
+            'name'   => 'nullable|string|max:255',
+            'reason' => 'nullable|string|max:255',
+        ]);
+
+        $added = 0;
+        $invalid = [];
+        foreach (preg_split('/[,;\r\n]+/', $data['phones'], -1, PREG_SPLIT_NO_EMPTY) as $raw) {
+            $phone = PhoneNumber::normalizeGhana(trim($raw));
+            if (! $phone) {
+                $invalid[] = trim($raw);
+                continue;
+            }
+            $optOut = SmsOptOut::firstOrCreate(['school_id' => current_school_id(), 'phone' => $phone], [
+                'name' => $data['name'] ?? null, 'reason' => $data['reason'] ?? null, 'created_by' => $request->user()->id,
+            ]);
+            $added += (int) $optOut->wasRecentlyCreated;
+        }
+        if ($added) {
+            $this->audit->log('sms.opt_out.added', null, null, null, "Added {$added} number(s) to the do-not-text list");
+        }
+
+        $msg = $added ? "{$added} number(s) added. They will be skipped in every bulk SMS." : 'Those numbers were already on the list.';
+        if ($invalid) {
+            $msg .= ' Not valid Ghana numbers: '.implode(', ', array_slice($invalid, 0, 5)).(count($invalid) > 5 ? '…' : '');
+        }
+
+        return back()->with($added ? 'success' : 'error', $msg);
+    }
+
+    public function destroyOptOut(SmsOptOut $optOut): RedirectResponse
+    {
+        $this->authorize('send_sms');
+        $optOut->delete();
+        $this->audit->log('sms.opt_out.removed', null, null, null, "Removed {$optOut->phone} from the do-not-text list");
+
+        return back()->with('success', $optOut->phone.' can receive bulk SMS again.');
+    }
+
+    // ── Saved audiences ─────────────────────────────────────────────────────
+
+    public function storeAudience(Request $request): JsonResponse
+    {
+        $this->authorize('send_sms');
+        $data = $request->validate([
+            'name'           => 'required|string|max:100',
+            'audience'       => 'required|array',
+            'audience.group' => 'required|in:'.implode(',', \App\Services\SmsAudienceService::GROUPS),
+        ]);
+
+        $audience = SmsSavedAudience::updateOrCreate(
+            ['school_id' => current_school_id(), 'name' => trim($data['name'])],
+            ['audience' => $request->input('audience'), 'created_by' => $request->user()->id],
+        );
+
+        return response()->json(['id' => $audience->id, 'name' => $audience->name, 'audience' => $audience->audience]);
+    }
+
+    public function destroyAudience(SmsSavedAudience $audience): JsonResponse
+    {
+        $this->authorize('send_sms');
+        $audience->delete();
+
+        return response()->json(['ok' => true]);
+    }
+
+    // ── AI writing help ─────────────────────────────────────────────────────
+
+    public function rewrite(Request $request, SmsWriterService $writer): JsonResponse
+    {
+        $this->authorize('send_sms');
+        $data = $request->validate([
+            'message'  => 'required|string|max:2000',
+            'action'   => 'required|in:'.implode(',', array_keys(SmsWriterService::ACTIONS)),
+            'language' => 'nullable|required_if:action,translate|in:'.implode(',', array_keys(SmsWriterService::LANGUAGES)),
+        ]);
+
+        try {
+            return response()->json($writer->rewrite($data['message'], $data['action'], $data['language'] ?? null));
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+}

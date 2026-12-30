@@ -20,13 +20,23 @@ class FakeSmsService extends SmsService
     /** Bulk sends (sendBulk, campaigns) all go through here. */
     public function sendMany(array $phones, string $message, School $school, ?int $campaignId = null, ?int $senderId = null): array
     {
+        return $this->sendManyWithIds($phones, $message, $school, $campaignId, $senderId)['ok'];
+    }
+
+    public function sendManyWithIds(array $phones, string $message, School $school, ?int $campaignId = null, ?int $senderId = null): array
+    {
         $results = [];
         foreach ($phones as $phone) {
             $this->sent[] = ['phone' => $phone, 'message' => $message, 'bypassQuietHours' => false];
             $results[$phone] = true;
         }
 
-        return $results;
+        return ['ok' => $results, 'ids' => []];
+    }
+
+    public function balance(School $school, bool $fresh = false): ?array
+    {
+        return null;
     }
 
     /** The 6-digit code in the most recent message. */

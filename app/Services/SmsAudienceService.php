@@ -8,6 +8,7 @@ use App\Models\FinancePayment;
 use App\Models\Gender;
 use App\Models\Guardian;
 use App\Models\School;
+use App\Models\SmsOptOut;
 use App\Models\Staff;
 use App\Models\Student;
 use App\Models\Term;
@@ -64,11 +65,37 @@ class SmsAudienceService
             'custom'   => $this->custom($spec),
         };
 
+        // The do-not-text list applies to every audience.
+        $optedOut = self::optedOut($school, $people->pluck('phone')->all());
+        if ($optedOut) {
+            foreach ($people as $key => $p) {
+                if (isset($optedOut[$p['phone']])) {
+                    $skipped->push(['name' => $p['name'], 'phone' => $p['phone'], 'reason' => 'On the do-not-text list']);
+                    $people->forget($key);
+                }
+            }
+        }
+
         return [
             'recipients' => $people->map(fn ($p) => [...$p, 'vars' => $p['vars'] + $common])->values(),
             'skipped'    => $skipped->values(),
             'label'      => $this->label($group, $spec),
         ];
+    }
+
+    /**
+     * Which of these normalised numbers are on the school's do-not-text list.
+     *
+     * @return array<string, true>
+     */
+    public static function optedOut(School $school, array $phones): array
+    {
+        if (! $phones) {
+            return [];
+        }
+
+        return SmsOptOut::withoutGlobalScopes()->where('school_id', $school->id)
+            ->pluck('phone')->intersect($phones)->flip()->map(fn () => true)->all();
     }
 
     /** Fill {placeholders}; unknown ones are left as typed (see unknownPlaceholders). */

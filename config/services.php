@@ -7,4 +7,10 @@ return [
         'public_key' => env('PAYSTACK_PUBLIC_KEY', ''),
         'secret_key' => env('PAYSTACK_SECRET_KEY', ''),
     ],
+
+    // AI writing help in the bulk SMS composer. Leave the key empty to hide it.
+    'anthropic' => [
+        'key'   => env('ANTHROPIC_API_KEY'),
+        'model' => env('ANTHROPIC_MODEL', 'claude-opus-5-6'),
+    ],
 ];

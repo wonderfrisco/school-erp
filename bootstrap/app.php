@@ -19,7 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Gateways post here server-to-server; authenticity is checked by
         // signature (Paystack) or by asking the gateway (Hubtel).
-        $middleware->validateCsrfTokens(except: ['paystack/webhook']);
+        $middleware->validateCsrfTokens(except: ['paystack/webhook', 'webhooks/sms/*']);
 
         // Register all middleware aliases in one call
         $middleware->alias([

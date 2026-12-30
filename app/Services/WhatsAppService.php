@@ -12,6 +12,9 @@ class WhatsAppService
 {
     private const API_BASE = 'https://graph.facebook.com/v19.0';
 
+    /** Meta's id for the last message sent, to match its later status webhook. */
+    public ?string $lastMessageId = null;
+
     /**
      * Send a pre-approved template message (business-initiated).
      *
@@ -121,6 +124,7 @@ class WhatsAppService
         string $context
     ): bool {
         $waMessageId = null;
+        $this->lastMessageId = null;
         $success = false;
         $rawResponse = null;
 
@@ -131,6 +135,7 @@ class WhatsAppService
             $json = $response->json();
             $success = $response->successful() && isset($json['messages'][0]['id']);
             $waMessageId = $json['messages'][0]['id'] ?? null;
+            $this->lastMessageId = $success ? $waMessageId : null;
 
             if (! $success) {
                 Log::warning('WhatsApp send failed', ['phone' => $phone, 'response' => $rawResponse]);

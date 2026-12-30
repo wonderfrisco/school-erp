@@ -220,6 +220,13 @@ Route::get('/ajax/class-subjects', function () {
 |--------------------------------------------------------------------------
 */
 
+// Arkesel delivery reports (GET with ?sms_id&status); the token identifies the school.
+Route::match(['get', 'post'], '/webhooks/sms/arkesel/{token}', [\App\Http\Controllers\SmsDeliveryWebhookController::class, 'arkesel'])
+    ->name('webhooks.sms.arkesel')->middleware('throttle:600,1');
+// Meta WhatsApp statuses: failed broadcast messages fall back to SMS.
+Route::match(['get', 'post'], '/webhooks/sms/whatsapp/{token}', [\App\Http\Controllers\SmsDeliveryWebhookController::class, 'whatsapp'])
+    ->name('webhooks.sms.whatsapp')->middleware('throttle:600,1');
+
 // Paystack webhook — no auth needed, verified by signature
 Route::post('/paystack/webhook', [PaymentController::class, 'webhook'])
     ->name('paystack.webhook');
@@ -1242,6 +1249,16 @@ Route::prefix('admin')
             Route::post('/sms/campaigns', [\App\Http\Controllers\Admin\SmsCampaignController::class, 'store'])->name('sms.campaigns.store')->middleware('throttle:10,1');
             Route::get('/sms/campaigns/{campaign}', [\App\Http\Controllers\Admin\SmsCampaignController::class, 'show'])->name('sms.campaigns.show');
             Route::get('/sms/campaigns/{campaign}/status', [\App\Http\Controllers\Admin\SmsCampaignController::class, 'status'])->name('sms.campaigns.status');
+            Route::post('/sms/campaigns/{campaign}/resend', [\App\Http\Controllers\Admin\SmsCampaignController::class, 'resend'])->name('sms.campaigns.resend')->middleware('throttle:10,1');
+            Route::post('/sms/campaigns/{campaign}/approve', [\App\Http\Controllers\Admin\SmsCampaignController::class, 'approve'])->name('sms.campaigns.approve');
+            Route::post('/sms/campaigns/{campaign}/reject', [\App\Http\Controllers\Admin\SmsCampaignController::class, 'reject'])->name('sms.campaigns.reject');
+            Route::post('/sms/campaigns/{campaign}/cancel', [\App\Http\Controllers\Admin\SmsCampaignController::class, 'cancel'])->name('sms.campaigns.cancel');
+            Route::get('/sms/opt-outs', [\App\Http\Controllers\Admin\SmsToolsController::class, 'optOuts'])->name('sms.opt-outs');
+            Route::post('/sms/opt-outs', [\App\Http\Controllers\Admin\SmsToolsController::class, 'storeOptOut'])->name('sms.opt-outs.store');
+            Route::delete('/sms/opt-outs/{optOut}', [\App\Http\Controllers\Admin\SmsToolsController::class, 'destroyOptOut'])->name('sms.opt-outs.destroy');
+            Route::post('/sms/audiences', [\App\Http\Controllers\Admin\SmsToolsController::class, 'storeAudience'])->name('sms.audiences.store');
+            Route::delete('/sms/audiences/{audience}', [\App\Http\Controllers\Admin\SmsToolsController::class, 'destroyAudience'])->name('sms.audiences.destroy');
+            Route::post('/sms/ai', [\App\Http\Controllers\Admin\SmsToolsController::class, 'rewrite'])->name('sms.ai')->middleware('throttle:20,1');
             Route::resource('announcements', AnnouncementController::class);
             Route::post('announcements/{announcement}/duplicate', [AnnouncementController::class, 'duplicate'])->name('announcements.duplicate');
             Route::get('/sms-log', [CommunicationController::class, 'smsLog'])->name('sms-log');

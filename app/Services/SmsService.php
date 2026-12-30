@@ -8,8 +8,11 @@ use App\Models\SmsLog;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 
 class SmsService
 {
@@ -59,15 +62,27 @@ class SmsService
 
     /**
      * Send one message to many numbers now (no quiet-hours check: callers decide
-     * when). Arkesel takes up to 100 numbers per request; other providers are
-     * sent one by one. Every number is logged.
+     * when). Every number is logged.
      *
      * @return array<string, bool>  original phone => sent
      */
     public function sendMany(array $phones, string $message, School $school, ?int $campaignId = null, ?int $senderId = null): array
     {
+        return $this->sendManyWithIds($phones, $message, $school, $campaignId, $senderId)['ok'];
+    }
+
+    /**
+     * sendMany, plus the provider's message id per number (Arkesel only), used to
+     * match delivery reports. Arkesel takes up to 100 numbers per request; other
+     * providers are sent one by one.
+     *
+     * @return array{ok: array<string, bool>, ids: array<string, string>}
+     */
+    public function sendManyWithIds(array $phones, string $message, School $school, ?int $campaignId = null, ?int $senderId = null): array
+    {
         $provider = $this->provider($school);
         $results = [];
+        $ids = [];
 
         if ($provider === 'arkesel') {
             $valid = [];
@@ -76,9 +91,12 @@ class SmsService
                 $n ? $valid[$phone] = $n : $results[$phone] = false;
             }
             foreach (array_chunk($valid, 100, true) as $chunk) {
-                $ok = $this->sendArkesel(array_values(array_unique($chunk)), $message, $school);
-                foreach (array_keys($chunk) as $phone) {
-                    $results[$phone] = $ok;
+                $sent = $this->sendArkesel(array_values(array_unique($chunk)), $message, $school);
+                foreach ($chunk as $phone => $normalised) {
+                    $results[$phone] = $sent['ok'];
+                    if ($id = $sent['ids'][self::key($normalised)] ?? null) {
+                        $ids[$phone] = $id;
+                    }
                 }
             }
         } else {
@@ -95,7 +113,96 @@ class SmsService
             $this->logSms($school->id, $phone, $message, $provider, $results[$phone] ?? false, $campaignId, $senderId);
         }
 
-        return $results;
+        return ['ok' => $results, 'ids' => $ids];
+    }
+
+    /**
+     * The school's SMS credit balance at the provider, cached for five minutes.
+     * Null when the provider has no balance API we know (Hubtel, mNotify) or the
+     * check failed, in which case sends are not blocked.
+     *
+     * @return array{credits: int, main: ?string}|null
+     */
+    public function balance(School $school, bool $fresh = false): ?array
+    {
+        if ($this->provider($school) !== 'arkesel' || ! $this->arkeselKey($school)) {
+            return null;
+        }
+        $key = "sms_balance:{$school->id}";
+        if ($fresh) {
+            Cache::forget($key);
+        }
+
+        $cached = Cache::get($key);
+        if ($cached !== null) {
+            return $cached ?: null;
+        }
+
+        try {
+            $response = Http::timeout(10)->withHeaders(['api-key' => $this->arkeselKey($school)])
+                ->get('https://sms.arkesel.com/api/v2/clients/balance-details');
+            $credits = $response->json('data.sms_balance');
+            $balance = $response->successful() && is_numeric($credits)
+                ? ['credits' => (int) $credits, 'main' => $response->json('data.main_balance')]
+                : null;
+        } catch (\Throwable $e) {
+            Log::info('Arkesel balance check failed: '.$e->getMessage());
+            $balance = null;
+        }
+
+        // A failed check is remembered for a minute so the page doesn't hammer the API.
+        Cache::put($key, $balance ?? false, $balance ? 300 : 60);
+
+        return $balance;
+    }
+
+    /** Forget the cached balance (after a send uses credits). */
+    public function forgetBalance(School $school): void
+    {
+        Cache::forget("sms_balance:{$school->id}");
+    }
+
+    /**
+     * Ask Arkesel for the delivery status of sent messages.
+     *
+     * @param  list<string>  $messageIds
+     * @return array<string, string>  message id => status word, e.g. DELIVERED
+     */
+    public function deliveryReports(School $school, array $messageIds): array
+    {
+        if ($this->provider($school) !== 'arkesel' || ! $messageIds) {
+            return [];
+        }
+
+        $statuses = [];
+        foreach (array_chunk(array_values($messageIds), 100) as $chunk) {
+            try {
+                $response = Http::timeout(30)->withHeaders(['api-key' => $this->arkeselKey($school)])
+                    ->post('https://sms.arkesel.com/api/v2/sms/message-reports', ['msg_ids' => $chunk]);
+                foreach ((array) $response->json('data', []) as $id => $report) {
+                    $status = strtoupper((string) (is_array($report) ? ($report['status'] ?? '') : $report));
+                    if ($status !== '' && $status !== 'ERROR') {
+                        $statuses[(string) $id] = $status;
+                    }
+                }
+            } catch (\Throwable $e) {
+                Log::info('Arkesel delivery report check failed: '.$e->getMessage());
+            }
+        }
+
+        return $statuses;
+    }
+
+    /** The secret in this school's delivery-report webhook URL (made on first use). */
+    public function webhookToken(School $school): string
+    {
+        $token = (string) $school->getSetting('sms_webhook_token', '');
+        if ($token === '') {
+            $token = Str::random(40);
+            $school->setSetting('sms_webhook_token', $token);
+        }
+
+        return $token;
     }
 
     /** When the school's quiet hours end, if it is inside them now; otherwise null. */
@@ -129,23 +236,49 @@ class SmsService
         return $schoolId ? School::find($schoolId) : null;
     }
 
-    /** @param  list<string>  $numbers  normalised +233… numbers */
-    private function sendArkesel(array $numbers, string $message, School $school): bool
+    /** Match key for a phone however the provider writes it: its last nine digits. */
+    public static function key(string $phone): string
     {
-        try {
-            $response = Http::timeout(30)
-                ->withHeaders(['api-key' => $school->sms_api_key ?? config('sms.arkesel_key')])
-                ->post('https://sms.arkesel.com/api/v2/sms/send', [
-                    'sender' => $school->sms_sender_id ?? $school->short_name ?? config('sms.sender_id'),
-                    'message' => $message,
-                    'recipients' => $numbers,
-                ]);
+        return substr(preg_replace('/\D/', '', $phone), -9);
+    }
 
-            return $response->successful() && ($response->json('status') === 'success');
+    private function arkeselKey(School $school): ?string
+    {
+        return $school->sms_api_key ?? config('sms.arkesel_key');
+    }
+
+    /**
+     * @param  list<string>  $numbers  normalised +233… numbers
+     * @return array{ok: bool, ids: array<string, string>}  ids keyed by self::key()
+     */
+    private function sendArkesel(array $numbers, string $message, School $school): array
+    {
+        $payload = [
+            'sender' => $school->sms_sender_id ?? $school->short_name ?? config('sms.sender_id'),
+            'message' => $message,
+            'recipients' => $numbers,
+        ];
+        // Arkesel calls this back with each message's delivery status.
+        if (Route::has('webhooks.sms.arkesel') && str_starts_with((string) config('app.url'), 'https://')) {
+            $payload['callback_url'] = route('webhooks.sms.arkesel', $this->webhookToken($school));
+        }
+
+        try {
+            $response = Http::timeout(30)->withHeaders(['api-key' => $this->arkeselKey($school)])
+                ->post('https://sms.arkesel.com/api/v2/sms/send', $payload);
+
+            $ids = [];
+            foreach ((array) $response->json('data', []) as $row) {
+                if (is_array($row) && isset($row['recipient'], $row['id'])) {
+                    $ids[self::key((string) $row['recipient'])] = (string) $row['id'];
+                }
+            }
+
+            return ['ok' => $response->successful() && ($response->json('status') === 'success'), 'ids' => $ids];
         } catch (\Throwable $e) {
             Log::warning('Arkesel SMS failed: '.$e->getMessage());
 
-            return false;
+            return ['ok' => false, 'ids' => []];
         }
     }
 
