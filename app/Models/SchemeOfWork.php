@@ -11,6 +11,9 @@ class SchemeOfWork extends Model
 {
     use HasSchoolTenant;
 
+    // The migration names it schemes_of_work; Laravel would guess scheme_of_works.
+    protected $table = 'schemes_of_work';
+
     protected $fillable = [
         'school_id', 'subject_id', 'class_id', 'term_id', 'academic_year_id',
         'title', 'description', 'status', 'created_by',
