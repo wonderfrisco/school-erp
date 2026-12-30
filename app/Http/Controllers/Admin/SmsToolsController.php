@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\SmsOptOut;
 use App\Models\SmsSavedAudience;
 use App\Services\AuditService;
+use App\Services\PhoneFixService;
 use App\Services\SmsWriterService;
 use App\Support\PhoneNumber;
 use Illuminate\Http\JsonResponse;
@@ -74,6 +75,22 @@ class SmsToolsController extends Controller
         $this->audit->log('sms.opt_out.removed', null, null, null, "Removed {$optOut->phone} from the do-not-text list");
 
         return back()->with('success', $optOut->phone.' can receive bulk SMS again.');
+    }
+
+    // ── Phone numbers to fix ────────────────────────────────────────────────
+
+    public function numbersToFix(Request $request, PhoneFixService $fixes): View
+    {
+        $this->authorize('send_sms');
+
+        $all = $fixes->issues();
+        $counts = $fixes->counts($all);
+        $type = array_key_exists((string) $request->type, PhoneFixService::TYPES) ? $request->type : 'fix';
+        $issues = $all->where('type', $type)
+            ->when($request->filled('q'), fn ($c) => $c->filter(fn ($r) => str_contains(mb_strtolower($r['who'].' '.$r['role'].' '.$r['phone']), mb_strtolower((string) $request->q))))
+            ->sortBy('problem')->values();
+
+        return view('admin.communication.numbers-to-fix', compact('issues', 'counts', 'type'));
     }
 
     // ── Saved audiences ─────────────────────────────────────────────────────

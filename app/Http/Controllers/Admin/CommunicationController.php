@@ -72,6 +72,7 @@ class CommunicationController extends Controller
             'approval_threshold' => SmsCampaignController::approvalThreshold(),
             'can_approve'  => SmsCampaignController::canApprove(request()->user()),
             'opt_outs'     => \App\Models\SmsOptOut::count(),
+            'numbers_to_fix' => array_sum(array_intersect_key(app(\App\Services\PhoneFixService::class)->counts(), array_flip(['fix', 'missing']))),
             'ai'           => \App\Services\SmsWriterService::enabled() ? \App\Services\SmsWriterService::ACTIONS : null,
             'languages'    => \App\Services\SmsWriterService::LANGUAGES,
         ];

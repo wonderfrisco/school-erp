@@ -360,6 +360,7 @@ class SmsCampaignController extends Controller
             'audience.gender'         => 'nullable|in:male,female',
             'audience.owing_min'      => 'nullable|numeric|min:0',
             'audience.absent_today'   => 'nullable|boolean',
+            'audience.all_numbers'    => 'nullable|boolean',
             'audience.departments'    => 'nullable|array',
             'audience.departments.*'  => 'string|max:100',
             'audience.phones'         => 'nullable|string|max:20000',
@@ -369,6 +370,7 @@ class SmsCampaignController extends Controller
         $spec = $data['audience'];
         $spec['primary_only'] = (bool) ($spec['primary_only'] ?? true);
         $spec['absent_today'] = (bool) ($spec['absent_today'] ?? false);
+        $spec['all_numbers'] = (bool) ($spec['all_numbers'] ?? false);
 
         return [$spec, trim((string) ($data['message'] ?? ''))];
     }

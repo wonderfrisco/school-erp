@@ -34,6 +34,9 @@
                         <button type="button" @click="saveAudience(); open = false" class="w-full mt-1 pt-2 border-t border-gray-100 dark:border-white/10 text-left px-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline">+ Save the current audience</button>
                     </div>
                 </div>
+                <a href="{{ route('admin.communication.sms.numbers-to-fix') }}" class="text-xs font-semibold hover:underline"
+                   :class="opts.numbers_to_fix ? 'text-amber-700 dark:text-amber-400' : 'text-gray-500 hover:text-emerald-700'"
+                   title="Phone numbers on record that SMS can't use">Numbers to fix<span x-show="opts.numbers_to_fix" x-text="' (' + fmt(opts.numbers_to_fix) + ')'"></span></a>
                 <a href="{{ route('admin.communication.sms.opt-outs') }}" class="text-xs font-semibold text-gray-500 hover:text-emerald-700 hover:underline"
                    title="Numbers that are never bulk-texted">Do-not-text list<span x-show="opts.opt_outs" x-text="' (' + fmt(opts.opt_outs) + ')'"></span></a>
             </div>
@@ -120,6 +123,10 @@
                        title="Only the first (primary) guardian of each student. Untick to include second guardians too.">
                     <input type="checkbox" x-model="a.primary_only" class="rounded text-emerald-600"> Primary guardian only
                 </label>
+                <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"
+                       title="Some records hold two numbers, e.g. 0244…/0201…. Normally only the first gets the SMS; tick to text every one (costs more).">
+                    <input type="checkbox" x-model="a.all_numbers" class="rounded text-emerald-600"> Text every number on record
+                </label>
             </div>
         </div>
 
@@ -134,6 +141,9 @@
             <template x-for="r in [['', 'Any'], ['male', 'Male'], ['female', 'Female']]" :key="'s' + r[0]">
                 <button type="button" @click="a.gender = r[0]" class="sms-pill" :class="a.gender === r[0] && 'sms-pill-on'" x-text="r[1]"></button>
             </template>
+            <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 ml-3">
+                <input type="checkbox" x-model="a.all_numbers" class="rounded text-emerald-600"> Text every number on record
+            </label>
         </div>
 
         {{-- Custom numbers --}}
@@ -172,7 +182,10 @@
                     </template>
                 </table>
             </div>
-            <p x-show="p.skipped_count > p.skipped.length" class="text-[11px] text-gray-400 px-3 py-1.5">Showing the first <span x-text="p.skipped.length"></span>.</p>
+            <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-t border-amber-100 dark:border-amber-500/10">
+                <p class="text-[11px] text-gray-400"><span x-show="p.skipped_count > p.skipped.length">Showing the first <span x-text="p.skipped.length"></span>.</span></p>
+                <a href="{{ route('admin.communication.sms.numbers-to-fix') }}" class="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline">Fix these numbers →</a>
+            </div>
         </div>
     </section>
 
@@ -431,7 +444,7 @@
 <script>
 function smsComposer(opts, templates) {
     const blank = () => ({ group: 'parents', primary_only: true, class_ids: [], levels: [], program_ids: [], house_ids: [],
-        residence: '', gender: '', owing_min: '', absent_today: false, departments: [], phones: '' });
+        residence: '', gender: '', owing_min: '', absent_today: false, all_numbers: false, departments: [], phones: '' });
     const [GSM, EXT] = opts.gsm;
     const REPL = opts.replacements;
 

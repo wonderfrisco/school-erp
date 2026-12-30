@@ -124,16 +124,16 @@ class SmsAudienceService
         $people = collect();
         $skipped = collect();
         foreach ($students as $s) {
-            $phone = PhoneNumber::normalizeGhana((string) $s->contact);
-            if (! $phone) {
-                $skipped->push(['name' => $s->full_name, 'phone' => (string) $s->contact,
-                    'reason' => $s->contact ? 'Not a valid Ghana mobile number' : 'No phone number']);
+            $phones = $this->numbers((string) $s->contact, $spec);
+            if (! $phones) {
+                $skipped->push(['name' => $s->full_name, 'phone' => (string) $s->contact, 'reason' => PhoneNumber::problem($s->contact)]);
                 continue;
             }
-            if ($people->has($phone)) {
-                continue; // siblings sharing one number get one text
+            foreach ($phones as $phone) {
+                if (! $people->has($phone)) { // siblings sharing one number get one text
+                    $people->put($phone, ['phone' => $phone, 'name' => $s->full_name, 'vars' => $this->studentVars(collect([$s]), $school)]);
+                }
             }
-            $people->put($phone, ['phone' => $phone, 'name' => $s->full_name, 'vars' => $this->studentVars(collect([$s]), $school)]);
         }
 
         return [$people, $skipped];
@@ -152,15 +152,16 @@ class SmsAudienceService
         $byPhone = [];
         $skipped = collect();
         foreach ($guardians as $g) {
-            $phone = PhoneNumber::normalizeGhana((string) $g->phone_number);
-            if (! $phone) {
+            $phones = $this->numbers((string) $g->phone_number, $spec);
+            if (! $phones) {
                 $skipped->push(['name' => $g->name.' (parent of '.($students[$g->student_id]->full_name ?? '?').')',
-                    'phone' => (string) $g->phone_number,
-                    'reason' => $g->phone_number ? 'Not a valid Ghana mobile number' : 'No phone number']);
+                    'phone' => (string) $g->phone_number, 'reason' => PhoneNumber::problem($g->phone_number)]);
                 continue;
             }
-            $byPhone[$phone]['name'] ??= $g->name;
-            $byPhone[$phone]['students'][$g->student_id] = $students[$g->student_id];
+            foreach ($phones as $phone) {
+                $byPhone[$phone]['name'] ??= $g->name;
+                $byPhone[$phone]['students'][$g->student_id] = $students[$g->student_id];
+            }
         }
 
         // Students in the audience with no guardian at all are worth knowing about.
@@ -190,14 +191,15 @@ class SmsAudienceService
         $people = collect();
         $skipped = collect();
         foreach ($staff as $s) {
-            $phone = PhoneNumber::normalizeGhana((string) $s->phone_number);
-            if (! $phone) {
-                $skipped->push(['name' => $s->full_name, 'phone' => (string) $s->phone_number,
-                    'reason' => $s->phone_number ? 'Not a valid Ghana mobile number' : 'No phone number']);
+            $phones = $this->numbers((string) $s->phone_number, $spec);
+            if (! $phones) {
+                $skipped->push(['name' => $s->full_name, 'phone' => (string) $s->phone_number, 'reason' => PhoneNumber::problem($s->phone_number)]);
                 continue;
             }
-            $people->put($phone, ['phone' => $phone, 'name' => $s->full_name,
-                'vars' => ['staff_name' => $s->full_name, 'first_name' => $this->firstName($s->full_name)]]);
+            foreach ($phones as $phone) {
+                $people->put($phone, ['phone' => $phone, 'name' => $s->full_name,
+                    'vars' => ['staff_name' => $s->full_name, 'first_name' => $this->firstName($s->full_name)]]);
+            }
         }
 
         return [$people, $skipped];
@@ -207,24 +209,20 @@ class SmsAudienceService
     {
         $people = collect();
         $skipped = collect();
-        // Split on commas, semicolons and new lines; a piece with spaces is one
-        // number ("0244 123 456") unless it only makes sense as several.
-        $raws = [];
+        // Split on commas, semicolons and new lines; each piece may still hold
+        // several numbers ("0244 123 456 0201234567", "024…/020…").
         foreach (preg_split('/[,;\r\n]+/', (string) ($spec['phones'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) as $piece) {
             $piece = trim($piece);
             if ($piece === '') {
                 continue;
             }
-            $parts = preg_split('/\s+/', $piece);
-            $raws = [...$raws, ...(count($parts) > 1 && ! PhoneNumber::normalizeGhana($piece) ? $parts : [$piece])];
-        }
-        foreach ($raws as $raw) {
-            $phone = PhoneNumber::normalizeGhana($raw);
-            if (! $phone) {
-                $skipped->push(['name' => '', 'phone' => $raw, 'reason' => 'Not a valid Ghana mobile number']);
-                continue;
+            $phones = PhoneNumber::ghanaAll($piece);
+            if (! $phones) {
+                $skipped->push(['name' => '', 'phone' => $piece, 'reason' => PhoneNumber::problem($piece)]);
             }
-            $people->put($phone, ['phone' => $phone, 'name' => '', 'vars' => []]);
+            foreach ($phones as $phone) {
+                $people->put($phone, ['phone' => $phone, 'name' => '', 'vars' => []]);
+            }
         }
 
         return [$people, $skipped];
@@ -329,6 +327,19 @@ class SmsAudienceService
         return (string) strtok(trim((string) $full), ' ');
     }
 
+    /**
+     * The number(s) to text for one record's phone field: the first Ghana
+     * number in it, or every one when the sender asked for all numbers.
+     *
+     * @return list<string>
+     */
+    private function numbers(string $raw, array $spec): array
+    {
+        $all = PhoneNumber::ghanaAll($raw);
+
+        return ! empty($spec['all_numbers']) ? $all : array_slice($all, 0, 1);
+    }
+
     private function label(string $group, array $spec): string
     {
         $parts = [match ($group) {
@@ -347,6 +358,7 @@ class SmsAudienceService
         if (($spec['owing_min'] ?? '') !== '' && $spec['owing_min'] !== null) $parts[] = 'owing ≥ '.$spec['owing_min'];
         if (! empty($spec['absent_today'])) $parts[] = 'absent today';
         if ($count('departments')) $parts[] = implode(', ', (array) $spec['departments']);
+        if (! empty($spec['all_numbers']) && $group !== 'custom') $parts[] = 'every number on record';
 
         return implode(' · ', $parts);
     }

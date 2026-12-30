@@ -75,6 +75,6 @@ class GuardianGapsTest extends TestCase
             ->assertViewHas('actionNoGuardian', 1)
             ->assertViewHas('actionGuardianNoSms', 1)
             ->assertSee('guardian=none', false)
-            ->assertSee('guardian=no_sms', false);
+            ->assertSee(route('admin.communication.sms.numbers-to-fix'), false);
     }
 }

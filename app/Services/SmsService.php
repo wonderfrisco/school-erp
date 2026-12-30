@@ -87,7 +87,7 @@ class SmsService
         if ($provider === 'arkesel') {
             $valid = [];
             foreach ($phones as $phone) {
-                $n = PhoneNumber::normalizeGhana((string) $phone);
+                $n = PhoneNumber::firstGhana((string) $phone); // records may hold "024…/020…" etc.
                 $n ? $valid[$phone] = $n : $results[$phone] = false;
             }
             foreach (array_chunk($valid, 100, true) as $chunk) {

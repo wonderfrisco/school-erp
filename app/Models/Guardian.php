@@ -38,7 +38,7 @@ class Guardian extends Model
     public static function unreachableStudentIds(): array
     {
         return static::where('priority', 'primary')->toBase()->get(['student_id', 'phone_number'])
-            ->reject(fn ($g) => $g->phone_number && \App\Support\PhoneNumber::normalizeGhana((string) $g->phone_number))
+            ->reject(fn ($g) => \App\Support\PhoneNumber::firstGhana($g->phone_number))
             ->pluck('student_id')->unique()->values()->all();
     }
 
