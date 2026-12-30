@@ -2,7 +2,8 @@
     Searchable staff picker that selects several people. Each pick shows as a
     removable chip and posts as {{ $name }}[] (an array of ids).
     $name:        the form field, e.g. house_masters
-    $options:     [{id, name, sub, disabled}] from Staff::pickerOptions()
+    $options:     [{id, name, sub, disabled, warn?}] from Staff::pickerOptions();
+                  an optional warn (e.g. "No login account") shows in amber
     $value:       ids already selected
     $placeholder: optional search placeholder
 --}}
@@ -15,13 +16,25 @@
 
     <div class="flex flex-wrap gap-1.5 mb-2" x-show="selected.length">
         <template x-for="id in selected" :key="'c' + id">
-            <span class="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30">
+            <span class="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-lg text-xs font-semibold ring-1"
+                  :class="warnOf(id) ? 'bg-amber-50 text-amber-800 ring-amber-300 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30'
+                                     : 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30'"
+                  :title="warnOf(id) || ''">
+                <svg x-show="warnOf(id)" class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
                 <span x-text="nameOf(id)"></span>
-                <button type="button" @click="remove(id)" :title="'Remove ' + nameOf(id)" class="p-0.5 rounded hover:bg-emerald-100 dark:hover:bg-emerald-500/20">
+                <button type="button" @click="remove(id)" :title="'Remove ' + nameOf(id)" class="p-0.5 rounded hover:bg-black/5 dark:hover:bg-white/10">
                     <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </span>
         </template>
+    </div>
+
+    <div x-show="warned.length" x-cloak class="mb-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 ring-1 ring-amber-200 dark:ring-amber-500/30 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+        <p class="font-semibold mb-0.5">These people can't use this house yet:</p>
+        <template x-for="id in warned" :key="'w' + id">
+            <p><span class="font-medium" x-text="nameOf(id)"></span> — <span x-text="warnOf(id)"></span></p>
+        </template>
+        <p class="mt-1 text-amber-700/80 dark:text-amber-300/70">You can still save. Fix it under Users; the house page links to each fix.</p>
     </div>
 
     <div class="relative">
@@ -55,6 +68,7 @@
                 <span class="min-w-0">
                     <span class="block" :class="isSelected(item.id) ? 'font-bold' : 'font-medium'" x-text="item.name"></span>
                     <span class="block text-xs text-gray-400" x-text="item.sub"></span>
+                    <span x-show="item.warn" class="block text-xs font-medium text-amber-600 dark:text-amber-400" x-text="'⚠ ' + item.warn"></span>
                 </span>
             </button>
         </template>
@@ -75,6 +89,8 @@ function staffMultiPicker(items, selected) {
         },
         isSelected(id) { return this.selected.includes(String(id)); },
         nameOf(id) { return (this.items.find(i => String(i.id) === id) || {}).name || ''; },
+        warnOf(id) { return (this.items.find(i => String(i.id) === id) || {}).warn || ''; },
+        get warned() { return this.selected.filter(id => this.warnOf(id)); },
         toggle(item) {
             if (item.disabled) return;
             const id = String(item.id);

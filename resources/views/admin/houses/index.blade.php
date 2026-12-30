@@ -102,6 +102,18 @@
     </div>
     @endif
 
+    {{-- House masters who can't open their house yet --}}
+    @php $blocked = $houses->flatMap->houseMasters->filter(fn ($m) => $m->houseAccessIssue()); @endphp
+    @if($blocked->isNotEmpty())
+    <div class="flex items-start gap-3 rounded-2xl px-5 py-3.5 bg-amber-50 dark:bg-amber-500/10 ring-1 ring-amber-200 dark:ring-amber-500/30 text-sm text-amber-800 dark:text-amber-300">
+        <svg class="w-5 h-5 shrink-0 mt-px" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+        <p>
+            <span class="font-semibold">{{ $blocked->count() }} {{ Str::plural('house master', $blocked->count()) }} can't open their house yet</span>
+            — they need a login account with the house master or mistress role. They're marked ⚠ below; open the house to fix each one.
+        </p>
+    </div>
+    @endif
+
     {{-- ── Filter bar ───────────────────────────────────────────────── --}}
     <div class="bg-white dark:bg-slate-800 rounded-2xl border border-gray-200/70 dark:border-white/8 px-4 py-3 shadow-sm flex flex-wrap items-center gap-3">
 
@@ -236,7 +248,12 @@
                 <div class="flex items-start gap-1.5 text-xs">
                     <svg class="w-3.5 h-3.5 mt-px shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
                     @if($house->houseMasters->isNotEmpty())
-                        <span class="text-gray-600 dark:text-gray-300 font-medium">{{ $house->houseMasters->pluck('full_name')->implode(', ') }}</span>
+                        <span class="text-gray-600 dark:text-gray-300 font-medium">
+                            @foreach($house->houseMasters as $m)
+                                @php $issue = $m->houseAccessIssue(); @endphp
+                                <span @if($issue) class="text-amber-700 dark:text-amber-400" title="{{ $issue['label'] }}" @endif>{{ $m->full_name }}@if($issue) ⚠@endif</span>{{ $loop->last ? '' : ',' }}
+                            @endforeach
+                        </span>
                     @else
                         <span class="text-gray-400 italic">No house master</span>
                     @endif
@@ -392,7 +409,8 @@
                     <td class="px-4 py-3.5 text-gray-600 dark:text-gray-300 capitalize">{{ ucfirst($house->gender) }}</td>
                     <td class="px-4 py-3.5 text-gray-600 dark:text-gray-300">
                         @forelse($house->houseMasters as $m)
-                            <span class="block leading-snug">{{ $m->full_name }}</span>
+                            @php $issue = $m->houseAccessIssue(); @endphp
+                            <span class="block leading-snug @if($issue) text-amber-700 dark:text-amber-400 @endif" @if($issue) title="{{ $issue['label'] }}" @endif>{{ $m->full_name }}@if($issue) ⚠@endif</span>
                         @empty
                             <span class="text-gray-400 italic">None</span>
                         @endforelse

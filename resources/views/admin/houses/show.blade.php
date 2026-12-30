@@ -94,12 +94,25 @@
                             @endif
                         </div>
                         @if($house->houseMasters->isNotEmpty())
-                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                            {{ $house->houseMasters->count() === 1 ? 'House Master' : 'House Masters' }}:
+                        <div class="text-xs text-gray-500 dark:text-gray-400 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span>{{ $house->houseMasters->count() === 1 ? 'House Master' : 'House Masters' }}:</span>
                             @foreach($house->houseMasters as $m)
-                                <span class="font-semibold text-gray-700 dark:text-gray-200">{{ $m->full_name }}</span>@if($m->department) <span class="text-gray-400">({{ $m->department }})</span>@endif{{ $loop->last ? '' : ',' }}
+                                @php $issue = $m->houseAccessIssue(); @endphp
+                                <span class="inline-flex items-center gap-1">
+                                    <span class="font-semibold text-gray-700 dark:text-gray-200">{{ $m->full_name }}</span>@if($m->department) <span class="text-gray-400">({{ $m->department }})</span>@endif
+                                    @if($issue)
+                                        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30 font-medium"
+                                              title="{{ $m->full_name }} can't open this house until this is fixed">
+                                            <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+                                            {{ $issue['label'] }}
+                                            @can('manage_users')
+                                                <a href="{{ $issue['url'] }}" class="underline font-semibold hover:text-amber-900 dark:hover:text-amber-200">{{ $issue['fix'] }}</a>
+                                            @endcan
+                                        </span>
+                                    @endif{{ $loop->last ? '' : ',' }}
+                                </span>
                             @endforeach
-                        </p>
+                        </div>
                         @endif
                     </div>
                 </div>

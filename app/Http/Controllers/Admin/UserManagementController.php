@@ -105,6 +105,8 @@ class UserManagementController extends Controller
             ->get(['id', 'full_name', 'email', 'phone_number', 'staff_number']);
 
         return view('admin.users.create', [
+            // ?role= pre-ticks a role (e.g. from a house page's "Create login" link)
+            'presetRoles'      => $roles->pluck('name')->intersect([request('role')])->values()->all(),
             'roles'            => $roles,
             'staff'            => $staff,
             'roleDescriptions' => self::ROLE_DESCRIPTIONS,

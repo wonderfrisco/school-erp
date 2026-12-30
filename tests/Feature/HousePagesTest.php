@@ -41,7 +41,7 @@ class HousePagesTest extends TestCase
         $this->get(route('admin.houses.show', $house))->assertOk()
             ->assertSee('House Masters')->assertSee('Ama Mensah')->assertSee('Kofi Boateng');
         $this->get(route('admin.houses.index'))->assertOk()
-            ->assertSee('Ama Mensah, Kofi Boateng')->assertSee('House Masters');
+            ->assertSeeInOrder(['Ama Mensah', 'Kofi Boateng'])->assertSee('House Masters');
         $this->get(route('admin.houses.edit', $house))->assertOk()
             ->assertSee("[\\u0022{$master->id}\\u0022,\\u0022{$second->id}\\u0022]", false);
 
@@ -66,6 +66,49 @@ class HousePagesTest extends TestCase
         $this->put(route('admin.houses.update', $house), ['name' => 'Aggrey', 'gender' => 'mixed', 'capacity' => 100,
             'house_masters' => [$outsider->id]])->assertSessionHasErrors('house_masters.0');
         $this->assertNull($outsider->fresh()->house_id);
+    }
+
+    public function test_house_masters_without_a_login_or_house_role_are_flagged_with_a_fix(): void
+    {
+        $this->artisan('db:seed', ['--class' => 'RolesPermissionsSeeder']);
+        $school = School::factory()->create(['is_active' => true]);
+        $admin = User::factory()->create(['school_id' => $school->id, 'is_active' => true]);
+        $admin->assignRole('school_admin');
+        $house = House::create(['school_id' => $school->id, 'name' => 'Aggrey', 'gender' => 'mixed', 'capacity' => 100]);
+
+        $mk = function (string $name, ?string $role, bool $active = true, string $gender = 'male') use ($school, $house) {
+            $user = null;
+            if ($role !== '-') {
+                $user = User::factory()->create(['school_id' => $school->id, 'is_active' => $active]);
+                if ($role) $user->assignRole($role);
+            }
+            return Staff::factory()->create(['school_id' => $school->id, 'full_name' => $name, 'gender' => $gender,
+                'status' => 'active', 'house_id' => $house->id, 'user_id' => $user?->id]);
+        };
+        $ok       = $mk('Ready Master', 'house_master');
+        $noLogin  = $mk('Nologin Mistress', '-', gender: 'female');
+        $noRole   = $mk('Norole Teacher', 'subject_teacher');
+        $disabled = $mk('Switched Off', 'house_master', active: false);
+
+        $this->assertNull($ok->fresh()->houseAccessIssue());
+        $this->assertSame('No login account', $noLogin->fresh()->houseAccessIssue()['label']);
+        $this->assertSame('No house master role', $noRole->fresh()->houseAccessIssue()['label']);
+        $this->assertSame('Login switched off', $disabled->fresh()->houseAccessIssue()['label']);
+
+        $this->actingAs($admin);
+        $this->get(route('admin.houses.show', $house))->assertOk()
+            ->assertSee('No login account')->assertSee('No house master role')->assertSee('Login switched off')
+            ->assertSee(route('admin.users.create', ['staff_id' => $noLogin->id, 'role' => 'house_mistress']))
+            ->assertSee(route('admin.users.edit', $noRole->user_id), false);
+
+        $this->get(route('admin.houses.index'))->assertOk()->assertSee("3 house masters can't open their house yet", false);
+        $this->get(route('admin.houses.edit', $house))->assertOk()->assertSee('No login account')->assertSee('No house master role');
+
+        // The "Create login" link pre-links the staff member and pre-ticks the role.
+        $this->get(route('admin.users.create', ['staff_id' => $noLogin->id, 'role' => 'house_mistress']))->assertOk()
+            ->assertSee("roleSelector(JSON.parse('[\\u0022house_mistress\\u0022]'))", false)->assertSee("staffSearch(JSON.parse(", false)->assertSee(", {$noLogin->id})", false)
+            ->assertSee("staffSearch(", false);
+        $this->get(route('admin.users.create', ['role' => 'not_a_role']))->assertOk()->assertDontSee('not_a_role');
     }
 
     public function test_a_school_with_no_colours_gets_a_palette_and_can_add_a_custom_one(): void

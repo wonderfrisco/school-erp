@@ -43,7 +43,7 @@ class HouseController extends Controller
 
         $academicYears = AcademicYear::orderByDesc('start_date')->get(['id', 'name', 'is_active']);
 
-        $houses = House::with(['color', 'houseMasters:id,house_id,full_name'])
+        $houses = House::with(['color', 'houseMasters:id,house_id,full_name,user_id,gender', 'houseMasters.user:id,is_active', 'houseMasters.user.roles:id,name'])
             ->accessibleBy(auth()->user())
             ->withCount(['students as students_count' => fn($q) => $q
                 ->where('is_active', true)
@@ -119,7 +119,7 @@ class HouseController extends Controller
         $this->authorize('view_houses');
         $this->guardHouse($house);
 
-        $house->loadMissing(['color', 'houseMasters']);
+        $house->loadMissing(['color', 'houseMasters.user.roles']);
 
         $activeYearId = AcademicYear::current()?->id;
         $yearFilter = $request->has('year_id')
@@ -206,7 +206,7 @@ class HouseController extends Controller
         $this->guardHouse($house);
 
         return view('admin.houses.edit', [
-            'house'          => $house->loadMissing(['color', 'houseMasters']),
+            'house'          => $house->loadMissing(['color', 'houseMasters.user.roles']),
             'colors'         => Color::paletteFor($house->school_id),
             'masterOptions'  => $this->masterOptions($house),
             'allowedGenders' => auth()->user()->allowedHouseGenders(),
@@ -476,24 +476,30 @@ class HouseController extends Controller
 
     /**
      * Picker options for house masters (posted as staff ids). Staff already
-     * over another house are labelled, since picking them moves them here.
+     * over another house are labelled, since picking them moves them here, and
+     * each option carries a warning if that person couldn't use the house yet.
      */
     private function masterOptions(?House $house = null)
     {
         // Staff have a status (not is_active) and a department (not a role).
         $staff = Staff::where('school_id', auth()->user()->school_id)
             ->where('status', 'active')
-            ->with('house:id,name')
+            ->with(['house:id,name', 'user:id,is_active', 'user.roles:id,name'])
             ->orderBy('full_name')
-            ->get(['id', 'user_id', 'full_name', 'staff_number', 'department', 'house_id']);
+            ->get(['id', 'user_id', 'full_name', 'staff_number', 'department', 'house_id', 'gender']);
 
         $elsewhere = $staff->filter(fn ($s) => $s->house && $s->house_id !== $house?->id)
             ->mapWithKeys(fn ($s) => [$s->id => $s->house->name]);
 
+        $warn = $staff->concat($house?->houseMasters ?? [])
+            ->mapWithKeys(fn ($s) => [$s->id => $s->houseAccessIssue()['label'] ?? null]);
+
         return Staff::pickerOptions($staff, $house?->houseMasters ?? [], byStaff: true)
-            ->map(fn ($o) => isset($elsewhere[$o['id']])
-                ? [...$o, 'sub' => $o['sub'] . ' · now in ' . $elsewhere[$o['id']]]
-                : $o);
+            ->map(fn ($o) => [
+                ...$o,
+                'sub'  => $o['sub'] . (isset($elsewhere[$o['id']]) ? ' · now in ' . $elsewhere[$o['id']] : ''),
+                'warn' => $warn[$o['id']] ?? null,
+            ]);
     }
 
     /** Make exactly these staff the house's masters (a staff member serves one house). */

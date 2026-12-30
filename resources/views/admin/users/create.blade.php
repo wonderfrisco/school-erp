@@ -96,7 +96,7 @@ $rc = fn($role) => $roleColors[$role->name] ?? $roleColors['default'];
 
                         {{-- Staff auto-fill --}}
                         @if($staff->count())
-                        <div x-data="staffSearch(@json($staff))" class="relative">
+                        <div x-data="staffSearch(@js($staff), @js((int) old('staff_id', request('staff_id'))))" class="relative">
                             <label class="form-label flex items-center gap-1.5">
                                 <svg class="w-3.5 h-3.5 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
                                 Link to existing staff
@@ -274,7 +274,7 @@ $rc = fn($role) => $roleColors[$role->name] ?? $roleColors['default'];
 
                 {{-- ── SECTION 3: Access & Role ── --}}
                 <div class="card p-0 overflow-hidden"
-                     x-data="roleSelector(@json(old('roles', [])))">
+                     x-data="roleSelector(@js(old('roles', $presetRoles)))">
                     <div class="flex items-center gap-3 px-6 py-4 border-b border-gray-100 dark:border-white/5">
                         <div class="sec-num bg-violet-100 dark:bg-violet-500/15 text-violet-700 dark:text-violet-400">3</div>
                         <div class="flex-1">
@@ -501,7 +501,7 @@ function userCreate() {
         email: '{{ old("email") }}',
         username: '{{ old("username") }}',
         hasPwd: false,
-        hasRole: {{ old('roles') ? 'true' : 'false' }},
+        hasRole: {{ old('roles', $presetRoles) ? 'true' : 'false' }},
         selectedRoleName: '',
         selectedRoleBadge: 'bg-gray-100 text-gray-500 dark:bg-white/5 dark:text-gray-500',
         sendEmail: {{ old('send_welcome_email') ? 'true' : 'false' }},
@@ -530,7 +530,8 @@ function userCreate() {
             });
             // Listen for role-changed event
             document.addEventListener('role-changed', () => this.updateRole());
-            this.updateRole();
+            // After the role cards render (a role may be pre-ticked from ?role=)
+            this.$nextTick(() => this.updateRole());
         },
 
         onNameInput(val) {
@@ -655,9 +656,14 @@ function availCheck(field) {
     };
 }
 
-function staffSearch(staff) {
+function staffSearch(staff, presetId) {
     return {
         query: '', open: false, selected: null,
+        init() {
+            // Arriving from a "Create login" link pre-links that staff member.
+            const s = staff.find(x => x.id === presetId);
+            if (s) this.$nextTick(() => this.pick(s));
+        },
         get filtered() {
             if (this.query.trim().length < 1) return [];
             const q = this.query.toLowerCase();
@@ -674,7 +680,8 @@ function staffSearch(staff) {
             set('inp_email', s.email);
             set('inp_phone', s.phone_number);
             // Update Alpine reactive state
-            const uc = document.querySelector('[x-data]')?._x_dataStack?.[0];
+            const form = this.$root.parentElement?.closest('[x-data^="userCreate"]');
+            const uc = form ? Alpine.$data(form) : null;
             if (uc) {
                 uc.name = s.full_name || '';
                 uc.email = s.email || '';

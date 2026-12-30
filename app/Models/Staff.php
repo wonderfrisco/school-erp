@@ -70,6 +70,35 @@ class Staff extends Model {
     public function leaveBalances(): HasMany     { return $this->hasMany(LeaveBalance::class); }
     public function attendances(): HasMany       { return $this->hasMany(Attendance::class); }
 
+    /** Roles that let a house master open their house (senior and admin roles see every house). */
+    public const HOUSE_ROLES = ['house_master', 'house_mistress', 'senior_house_master', 'senior_house_mistress',
+        'super_admin', 'school_admin', 'headmaster', 'assistant_headmaster'];
+
+    /**
+     * Why this staff member can't use their house as a house master, or null
+     * if they can: they need a login, the login switched on, and a house role.
+     * Load user.roles first to avoid extra queries.
+     *
+     * @return array{label: string, fix: string, url: string}|null
+     */
+    public function houseAccessIssue(): ?array
+    {
+        $user = $this->user;
+        if (! $user) {
+            return ['label' => 'No login account', 'fix' => 'Create login',
+                'url' => route('admin.users.create', ['staff_id' => $this->id,
+                    'role' => $this->gender === 'female' ? 'house_mistress' : 'house_master'])];
+        }
+        if (! $user->is_active) {
+            return ['label' => 'Login switched off', 'fix' => 'Switch on', 'url' => route('admin.users.show', $user)];
+        }
+        if (! $user->hasAnyRole(self::HOUSE_ROLES)) {
+            return ['label' => 'No house master role', 'fix' => 'Add role', 'url' => route('admin.users.edit', $user)];
+        }
+
+        return null;
+    }
+
     /**
      * Options for the searchable staff picker (admin.partials.staff-picker).
      * The picker posts a user id, so staff without a login account are listed
