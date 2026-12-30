@@ -107,7 +107,8 @@
             <span class="pt-dot {{ $a->attended ? 'y' : 'n' }}">
                 @if($a->attended)<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>@else<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>@endif
             </span>
-            <div class="min-w-0 flex-1"><div class="pt-row-t truncate" style="font-size:12.8px">{{ $a->meeting?->title }}</div></div>
+            <div class="min-w-0 flex-1"><div class="pt-row-t truncate" style="font-size:12.8px">{{ $a->meeting?->title }}</div>
+                <div class="pt-row-s" style="margin:0">@if($a->attended){{ $a->checked_in_at ? 'In at '.$a->checked_in_at->format('H:i').($a->isLate() ? ' · late' : '') : 'Present' }}{{ $a->check_in_method ? ' · '.strtolower(\App\Models\PtaMeetingAttendance::METHODS[$a->check_in_method] ?? '') : '' }}@else{{ ['yes' => 'Said yes, didn’t come', 'no' => 'Said they couldn’t come', 'maybe' => 'Said maybe'][$a->rsvp_status] ?? 'No reply' }}@endif</div></div>
             <span class="pt-row-s" style="margin:0;white-space:nowrap">{{ $a->meeting?->meeting_date?->format('j M Y') }}</span>
         </div>
         @empty

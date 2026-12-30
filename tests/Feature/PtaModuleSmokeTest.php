@@ -65,9 +65,11 @@ class PtaModuleSmokeTest extends TestCase
         $ok($this->post(route('admin.pta.meetings.resolutions.store', $meeting), ['description' => 'Build a library', 'votes_yes' => 10, 'votes_no' => 2, 'assigned_to' => $members[0]->id]), 'store resolution');
         $resolution = PtaResolution::firstOrFail();
         $ids = array_map(fn ($m) => $m->id, $members);
-        $ok($this->post(route('admin.pta.meetings.attendance', $meeting), ['shown' => $ids, 'attended' => [$ids[0], $ids[1]]]), 'mark attendance');
-        // a later save of one page only touches the members on that page
-        $ok($this->post(route('admin.pta.meetings.attendance', $meeting), ['shown' => [$ids[1], $ids[2]], 'attended' => [$ids[2]]]), 'mark attendance page');
+        $row = fn ($i) => PtaMeetingAttendance::where('meeting_id', $meeting->id)->where('member_id', $ids[$i])->firstOrFail();
+        foreach ([0, 1, 2] as $i) {
+            $ok($this->postJson(route('admin.pta.meetings.attendance.check-in', [$meeting, $row($i)])), 'check in');
+        }
+        $ok($this->deleteJson(route('admin.pta.meetings.attendance.undo', [$meeting, $row(1)])), 'undo check-in');
         $this->assertEqualsCanonicalizing([$ids[0], $ids[2]], PtaMeetingAttendance::where('meeting_id', $meeting->id)->where('attended', true)->pluck('member_id')->all());
         $ok($this->post(route('admin.pta.meetings.rsvp', $meeting), ['member_id' => $members[2]->id, 'response' => 'yes']), 'rsvp');
         $ok($this->put(route('admin.pta.meetings.update', $meeting), ['title' => 'AGM', 'status' => 'completed', 'minutes' => 'Done']), 'update meeting');
@@ -143,6 +145,12 @@ class PtaModuleSmokeTest extends TestCase
         foreach ([
             'index' => route('admin.pta.index'), 'members' => route('admin.pta.members'), 'members export' => route('admin.pta.members.export'),
             'meetings' => route('admin.pta.meetings'), 'meeting' => route('admin.pta.meetings.show', $meeting),
+            'attendance data' => route('admin.pta.meetings.attendance.data', [$meeting, 'q' => 'a', 'owing' => 1]),
+            'attendance stats' => route('admin.pta.meetings.attendance.stats', $meeting),
+            'insights' => route('admin.pta.meetings.attendance.insights', $meeting),
+            'check-in mode' => route('admin.pta.meetings.checkin', $meeting), 'screen' => route('admin.pta.meetings.screen', $meeting),
+            'poster' => route('admin.pta.meetings.poster', $meeting), 'register' => route('admin.pta.meetings.register', $meeting),
+            'sign-in sheet' => route('admin.pta.meetings.register', [$meeting, 'all' => 1]), 'csv' => route('admin.pta.meetings.export', $meeting),
             'ical' => route('admin.pta.meetings.ical', $meeting), 'minutes pdf' => route('admin.pta.meetings.minutes-pdf', $meeting),
             'finance' => route('admin.pta.finance'), 'bulk dues' => route('admin.pta.bulk-dues'), 'donations' => route('admin.pta.donations'),
             'projects' => route('admin.pta.projects'), 'project' => route('admin.pta.projects.show', $project),

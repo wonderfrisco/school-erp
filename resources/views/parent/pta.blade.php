@@ -103,6 +103,12 @@
                         @endforeach
                     </div>
                 </form>
+                @if($rsvp?->token)
+                <a href="{{ route('pta.invite', $rsvp->token) }}" class="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-emerald-600 hover:underline">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
+                    Your entry pass and the agenda
+                </a>
+                @endif
                 @endif
                 @else
                 <p class="text-sm text-gray-500 dark:text-slate-400">No meeting has been scheduled yet. You will get a text when one is.</p>

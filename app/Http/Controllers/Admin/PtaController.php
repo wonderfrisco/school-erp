@@ -234,7 +234,7 @@ class PtaController extends Controller
         $dues = PtaDue::with('term:id,name')->where('member_id', $member->id)->orderByDesc('created_at')->get();
         $attendance = PtaMeetingAttendance::where('member_id', $member->id)
             ->whereHas('meeting', fn ($q) => $q->where('status', 'completed'))
-            ->with('meeting:id,title,meeting_date')
+            ->with('meeting:id,title,meeting_date,start_time')
             ->get()->sortByDesc(fn ($a) => $a->meeting?->meeting_date)->values();
         $gifts = PtaDonation::where('member_id', $member->id)->orderByDesc('donation_date')->get();
         $guardian = DB::table('guardians')->where('user_id', $member->user_id)->whereNotNull('occupation')->value('occupation');
@@ -330,7 +330,10 @@ class PtaController extends Controller
             'title' => 'required|string|max:150', 'type' => 'required|in:general,emergency,executive,committee',
             'meeting_date' => 'required|date', 'start_time' => 'required|date_format:H:i',
             'end_time' => 'nullable|date_format:H:i', 'venue' => 'nullable|string|max:150',
+            'agenda' => 'nullable|string|max:5000', 'auto_reminders' => 'nullable|boolean',
         ]);
+        $data['agenda'] = isset($data['agenda']) ? array_values(array_filter(array_map('trim', preg_split('/\R/', $data['agenda'])))) : null;
+        $data['auto_reminders'] = $request->boolean('auto_reminders', true);
         $data['school_id'] = auth()->user()->school_id;
         $data['created_by'] = auth()->id();
         $meeting = PtaMeeting::create($data);
@@ -341,7 +344,8 @@ class PtaController extends Controller
         PtaMember::where('school_id', $data['school_id'])->where('status', 'active')->select('id')
             ->chunkById(1000, function ($chunk) use ($meeting, $now, &$memberCount) {
                 PtaMeetingAttendance::insert($chunk->map(fn ($m) => [
-                    'meeting_id' => $meeting->id, 'member_id' => $m->id, 'created_at' => $now, 'updated_at' => $now,
+                    'meeting_id' => $meeting->id, 'member_id' => $m->id, 'token' => PtaMeetingAttendance::newToken(),
+                    'created_at' => $now, 'updated_at' => $now,
                 ])->all());
                 $memberCount += $chunk->count();
             });
@@ -350,41 +354,25 @@ class PtaController extends Controller
             "'{$meeting->title}' scheduled for " . $meeting->meeting_date->format('d M Y') . " at " . ($meeting->venue ?? 'TBD') . '.',
             ['priority' => 'info', 'module' => 'pta', 'icon' => 'info']);
 
-        return back()->with('success', 'Meeting scheduled with ' . number_format($memberCount) . ' members on the attendance list. Open the meeting and use "SMS Reminder" to text them.');
+        return redirect()->route('admin.pta.meetings.show', $meeting)->with('success', 'Meeting scheduled with ' . number_format($memberCount) . ' members on the attendance list.'
+            . ($meeting->auto_reminders ? ' Reminders with a personal RSVP link go out automatically 7 days, 2 days and on the morning before.' : ' Use "Send reminder" to text them.'));
     }
 
-    public function showMeeting(Request $request, PtaMeeting $meeting): View
+    public function showMeeting(PtaMeeting $meeting, \App\Services\PtaAttendanceService $attendance): View
     {
+        $attendance->syncRoster($meeting);
         $meeting->load(['resolutions.assignee.user', 'creator']);
 
-        // Attendance is paged and searchable: a school can have thousands of members
-        $attQ = trim((string) $request->query('att_q', ''));
-        $attFilter = in_array($request->query('att'), ['present', 'absent', 'rsvp'], true) ? $request->query('att') : 'all';
-        $attendances = $meeting->attendances()
-            ->select('pta_meeting_attendance.*')
-            ->join('pta_members', 'pta_members.id', '=', 'pta_meeting_attendance.member_id')
-            ->leftJoin('users', 'users.id', '=', 'pta_members.user_id')
-            ->with('member.user:id,name,phone')
-            ->when($attQ !== '', fn ($q) => $q->where(fn ($w) => $w->where('users.name', 'like', "%{$attQ}%")->orWhere('users.phone', 'like', "%{$attQ}%")))
-            ->when($attFilter === 'present', fn ($q) => $q->where('pta_meeting_attendance.attended', true))
-            ->when($attFilter === 'absent', fn ($q) => $q->where('pta_meeting_attendance.attended', false))
-            ->when($attFilter === 'rsvp', fn ($q) => $q->where('pta_meeting_attendance.rsvp_status', 'yes'))
-            ->orderBy('users.name')
-            ->paginate(60, ['*'], 'att_page')
-            ->withQueryString()
-            ->fragment('attendance');
-
+        $live = $attendance->stats($meeting);
         $stats = [
-            'attended' => $meeting->attendedCount(),
-            'rsvp_yes' => $meeting->rsvpYes(),
-            'total' => $meeting->attendances()->count(),
-            'rsvp_no' => $meeting->attendances()->where('rsvp_status', 'no')->count(),
-            'rsvp_maybe' => $meeting->attendances()->where('rsvp_status', 'maybe')->count(),
-            'active_members' => PtaMember::where('school_id', $meeting->school_id)->where('status', 'active')->count(),
+            'attended' => $live['present'], 'rsvp_yes' => $live['rsvp']['yes'], 'total' => $live['total'],
+            'rsvp_no' => $live['rsvp']['no'], 'rsvp_maybe' => $live['rsvp']['maybe'],
+            'active_members' => $live['active'], 'quorum_needed' => $live['quorum_needed'],
         ];
-        $stats['quorum_needed'] = (int) ceil($stats['active_members'] * $meeting->quorum_percentage / 100);
+        $options = \App\Http\Controllers\Admin\PtaAttendanceController::filterOptions();
+        $followUpDraft = $this->ptaService->absenteeDraft($meeting);
 
-        return view('admin.pta.meeting-detail', compact('meeting', 'attendances', 'attQ', 'attFilter', 'stats'));
+        return view('admin.pta.meeting-detail', compact('meeting', 'stats', 'live', 'options', 'followUpDraft'));
     }
 
     public function updateMeeting(Request $request, PtaMeeting $meeting)
@@ -402,37 +390,6 @@ class PtaController extends Controller
 
         $meeting->update($data);
         return back()->with('success', 'Meeting updated.');
-    }
-
-    /**
-     * Save attendance for the members shown on one page of the list.
-     * Only rows listed in shown[] change, so members on other pages keep
-     * their status and the request stays small however big the PTA is.
-     */
-    public function markAttendance(Request $request, PtaMeeting $meeting)
-    {
-        $data = $request->validate([
-            'shown' => 'required|array|max:500', 'shown.*' => 'integer',
-            'attended' => 'nullable|array', 'attended.*' => 'integer',
-        ]);
-        $shown = array_map('intval', $data['shown']);
-        $present = array_values(array_intersect(array_map('intval', $data['attended'] ?? []), $shown));
-        $absent = array_values(array_diff($shown, $present));
-
-        $marked = 0;
-        if ($present) {
-            // keep the first check-in time for members already marked present
-            $marked = $meeting->attendances()->whereIn('member_id', $present)->where('attended', false)
-                ->update(['attended' => true, 'checked_in_at' => now()]);
-        }
-        $cleared = $absent
-            ? $meeting->attendances()->whereIn('member_id', $absent)->where('attended', true)->update(['attended' => false, 'checked_in_at' => null])
-            : 0;
-
-        $msg = $marked || $cleared
-            ? 'Attendance saved: ' . $marked . ' marked present, ' . $cleared . ' marked absent.'
-            : 'Attendance saved. No changes on this page.';
-        return redirect()->to(url()->previous() . '#attendance')->with('success', $msg);
     }
 
     public function storeResolution(Request $request, PtaMeeting $meeting)

@@ -418,11 +418,14 @@ class DashboardController extends Controller
         $duesPaid = $member ? (float) PtaDue::where('member_id', $member->id)->sum('paid_amount') : 0;
 
         $nextMeeting = PtaMeeting::where('school_id', $student->school_id)
-            ->where('meeting_date', '>=', today())->where('status', 'scheduled')->orderBy('meeting_date')->first();
+            ->where('meeting_date', '>=', today())->whereIn('status', ['scheduled', 'ongoing'])->orderBy('meeting_date')->first();
 
         $rsvp = null;
         if ($nextMeeting && $member) {
             $rsvp = PtaMeetingAttendance::where('meeting_id', $nextMeeting->id)->where('member_id', $member->id)->first();
+            if ($rsvp && ! $rsvp->token) {
+                $rsvp->update(['token' => PtaMeetingAttendance::newToken()]);
+            }
         }
 
         $recentMeetings = PtaMeeting::where('school_id', $student->school_id)
@@ -460,10 +463,13 @@ class DashboardController extends Controller
         $request->validate(['meeting_id' => 'required|integer', 'response' => 'required|in:yes,no,maybe']);
         $meeting = PtaMeeting::where('school_id', $member->school_id)->findOrFail($request->meeting_id);
         // Parents who joined after the meeting was scheduled have no attendance row yet
-        PtaMeetingAttendance::updateOrCreate(
+        $row = PtaMeetingAttendance::updateOrCreate(
             ['meeting_id' => $meeting->id, 'member_id' => $member->id],
             ['rsvp_status' => $request->response, 'rsvp_responded_at' => now()]
         );
+        if (! $row->token) {
+            $row->update(['token' => PtaMeetingAttendance::newToken()]);
+        }
 
         return back()->with('success', 'RSVP updated.');
     }

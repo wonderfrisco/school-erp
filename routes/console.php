@@ -95,3 +95,8 @@ Schedule::job(new SendBirthdayMessagesJob)
 Schedule::command('sms:sync-delivery')
     ->everyFifteenMinutes()
     ->withoutOverlapping();
+
+// PTA meeting reminders (a week, two days and the morning before) — hourly
+Schedule::command('pta:meeting-reminders')
+    ->hourly()
+    ->withoutOverlapping();

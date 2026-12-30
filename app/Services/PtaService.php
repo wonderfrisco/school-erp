@@ -71,26 +71,76 @@ class PtaService
      * Queue a meeting reminder SMS to every active member with a phone.
      * Returns how many messages were queued.
      */
-    public function sendMeetingReminder(PtaMeeting $meeting, ?School $school = null): int
+    public function sendMeetingReminder(PtaMeeting $meeting, ?School $school = null, ?string $stage = null): int
     {
-        $msg = "PTA MEETING REMINDER\n"
+        \App\Models\PtaMeetingAttendance::ensureTokens($meeting->id);
+
+        $when = match ($stage) {
+            'day' => 'TODAY',
+            '2d' => 'in 2 days',
+            '7d' => 'next week',
+            default => null,
+        };
+        $head = "PTA MEETING" . ($when ? " {$when}" : ' REMINDER') . "\n"
             . $meeting->title . "\n"
-            . "Date: " . $meeting->meeting_date->format('l, d M Y') . "\n"
-            . "Time: " . $meeting->timeRange() . "\n"
-            . ($meeting->venue ? "Venue: {$meeting->venue}\n" : '')
-            . "Please plan to attend.";
+            . $meeting->meeting_date->format('D d M Y') . ', ' . $meeting->timeRange()
+            . ($meeting->venue ? " at {$meeting->venue}" : '') . "\n";
 
         $query = DB::table('pta_members')
             ->join('users', 'users.id', '=', 'pta_members.user_id')
-            ->leftJoin('pta_meeting_attendance as a', function ($j) use ($meeting) {
+            ->join('pta_meeting_attendance as a', function ($j) use ($meeting) {
                 $j->on('a.member_id', '=', 'pta_members.id')->where('a.meeting_id', '=', $meeting->id);
             })
             ->where('pta_members.school_id', $meeting->school_id)
             ->where('pta_members.status', 'active')
             ->whereNotNull('users.phone')->where('users.phone', '!=', '')
-            ->select(['pta_members.id', 'users.phone', 'a.id as attendance_id']);
+            // once someone has said they can't come, scheduled reminders leave them alone
+            ->when($stage, fn ($q) => $q->where('a.rsvp_status', '!=', 'no'))
+            ->select(['pta_members.id', 'users.phone', 'a.id as attendance_id', 'a.token', 'a.rsvp_status']);
 
-        return $this->queueSms($meeting->school_id, $query, fn ($r) => [$r->phone, null, $r->attendance_id], $msg, 'pta_meeting_attendance');
+        return $this->queueSms($meeting->school_id, $query, fn ($r) => [
+            $r->phone,
+            $head . ($r->rsvp_status === 'yes'
+                ? 'Your entry pass: ' . route('pta.invite', $r->token)
+                : 'Reply & entry pass: ' . route('pta.invite', $r->token)),
+            $r->attendance_id,
+        ], null, 'pta_meeting_attendance');
+    }
+
+    /**
+     * Text the members who didn't come: a short summary plus their personal
+     * link to the minutes and resolutions. Returns how many were queued.
+     */
+    public function sendAbsenteeFollowUp(PtaMeeting $meeting, string $message): int
+    {
+        \App\Models\PtaMeetingAttendance::ensureTokens($meeting->id);
+
+        $query = DB::table('pta_members')
+            ->join('users', 'users.id', '=', 'pta_members.user_id')
+            ->join('pta_meeting_attendance as a', function ($j) use ($meeting) {
+                $j->on('a.member_id', '=', 'pta_members.id')->where('a.meeting_id', '=', $meeting->id);
+            })
+            ->where('pta_members.school_id', $meeting->school_id)
+            ->where('pta_members.status', 'active')
+            ->where('a.attended', false)
+            ->whereNotNull('users.phone')->where('users.phone', '!=', '')
+            ->select(['pta_members.id', 'users.phone', 'a.token']);
+
+        return $this->queueSms($meeting->school_id, $query, fn ($r) => [
+            $r->phone, rtrim($message) . "\nMinutes: " . route('pta.invite', $r->token), null,
+        ], null);
+    }
+
+    /** The default follow-up text for members who missed a meeting. */
+    public function absenteeDraft(PtaMeeting $meeting): string
+    {
+        $passed = $meeting->resolutions()->where('result', 'passed')->pluck('description');
+
+        return "We missed you at the PTA meeting \"{$meeting->title}\" on " . $meeting->meeting_date->format('d M') . '.'
+            . ($passed->isNotEmpty()
+                ? ' Decisions: ' . $passed->take(3)->map(fn ($d) => Str::limit($d, 60))->implode('; ') . '.'
+                : '')
+            . ' Please read the minutes.';
     }
 
     /**

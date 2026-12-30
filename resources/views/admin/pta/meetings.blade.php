@@ -175,6 +175,15 @@
                     @endforeach
                 </div>
             </div>
+            <div>
+                <label class="pt-f" for="mt-agenda">Agenda <small>optional · one item per line · parents see it on their invitation</small></label>
+                <textarea id="mt-agenda" name="agenda" rows="4" class="pt-fi" placeholder="Opening prayer&#10;Headmaster's report&#10;Any other business">{{ old('agenda') }}</textarea>
+            </div>
+            <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
+                <input type="hidden" name="auto_reminders" value="0">
+                <input type="checkbox" name="auto_reminders" value="1" @checked(old('auto_reminders', '1') === '1') style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
+                <span>Text reminders automatically<span class="pt-help" style="display:block;margin:2px 0 0">A week, two days and the morning before, each with the parent’s own RSVP link and QR entry pass.</span></span>
+            </label>
         </div>
         <div class="pt-dlg-f">
             <button type="button" class="ax-tb" @click="showAdd = false">Cancel</button>

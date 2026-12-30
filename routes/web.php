@@ -221,6 +221,17 @@ Route::get('/ajax/class-subjects', function () {
 */
 
 // Arkesel delivery reports (GET with ?sms_id&status); the token identifies the school.
+// PTA meeting invitations (links in SMS) and the self check-in poster at the venue.
+Route::prefix('pta')->name('pta.')->controller(\App\Http\Controllers\PtaInviteController::class)->group(function () {
+    Route::get('/i/{token}', 'show')->name('invite')->where('token', '[A-Za-z0-9]{6,16}')->middleware('throttle:60,1');
+    Route::post('/i/{token}/rsvp', 'rsvp')->name('invite.rsvp')->middleware('throttle:20,1');
+    Route::post('/i/{token}/here', 'here')->name('invite.here')->middleware('throttle:20,1');
+    Route::get('/here/{checkinToken}', 'venue')->name('venue')->middleware('throttle:60,1');
+    Route::post('/here/{checkinToken}', 'venueSend')->name('venue.send')->middleware('throttle:10,1');
+    Route::post('/here/{checkinToken}/verify', 'venueVerify')->name('venue.verify')->middleware('throttle:20,1');
+    Route::post('/here/{checkinToken}/restart', 'venueRestart')->name('venue.restart');
+});
+
 Route::match(['get', 'post'], '/webhooks/sms/arkesel/{token}', [\App\Http\Controllers\SmsDeliveryWebhookController::class, 'arkesel'])
     ->name('webhooks.sms.arkesel')->middleware('throttle:600,1');
 // Meta WhatsApp statuses: failed broadcast messages fall back to SMS.
@@ -1070,7 +1081,26 @@ Route::prefix('admin')
             Route::post('/meetings', [PtaController::class, 'storeMeeting'])->name('meetings.store');
             Route::get('/meetings/{meeting}', [PtaController::class, 'showMeeting'])->name('meetings.show');
             Route::put('/meetings/{meeting}', [PtaController::class, 'updateMeeting'])->name('meetings.update');
-            Route::post('/meetings/{meeting}/attendance', [PtaController::class, 'markAttendance'])->name('meetings.attendance');
+            // Attendance: smart list, gate check-in, projector, poster, live stats, exports
+            Route::controller(\App\Http\Controllers\Admin\PtaAttendanceController::class)->prefix('/meetings/{meeting}')->name('meetings.')->group(function () {
+                Route::get('/attendance', 'data')->name('attendance.data');
+                Route::get('/attendance/stats', 'stats')->name('attendance.stats');
+                Route::get('/attendance/insights', 'insights')->name('attendance.insights');
+                Route::post('/attendance/code', 'checkInCode')->name('attendance.code');
+                Route::post('/attendance/sync', 'sync')->name('attendance.sync');
+                Route::post('/attendance/bulk', 'bulk')->name('attendance.bulk');
+                Route::post('/attendance/bulk-undo', 'bulkUndo')->name('attendance.bulk-undo');
+                Route::post('/attendance/{attendance}', 'checkIn')->name('attendance.check-in');
+                Route::delete('/attendance/{attendance}', 'undo')->name('attendance.undo');
+                Route::get('/checkin', 'checkinMode')->name('checkin');
+                Route::get('/screen', 'screen')->name('screen');
+                Route::get('/poster', 'poster')->name('poster');
+                Route::get('/register', 'register')->name('register');
+                Route::get('/export', 'export')->name('export');
+                Route::put('/settings', 'settings')->name('settings');
+                Route::post('/follow-up', 'followUp')->name('follow-up');
+                Route::post('/ai', 'ai')->name('ai')->middleware('throttle:20,1');
+            });
             Route::post('/meetings/{meeting}/resolutions', [PtaController::class, 'storeResolution'])->name('meetings.resolutions.store');
 
             Route::get('/finance', [PtaController::class, 'finance'])->name('finance');
