@@ -47,9 +47,7 @@ class PtaAttendanceService
         if (in_array($meeting->status, ['completed', 'cancelled'], true)) {
             return [];
         }
-        $missing = $this->audience->members($meeting->school_id, $meeting->audience)
-            ->whereNotExists(fn ($q) => $q->from('pta_meeting_attendance')->whereColumn('member_id', 'pta_members.id')->where('meeting_id', $meeting->id))
-            ->pluck('pta_members.id');
+        $missing = $this->notOnList($meeting, $meeting->audience)->pluck('pta_members.id');
         $now = now();
         foreach ($missing->chunk(500) as $chunk) {
             PtaMeetingAttendance::insert($chunk->map(fn ($id) => [
@@ -72,14 +70,10 @@ class PtaAttendanceService
      */
     public function audienceDiff(PtaMeeting $meeting, ?array $audience): array
     {
-        $match = $this->audience->members($meeting->school_id, $audience)->select('pta_members.id');
-        $add = (clone $this->audience->members($meeting->school_id, $audience))
-            ->whereNotExists(fn ($q) => $q->from('pta_meeting_attendance')->whereColumn('member_id', 'pta_members.id')->where('meeting_id', $meeting->id))
-            ->count();
-        $leaving = $this->leaving($meeting, $match);
+        $leaving = $this->leaving($meeting, $audience);
 
         return [
-            'add' => $add,
+            'add' => $this->notOnList($meeting, $audience)->count(),
             'remove' => (clone $leaving)->count(),
             'keep_replied' => (clone $leaving)->where('rsvp_status', '!=', 'pending')->count(),
         ];
@@ -94,19 +88,25 @@ class PtaAttendanceService
     {
         return DB::transaction(function () use ($meeting, $audience) {
             $meeting->update(['audience' => $audience]);
-            $match = $this->audience->members($meeting->school_id, $audience)->select('pta_members.id');
-            $removed = $this->leaving($meeting, $match)->delete();
+            $removed = $this->leaving($meeting, $audience)->delete();
 
             return ['added' => $this->syncRoster($meeting), 'removed' => $removed];
         });
     }
 
-    /** Rows of a meeting that a new audience no longer covers (and that may go). */
-    private function leaving(PtaMeeting $meeting, $match)
+    /** Members an audience covers who aren't on the meeting's list yet. */
+    private function notOnList(PtaMeeting $meeting, ?array $audience): Builder
+    {
+        return $this->audience->members($meeting->school_id, $audience)
+            ->whereNotExists(fn ($q) => $q->from('pta_meeting_attendance')->whereColumn('member_id', 'pta_members.id')->where('meeting_id', $meeting->id));
+    }
+
+    /** Rows an audience no longer covers and that may go: never check-ins, walk-ins or parents added by hand. */
+    private function leaving(PtaMeeting $meeting, ?array $audience): Builder
     {
         return PtaMeetingAttendance::where('meeting_id', $meeting->id)
             ->whereNull('source')->where('attended', false)
-            ->whereNotIn('member_id', $match);
+            ->whereNotIn('member_id', $this->audience->members($meeting->school_id, $audience)->select('pta_members.id'));
     }
 
     /**

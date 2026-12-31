@@ -141,14 +141,16 @@ window.ptaAudiencePicker = (init, cfg) => ({
         if (cfg.meeting) p.append('meeting', cfg.meeting);
         return p;
     },
+    async getJson(url) {
+        const r = await fetch(url, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' });
+        if (!r.ok) throw new Error(r.status);
+        return r.json();
+    },
     refresh() {
         clearTimeout(this._t);
         this._t = setTimeout(async () => {
             this.loading = true;
-            try {
-                const r = await fetch(cfg.preview + '?' + this.params(), { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' });
-                if (r.ok) this.preview = await r.json();
-            } catch (e) {}
+            try { this.preview = await this.getJson(cfg.preview + '?' + this.params()); } catch (e) {}
             this.loading = false;
         }, 200);
     },
@@ -157,8 +159,7 @@ window.ptaAudiencePicker = (init, cfg) => ({
         if (this.q.trim().length < 2) { this.results = []; return; }
         this._s = setTimeout(async () => {
             try {
-                const r = await fetch(cfg.search + '?q=' + encodeURIComponent(this.q), { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' });
-                const list = r.ok ? await r.json() : [];
+                const list = await this.getJson(cfg.search + '?q=' + encodeURIComponent(this.q));
                 this.results = list.filter(m => !this.members.some(x => x.id === m.id));
             } catch (e) { this.results = []; }
         }, 200);

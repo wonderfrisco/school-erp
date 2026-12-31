@@ -38,7 +38,8 @@ class PtaMeeting extends Model
      */
     public function quorumCountsAllMembers(): bool
     {
-        $base = School::withoutGlobalScopes()->find($this->school_id)?->ptaQuorumBase() ?? 'general_all';
+        $school = current_school()?->id === $this->school_id ? current_school() : School::withoutGlobalScopes()->find($this->school_id);
+        $base = $school?->ptaQuorumBase() ?? 'general_all';
 
         return $this->invitesEveryone() || ($base === 'general_all' && $this->type === 'general');
     }

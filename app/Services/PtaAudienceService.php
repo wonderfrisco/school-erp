@@ -148,14 +148,13 @@ class PtaAudienceService
     public function options(): array
     {
         $schoolId = (int) (current_school()?->id ?? auth()->user()?->school_id);
-        $count = fn (string $col, ?callable $join = null) => DB::table('pta_members as m')
+        $count = fn (string $col, bool $classes = false) => DB::table('pta_members as m')
             ->join('guardians as g', 'g.user_id', '=', 'm.user_id')->join('students as s', 's.id', '=', 'g.student_id')
-            ->when($join !== null, fn ($q) => $join($q))  // when() would call a closure condition itself
+            ->when($classes, fn ($q) => $q->join('classes as c', 'c.id', '=', 's.class_id'))
             ->where('m.school_id', $schoolId)->where('m.status', 'active')->where('s.is_active', true)->whereNull('s.deleted_at')
             ->whereNotNull($col)->groupBy($col)->selectRaw("$col as k, COUNT(DISTINCT m.id) as n")->pluck('n', 'k');
-        $title = fn (string $v) => $v === mb_strtoupper($v) ? ucwords(mb_strtolower($v)) : $v;
 
-        $byLevel = $count('c.level_number', fn ($q) => $q->join('classes as c', 'c.id', '=', 's.class_id'));
+        $byLevel = $count('c.level_number', classes: true);
         $byStatus = $count('s.status');
         $byProgram = $count('s.program_id');
         $byHouse = $count('s.house_id');
@@ -167,13 +166,23 @@ class PtaAudienceService
                 ->map(fn ($l) => ['id' => (int) $l, 'name' => 'Form '.$l, 'n' => (int) ($byLevel[$l] ?? 0)])->values()->all(),
             'statuses' => collect(self::STATUSES)->map(fn ($v, $k) => ['id' => $k, 'name' => $v, 'n' => (int) ($byStatus[$k] ?? 0)])->values()->all(),
             'programs' => DB::table('programs')->where('school_id', $schoolId)->where('is_active', true)->orderBy('sort_order')->orderBy('name')->get(['id', 'name'])
-                ->map(fn ($p) => ['id' => $p->id, 'name' => $title($p->name), 'n' => (int) ($byProgram[$p->id] ?? 0)])->all(),
+                ->map(fn ($p) => ['id' => $p->id, 'name' => self::readable($p->name), 'n' => (int) ($byProgram[$p->id] ?? 0)])->all(),
             'houses' => House::orderBy('name')->get(['id', 'name'])
-                ->map(fn ($h) => ['id' => $h->id, 'name' => $title($h->name), 'n' => (int) ($byHouse[$h->id] ?? 0)])->all(),
+                ->map(fn ($h) => ['id' => $h->id, 'name' => self::readable($h->name), 'n' => (int) ($byHouse[$h->id] ?? 0)])->all(),
             'classes' => SchoolClass::where('is_active', true)->orderBy('level_number')->orderBy('name')->get(['id', 'name', 'level_number'])
                 ->map(fn ($c) => ['id' => $c->id, 'name' => $c->name, 'group' => $c->level_number ? 'Form '.$c->level_number : 'Other', 'n' => (int) ($byClass[$c->id] ?? 0)])->all(),
             'officers' => PtaMember::where('status', 'active')->where('role', '!=', 'member')->count(),
         ];
+    }
+
+    /** "EA LAMPTEY" reads as "EA Lamptey": all-capital names become title case, initials stay. */
+    public static function readable(string $name): string
+    {
+        if ($name !== mb_strtoupper($name)) {
+            return $name;
+        }
+
+        return implode(' ', array_map(fn ($w) => mb_strlen($w) <= 2 ? $w : mb_convert_case($w, MB_CASE_TITLE), explode(' ', $name)));
     }
 
     /** The named members of an audience, for showing them in the picker again. */
