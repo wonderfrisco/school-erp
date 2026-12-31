@@ -54,8 +54,8 @@
 <table style="width:100%;margin-bottom:8px">
     <tr>
         <td style="width:33%"><div class="label">Present</div><div class="val">{{ $attended->count() }} members</div></td>
-        <td style="width:33%"><div class="label">Total Members</div><div class="val">{{ $totalMembers }}</div></td>
-        <td style="width:33%"><div class="label">Quorum</div><div class="val">{{ $meeting->quorum_met ? 'Met' : 'Not Met' }} ({{ $totalMembers > 0 ? round($attended->count() / $totalMembers * 100) : 0 }}%)</div></td>
+        <td style="width:33%"><div class="label">Invited</div><div class="val">{{ $invited }} · {{ $audienceLabel }}</div></td>
+        <td style="width:33%"><div class="label">Quorum ({{ $meeting->quorum_percentage }}% of {{ $totalMembers }})</div><div class="val">{{ $meeting->quorum_met ? 'Met' : 'Not Met' }} ({{ $totalMembers > 0 ? round($attended->count() / $totalMembers * 100) : 0 }}% present)</div></td>
     </tr>
 </table>
 <div class="att-list">

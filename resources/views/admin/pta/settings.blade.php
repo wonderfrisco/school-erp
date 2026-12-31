@@ -1,0 +1,71 @@
+@extends('layouts.app')
+@section('page_title', 'PTA settings')
+@section('breadcrumb')<a href="{{ route('admin.pta.index') }}" class="hover:underline" style="color:var(--primary)">PTA</a><span class="mx-2">/</span><span>Settings</span>@endsection
+
+@include('admin.pta._styles')
+
+@section('content')
+<div class="ax" x-data="{ pct: {{ (int) old('quorum_percent', $quorum) }}, base: @js(old('quorum_base', $base)) }">
+
+<div class="ax-head">
+    <div>
+        <div class="ax-eyebrow">PTA</div>
+        <h1 class="ax-title">Settings</h1>
+        <div class="ax-head-sub">Quorum and reminders for PTA meetings</div>
+    </div>
+</div>
+
+@include('admin.pta._nav')
+
+<form method="POST" action="{{ route('admin.pta.settings.save') }}" class="ax-card" style="max-width:760px">
+    @csrf @method('PUT')
+    <div class="ax-card-h"><div><div class="ax-card-t">Quorum</div><div class="ax-card-s">How many members must be present for a meeting’s decisions to stand</div></div></div>
+    <div class="ax-card-b pt-stack">
+        @if($errors->any())<div class="pt-banner red" style="margin:0">{{ $errors->first() }}</div>@endif
+        <div>
+            <label class="pt-f" for="q-pct">Quorum <small>share of members who must be present</small></label>
+            <div style="display:flex;align-items:center;gap:12px">
+                <input id="q-pct" type="range" min="5" max="100" step="5" x-model.number="pct" style="flex:1;accent-color:var(--ax-green)">
+                <div style="display:flex;align-items:center;gap:4px"><input type="number" name="quorum_percent" min="1" max="100" required x-model.number="pct" class="pt-fi" style="width:84px;text-align:right"><b>%</b></div>
+            </div>
+            <div class="pt-quick">
+                @foreach([25, 30, 50, 66] as $p)<button type="button" @click="pct = {{ $p }}">{{ $p === 66 ? 'Two-thirds' : $p.'%' }}</button>@endforeach
+            </div>
+            <div class="pt-help">With all {{ number_format($members) }} active members invited, <b x-text="Math.ceil({{ $members }} * pct / 100).toLocaleString()"></b> need to be present.</div>
+        </div>
+        <div>
+            <span class="pt-f">Count quorum from</span>
+            <div class="pt-opts" style="grid-template-columns:1fr 1fr">
+                <label class="pt-opt"><input type="radio" name="quorum_base" value="general_all" x-model="base"><span>All members for General meetings<small>Other meetings count the parents invited</small></span></label>
+                <label class="pt-opt"><input type="radio" name="quorum_base" value="invited" x-model="base"><span>The parents invited<small>For every meeting, e.g. a Form 1 meeting counts Form 1 parents</small></span></label>
+            </div>
+            <div class="pt-help" x-show="base === 'general_all'">Use this if your PTA rules say decisions at a general meeting need a share of the whole membership. A General meeting for one form will then rarely reach quorum.</div>
+        </div>
+        @if($upcoming)
+        <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
+            <input type="hidden" name="apply_upcoming" value="0">
+            <input type="checkbox" name="apply_upcoming" value="1" checked style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
+            <span>Use this quorum for the {{ $upcoming }} upcoming {{ Str::plural('meeting', $upcoming) }} too<span class="pt-help" style="display:block;margin:2px 0 0">Otherwise they keep the quorum they were scheduled with. Past meetings never change.</span></span>
+        </label>
+        @endif
+    </div>
+
+    <div class="ax-card-h" style="border-top:1px solid var(--ax-border-soft)"><div><div class="ax-card-t">Reminders</div></div></div>
+    <div class="ax-card-b pt-stack">
+        <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
+            <input type="hidden" name="auto_reminders" value="0">
+            <input type="checkbox" name="auto_reminders" value="1" @checked(old('auto_reminders', $autoReminders ? '1' : '0') === '1') style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
+            <span>Tick “Text reminders automatically” on new meetings<span class="pt-help" style="display:block;margin:2px 0 0">A week, two days and the morning before, to the parents invited. You can still switch it off for a single meeting.</span></span>
+        </label>
+    </div>
+    <div class="pt-dlg-f" style="border-top:1px solid var(--ax-border-soft)">
+        @can('manage_pta')
+        <button type="submit" class="ax-tb ax-tb-primary">Save settings</button>
+        @else
+        <span class="pt-help" style="margin:0">Only staff who manage the PTA can change these.</span>
+        @endcan
+    </div>
+</form>
+
+</div>
+@endsection

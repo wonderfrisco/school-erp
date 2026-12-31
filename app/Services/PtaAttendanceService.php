@@ -32,15 +32,24 @@ class PtaAttendanceService
     /** Used for the forecast until the school has held meetings of its own. */
     private const DEFAULT_TURNOUT = ['yes' => 0.8, 'maybe' => 0.4, 'no' => 0.05, 'pending' => 0.15];
 
-    /** Add attendance rows for members who joined the PTA after the meeting was set up. */
-    public function syncRoster(PtaMeeting $meeting): int
+    public function __construct(private PtaAudienceService $audience) {}
+
+    /**
+     * Put the members the meeting invites on its list: everyone when it was
+     * scheduled, then anyone who joins the PTA or starts matching its groups
+     * (a new Form 1 day student, say) until it is held. Returns the ids of
+     * the rows added.
+     *
+     * @return list<int>
+     */
+    public function syncRoster(PtaMeeting $meeting): array
     {
         if (in_array($meeting->status, ['completed', 'cancelled'], true)) {
-            return 0;
+            return [];
         }
-        $missing = PtaMember::where('school_id', $meeting->school_id)->where('status', 'active')
+        $missing = $this->audience->members($meeting->school_id, $meeting->audience)
             ->whereNotExists(fn ($q) => $q->from('pta_meeting_attendance')->whereColumn('member_id', 'pta_members.id')->where('meeting_id', $meeting->id))
-            ->pluck('id');
+            ->pluck('pta_members.id');
         $now = now();
         foreach ($missing->chunk(500) as $chunk) {
             PtaMeetingAttendance::insert($chunk->map(fn ($id) => [
@@ -50,7 +59,127 @@ class PtaAttendanceService
         }
         PtaMeetingAttendance::ensureTokens($meeting->id);
 
-        return $missing->count();
+        return $missing->isEmpty() ? [] : PtaMeetingAttendance::where('meeting_id', $meeting->id)
+            ->whereIn('member_id', $missing)->pluck('id')->all();
+    }
+
+    /**
+     * What changing a meeting's groups would do: who joins the list and who
+     * leaves it. Parents already checked in, walk-ins and parents added by
+     * hand always stay.
+     *
+     * @return array{add: int, remove: int, keep_replied: int}
+     */
+    public function audienceDiff(PtaMeeting $meeting, ?array $audience): array
+    {
+        $match = $this->audience->members($meeting->school_id, $audience)->select('pta_members.id');
+        $add = (clone $this->audience->members($meeting->school_id, $audience))
+            ->whereNotExists(fn ($q) => $q->from('pta_meeting_attendance')->whereColumn('member_id', 'pta_members.id')->where('meeting_id', $meeting->id))
+            ->count();
+        $leaving = $this->leaving($meeting, $match);
+
+        return [
+            'add' => $add,
+            'remove' => (clone $leaving)->count(),
+            'keep_replied' => (clone $leaving)->where('rsvp_status', '!=', 'pending')->count(),
+        ];
+    }
+
+    /**
+     * Change who a meeting invites and update its list to match.
+     *
+     * @return array{added: list<int>, removed: int}
+     */
+    public function changeAudience(PtaMeeting $meeting, ?array $audience): array
+    {
+        return DB::transaction(function () use ($meeting, $audience) {
+            $meeting->update(['audience' => $audience]);
+            $match = $this->audience->members($meeting->school_id, $audience)->select('pta_members.id');
+            $removed = $this->leaving($meeting, $match)->delete();
+
+            return ['added' => $this->syncRoster($meeting), 'removed' => $removed];
+        });
+    }
+
+    /** Rows of a meeting that a new audience no longer covers (and that may go). */
+    private function leaving(PtaMeeting $meeting, $match)
+    {
+        return PtaMeetingAttendance::where('meeting_id', $meeting->id)
+            ->whereNull('source')->where('attended', false)
+            ->whereNotIn('member_id', $match);
+    }
+
+    /**
+     * Active PTA members who are not on this meeting's list, for adding a
+     * parent who turns up uninvited.
+     *
+     * @return list<array{id: int, name: string, phone: ?string, children: list<array>}>
+     */
+    public function outsiders(PtaMeeting $meeting, string $q, int $limit = 8): array
+    {
+        $q = trim($q);
+        if (mb_strlen($q) < 2) {
+            return [];
+        }
+        $digits = preg_replace('/\D/', '', $q);
+        $members = PtaMember::query()->where('pta_members.status', 'active')
+            ->leftJoin('users', 'users.id', '=', 'pta_members.user_id')
+            ->whereNotExists(fn ($s) => $s->from('pta_meeting_attendance as a')->whereColumn('a.member_id', 'pta_members.id')->where('a.meeting_id', $meeting->id))
+            ->where(function ($w) use ($q, $digits) {
+                $w->where('users.name', 'like', "%{$q}%")
+                    ->orWhereExists(fn ($s) => $s->from('guardians as g')->join('students as s', 's.id', '=', 'g.student_id')
+                        ->whereColumn('g.user_id', 'pta_members.user_id')->where('s.is_active', true)
+                        ->where(fn ($x) => $x->where('s.full_name', 'like', "%{$q}%")->orWhere('s.index_number', $q)));
+                if (strlen($digits) >= 4) {
+                    $w->orWhereRaw("REPLACE(REPLACE(REPLACE(users.phone, ' ', ''), '-', ''), '.', '') like ?", ['%'.substr($digits, -min(9, strlen($digits))).'%']);
+                }
+            })
+            ->orderBy('users.name')->limit($limit)
+            ->get(['pta_members.id', 'pta_members.user_id', 'users.name', 'users.phone']);
+        $children = $this->children($members->pluck('user_id')->filter()->unique()->values());
+
+        return $members->map(fn ($m) => [
+            'id' => $m->id,
+            'name' => $m->name ?: 'Unnamed member',
+            'phone' => ($p = PhoneNumber::firstGhana($m->phone)) ? PhoneNumber::local($p) : $m->phone,
+            'children' => $children[$m->user_id] ?? [],
+        ])->values()->all();
+    }
+
+    /** Put a member who wasn't invited on the list and check them in. */
+    public function walkIn(PtaMeeting $meeting, PtaMember $member, ?int $by = null): PtaMeetingAttendance
+    {
+        $a = PtaMeetingAttendance::firstOrCreate(
+            ['meeting_id' => $meeting->id, 'member_id' => $member->id],
+            ['source' => 'walk_in', 'token' => PtaMeetingAttendance::newToken()]
+        );
+        $this->checkIn($a, 'staff', $by);
+
+        return $a;
+    }
+
+    /**
+     * How many members quorum is worked out from, and what they are.
+     *
+     * @return array{count: int, label: string}
+     */
+    public function quorumBase(PtaMeeting $meeting): array
+    {
+        if ($meeting->quorumCountsAllMembers()) {
+            return ['count' => PtaMember::withoutGlobalScopes()->where('school_id', $meeting->school_id)->where('status', 'active')->count(), 'label' => 'PTA members'];
+        }
+
+        // walk-ins came without an invitation, so they don't raise the bar
+        return ['count' => PtaMeetingAttendance::where('meeting_id', $meeting->id)->where(fn ($q) => $q->whereNull('source')->orWhere('source', '!=', 'walk_in'))->count(), 'label' => 'invited'];
+    }
+
+    /** Whether the present count reaches quorum (used when a meeting is completed). */
+    public function quorumMet(PtaMeeting $meeting): bool
+    {
+        $base = $this->quorumBase($meeting)['count'];
+        $present = $meeting->attendances()->where('attended', true)->count();
+
+        return $base > 0 && $present >= (int) ceil($base * $meeting->quorum_percentage / 100);
     }
 
     /**
@@ -151,6 +280,7 @@ class PtaAttendanceService
                 'late' => $a->checked_in_at && $a->checked_in_at->gt($start),
                 'method' => $a->check_in_method,
                 'code' => $a->token,
+                'walk_in' => $a->source === 'walk_in',
                 'history' => $history[$a->member_id] ?? null,
             ];
         })->values()->all();
@@ -249,7 +379,8 @@ class PtaAttendanceService
                 SUM(CASE WHEN rsvp_status = 'yes' THEN 1 ELSE 0 END) as yes, SUM(CASE WHEN rsvp_status = 'no' THEN 1 ELSE 0 END) as no,
                 SUM(CASE WHEN rsvp_status = 'maybe' THEN 1 ELSE 0 END) as maybe")
             ->first();
-        $active = PtaMember::where('school_id', $meeting->school_id)->where('status', 'active')->count();
+        $qb = $this->quorumBase($meeting);
+        $active = $qb['count'];
         $needed = (int) ceil($active * $meeting->quorum_percentage / 100);
         $present = (int) $rows->present;
         $late = $meeting->startsAt()->addMinutes(PtaMeeting::LATE_AFTER_MINUTES);
@@ -258,6 +389,8 @@ class PtaAttendanceService
             'present' => $present,
             'total' => (int) $rows->total,
             'active' => $active,
+            'quorum_of' => $qb['label'],
+            'walk_ins' => $meeting->attendances()->where('source', 'walk_in')->count(),
             'quorum_needed' => $needed,
             'quorum_pct' => $meeting->quorum_percentage,
             'quorum_met' => $needed > 0 && $present >= $needed,

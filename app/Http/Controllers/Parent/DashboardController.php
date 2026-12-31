@@ -417,19 +417,35 @@ class DashboardController extends Controller
         // Part payments count too, not only fully paid bills
         $duesPaid = $member ? (float) PtaDue::where('member_id', $member->id)->sum('paid_amount') : 0;
 
-        $nextMeeting = PtaMeeting::where('school_id', $student->school_id)
-            ->where('meeting_date', '>=', today())->whereIn('status', ['scheduled', 'ongoing'])->orderBy('meeting_date')->first();
-
+        // The next meeting this parent is invited to (meetings can invite only some groups)
+        $nextMeeting = null;
         $rsvp = null;
-        if ($nextMeeting && $member) {
-            $rsvp = PtaMeetingAttendance::where('meeting_id', $nextMeeting->id)->where('member_id', $member->id)->first();
+        if ($member) {
+            $audience = app(\App\Services\PtaAudienceService::class);
+            $upcoming = PtaMeeting::where('school_id', $student->school_id)
+                ->where('meeting_date', '>=', today())->whereIn('status', ['scheduled', 'ongoing'])->orderBy('meeting_date')->limit(10)->get();
+            foreach ($upcoming as $m) {
+                $row = PtaMeetingAttendance::where('meeting_id', $m->id)->where('member_id', $member->id)->first();
+                if (! $row && $audience->invites($m, $member)) {
+                    // joined the PTA, or started matching the groups, after the meeting was set up
+                    $row = PtaMeetingAttendance::firstOrCreate(['meeting_id' => $m->id, 'member_id' => $member->id], ['token' => PtaMeetingAttendance::newToken()]);
+                }
+                if ($row) {
+                    $nextMeeting = $m;
+                    $rsvp = $row;
+                    break;
+                }
+            }
             if ($rsvp && ! $rsvp->token) {
                 $rsvp->update(['token' => PtaMeetingAttendance::newToken()]);
             }
         }
 
+        // Minutes of meetings for everyone, and of the group meetings this parent was invited to
         $recentMeetings = PtaMeeting::where('school_id', $student->school_id)
-            ->where('status', 'completed')->orderByDesc('meeting_date')->limit(5)
+            ->where('status', 'completed')
+            ->where(fn ($q) => $q->whereNull('audience')->when($member, fn ($w) => $w->orWhereHas('attendances', fn ($a) => $a->where('member_id', $member->id))))
+            ->orderByDesc('meeting_date')->limit(5)
             ->withCount('resolutions')
             ->with(['resolutions' => fn ($q) => $q->where('result', 'passed')])
             ->get();
@@ -462,6 +478,11 @@ class DashboardController extends Controller
 
         $request->validate(['meeting_id' => 'required|integer', 'response' => 'required|in:yes,no,maybe']);
         $meeting = PtaMeeting::where('school_id', $member->school_id)->findOrFail($request->meeting_id);
+        $invited = PtaMeetingAttendance::where('meeting_id', $meeting->id)->where('member_id', $member->id)->exists()
+            || app(\App\Services\PtaAudienceService::class)->invites($meeting, $member);
+        if (! $invited) {
+            return back()->with('error', 'This meeting is for other parents.');
+        }
         // Parents who joined after the meeting was scheduled have no attendance row yet
         $row = PtaMeetingAttendance::updateOrCreate(
             ['meeting_id' => $meeting->id, 'member_id' => $member->id],

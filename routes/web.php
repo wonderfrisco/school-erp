@@ -1077,10 +1077,14 @@ Route::prefix('admin')
             Route::get('/members/search', [PtaController::class, 'searchMembers'])->name('members.search');
             Route::get('/members/{member}/profile', [PtaController::class, 'memberProfile'])->name('members.profile');
 
+            Route::get('/settings', [PtaController::class, 'settings'])->name('settings');
+            Route::put('/settings', [PtaController::class, 'saveSettings'])->name('settings.save');
             Route::get('/meetings', [PtaController::class, 'meetings'])->name('meetings');
+            Route::get('/meetings/audience-preview', [PtaController::class, 'audiencePreview'])->name('meetings.audience-preview');
             Route::post('/meetings', [PtaController::class, 'storeMeeting'])->name('meetings.store');
             Route::get('/meetings/{meeting}', [PtaController::class, 'showMeeting'])->name('meetings.show');
             Route::put('/meetings/{meeting}', [PtaController::class, 'updateMeeting'])->name('meetings.update');
+            Route::put('/meetings/{meeting}/audience', [PtaController::class, 'updateAudience'])->name('meetings.audience');
             // Attendance: smart list, gate check-in, projector, poster, live stats, exports
             Route::controller(\App\Http\Controllers\Admin\PtaAttendanceController::class)->prefix('/meetings/{meeting}')->name('meetings.')->group(function () {
                 Route::get('/attendance', 'data')->name('attendance.data');
@@ -1090,6 +1094,8 @@ Route::prefix('admin')
                 Route::post('/attendance/sync', 'sync')->name('attendance.sync');
                 Route::post('/attendance/bulk', 'bulk')->name('attendance.bulk');
                 Route::post('/attendance/bulk-undo', 'bulkUndo')->name('attendance.bulk-undo');
+                Route::get('/attendance/outsiders', 'outsiders')->name('attendance.outsiders');
+                Route::post('/attendance/walk-in', 'walkIn')->name('attendance.walk-in');
                 Route::post('/attendance/{attendance}', 'checkIn')->name('attendance.check-in');
                 Route::delete('/attendance/{attendance}', 'undo')->name('attendance.undo');
                 Route::get('/checkin', 'checkinMode')->name('checkin');

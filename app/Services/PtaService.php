@@ -68,10 +68,11 @@ class PtaService
     private const SMS_BATCH = 100;
 
     /**
-     * Queue a meeting reminder SMS to every active member with a phone.
+     * Queue a meeting reminder SMS to every parent on the meeting's list who
+     * has a phone (or only the rows given, e.g. parents just added).
      * Returns how many messages were queued.
      */
-    public function sendMeetingReminder(PtaMeeting $meeting, ?School $school = null, ?string $stage = null): int
+    public function sendMeetingReminder(PtaMeeting $meeting, ?School $school = null, ?string $stage = null, ?array $onlyAttendanceIds = null): int
     {
         \App\Models\PtaMeetingAttendance::ensureTokens($meeting->id);
 
@@ -96,6 +97,8 @@ class PtaService
             ->whereNotNull('users.phone')->where('users.phone', '!=', '')
             // once someone has said they can't come, scheduled reminders leave them alone
             ->when($stage, fn ($q) => $q->where('a.rsvp_status', '!=', 'no'))
+            // only the parents just added to the guest list
+            ->when($onlyAttendanceIds !== null, fn ($q) => $q->whereIn('a.id', $onlyAttendanceIds ?: [0]))
             ->select(['pta_members.id', 'users.phone', 'a.id as attendance_id', 'a.token', 'a.rsvp_status']);
 
         return $this->queueSms($meeting->school_id, $query, fn ($r) => [
@@ -193,6 +196,9 @@ class PtaService
             ->where('pta_members.school_id', $meeting->school_id)
             ->where('pta_members.status', 'active')
             ->whereNotNull('users.phone')->where('users.phone', '!=', '')
+            // a meeting for chosen groups shares its outcome with the parents it invited
+            ->when(! $meeting->invitesEveryone(), fn ($q) => $q->whereExists(fn ($e) => $e->from('pta_meeting_attendance as a')
+                ->whereColumn('a.member_id', 'pta_members.id')->where('a.meeting_id', $meeting->id)))
             ->select(['pta_members.id', 'users.phone']);
 
         return $this->queueSms($meeting->school_id, $query, fn ($r) => [$r->phone, null, null], $msg);

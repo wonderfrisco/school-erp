@@ -166,6 +166,21 @@ return [
         'photo_max_kb'          => 2048,
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | PTA meetings (schools change these under PTA → Settings)
+    |--------------------------------------------------------------------------
+    | quorum_percent  share of members who must be present for decisions to stand
+    | quorum_base     'general_all' = General meetings count every PTA member and
+    |                 other meetings count the parents invited; 'invited' = every
+    |                 meeting counts only the parents invited
+    */
+    'pta' => [
+        'quorum_percent' => 50,
+        'quorum_base' => 'general_all',
+        'auto_reminders' => true,
+    ],
+
     'documents' => [
         'currency'           => 'GHS',
         'pdf_system_name'    => 'School ERP',

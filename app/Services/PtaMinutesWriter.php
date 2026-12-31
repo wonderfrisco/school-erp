@@ -77,8 +77,9 @@ PROMPT;
             'Meeting: '.$meeting->title.' ('.(PtaMeeting::TYPES[$meeting->type] ?? $meeting->type).' meeting)',
             'Date: '.$meeting->meeting_date->format('l j F Y').', '.$meeting->timeRange(),
             'Venue: '.($meeting->venue ?: 'not recorded'),
-            'Members present: '.$stats['present'].' of '.$stats['active'].' active members',
-            'Quorum: '.$stats['quorum_pct'].'% = '.$stats['quorum_needed'].' needed; '.($stats['quorum_met'] ? 'met' : 'NOT met'),
+            'Invited: '.app(PtaAudienceService::class)->describe($meeting->audience).' ('.$stats['total'].' parents)',
+            'Members present: '.$stats['present'].' of '.$stats['total'].' invited',
+            'Quorum: '.$stats['quorum_pct'].'% of '.$stats['active'].' '.($stats['quorum_of'] ?? 'members').' = '.$stats['quorum_needed'].' needed; '.($stats['quorum_met'] ? 'met' : 'NOT met'),
         ];
         if ($agenda = $meeting->agendaItems()) {
             $lines[] = "Agenda:\n".collect($agenda)->map(fn ($a, $i) => ($i + 1).'. '.$a)->implode("\n");

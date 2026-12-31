@@ -1,0 +1,224 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Jobs\SendPtaSmsBatchJob;
+use App\Models\Guardian;
+use App\Models\House;
+use App\Models\PtaMeeting;
+use App\Models\PtaMeetingAttendance;
+use App\Models\PtaMember;
+use App\Models\School;
+use App\Models\SchoolClass;
+use App\Models\Student;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
+use Tests\TestCase;
+
+/** PTA meetings for chosen groups of parents, quorum settings, guest-list changes and walk-ins. */
+class PtaMeetingAudienceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private School $school;
+
+    private User $admin;
+
+    private SchoolClass $f1;
+
+    private SchoolClass $f2;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->artisan('db:seed', ['--class' => 'RolesPermissionsSeeder']);
+        $this->school = School::factory()->create(['is_active' => true]);
+        $this->admin = User::factory()->create(['school_id' => $this->school->id, 'is_active' => true]);
+        $this->admin->assignRole('school_admin');
+        $this->f1 = SchoolClass::factory()->create(['school_id' => $this->school->id, 'name' => '1 Sci A', 'level_number' => 1, 'is_active' => true]);
+        $this->f2 = SchoolClass::factory()->create(['school_id' => $this->school->id, 'name' => '2 Arts B', 'level_number' => 2, 'is_active' => true]);
+    }
+
+    private function parent(string $name, SchoolClass $class, string $status = 'Day', string $role = 'member', ?int $house = null): PtaMember
+    {
+        static $n = 0;
+        $phone = '02440000'.str_pad((string) ++$n, 2, '0', STR_PAD_LEFT);
+        $u = User::factory()->create(['school_id' => $this->school->id, 'name' => $name, 'phone' => $phone, 'role' => 'parent', 'is_active' => true]);
+        $s = Student::factory()->create(['school_id' => $this->school->id, 'is_active' => true, 'full_name' => 'Child of '.$name,
+            'class_id' => $class->id, 'status' => $status, 'house_id' => $house]);
+        Guardian::create(['school_id' => $this->school->id, 'student_id' => $s->id, 'user_id' => $u->id, 'name' => $name,
+            'phone_number' => $phone, 'relationship' => 'father', 'priority' => 'primary']);
+
+        return PtaMember::create(['school_id' => $this->school->id, 'user_id' => $u->id, 'status' => 'active', 'role' => $role, 'joined_at' => now()]);
+    }
+
+    private function schedule(array $audience, array $attrs = []): PtaMeeting
+    {
+        $this->actingAs($this->admin)->post(route('admin.pta.meetings.store'), $attrs + [
+            'title' => 'Form 1 day parents', 'type' => 'emergency', 'meeting_date' => today()->addDays(3)->toDateString(),
+            'start_time' => '14:00', 'end_time' => '16:00', 'audience' => $audience, 'auto_reminders' => 0,
+        ])->assertRedirect();
+
+        return PtaMeeting::latest('id')->firstOrFail();
+    }
+
+    private function invited(PtaMeeting $m): array
+    {
+        return PtaMeetingAttendance::where('meeting_id', $m->id)->pluck('member_id')->sort()->values()->all();
+    }
+
+    public function test_a_meeting_invites_only_the_groups_picked(): void
+    {
+        $dayF1 = $this->parent('Day F1', $this->f1, 'Day');
+        $this->parent('Boarder F1', $this->f1, 'Boarding');
+        $this->parent('Day F2', $this->f2, 'Day');
+        $chair = $this->parent('Chair', $this->f2, 'Boarding', 'chairman');
+
+        // live count while picking: Form 1 + Day = parents of Form 1 day students
+        $preview = $this->actingAs($this->admin)->getJson(route('admin.pta.meetings.audience-preview', [
+            'audience' => ['mode' => 'groups', 'levels' => [1], 'status' => ['Day']],
+        ]))->assertOk()->json();
+        $this->assertSame(1, $preview['parents']);
+        $this->assertSame(1, $preview['textable']);
+        $this->assertSame('Form 1 · Day students', $preview['label']);
+
+        $m = $this->schedule(['mode' => 'groups', 'levels' => [1], 'status' => ['Day'], 'members' => [$chair->id]]);
+        $this->assertSame([$dayF1->id, $chair->id], $this->invited($m));       // named parents always come too
+        $this->assertSame(['levels' => [1], 'status' => ['Day'], 'members' => [$chair->id]], $m->audience);
+        $this->actingAs($this->admin)->get(route('admin.pta.meetings.show', $m))->assertOk()
+            ->assertSee('Form 1 · Day students · + 1 named parent');
+
+        // officers only (the Executive default) and "everyone"
+        $exec = $this->schedule(['mode' => 'groups', 'officers' => 1], ['type' => 'executive']);
+        $this->assertSame([$chair->id], $this->invited($exec));
+        $all = $this->schedule(['mode' => 'all'], ['type' => 'general']);
+        $this->assertCount(4, $this->invited($all));
+        $this->assertNull($all->audience);
+
+        // groups nobody matches are refused
+        $this->actingAs($this->admin)->post(route('admin.pta.meetings.store'), [
+            'title' => 'Nobody', 'type' => 'general', 'meeting_date' => today()->addDay()->toDateString(), 'start_time' => '10:00',
+            'audience' => ['mode' => 'groups', 'levels' => [3]],
+        ])->assertSessionHasErrors('audience');
+    }
+
+    public function test_quorum_is_fifty_percent_by_default_and_set_in_pta_settings(): void
+    {
+        foreach (range(1, 4) as $i) {
+            $this->parent("F1 $i", $this->f1);
+        }
+        foreach (range(1, 6) as $i) {
+            $this->parent("F2 $i", $this->f2);
+        }
+
+        $f1 = $this->schedule(['mode' => 'groups', 'levels' => [1]]);
+        $this->assertSame(50, $f1->quorum_percentage);
+        $stats = $this->getJson(route('admin.pta.meetings.attendance.stats', $f1))->json();
+        $this->assertSame(4, $stats['active']);                 // counted from the 4 Form 1 parents invited
+        $this->assertSame('invited', $stats['quorum_of']);
+        $this->assertSame(2, $stats['quorum_needed']);
+
+        // a General meeting for one form counts every member by default…
+        $gen = $this->schedule(['mode' => 'groups', 'levels' => [1]], ['type' => 'general']);
+        $this->assertSame(10, $this->getJson(route('admin.pta.meetings.attendance.stats', $gen))->json('active'));
+
+        // …until the settings say to count the parents invited, and the quorum changes for upcoming meetings
+        $this->get(route('admin.pta.settings'))->assertOk()->assertSee('Count quorum from');
+        $this->put(route('admin.pta.settings.save'), ['quorum_percent' => 75, 'quorum_base' => 'invited', 'auto_reminders' => 0, 'apply_upcoming' => 1])
+            ->assertSessionHas('success');
+        $s = $this->getJson(route('admin.pta.meetings.attendance.stats', $gen))->json();
+        $this->assertSame(4, $s['active']);
+        $this->assertSame(75, $s['quorum_pct']);
+        $this->assertSame(3, $s['quorum_needed']);
+        $this->assertSame(75, $this->schedule(['mode' => 'all'])->quorum_percentage);
+        $this->assertFalse(PtaMeeting::latest('id')->first()->auto_reminders);
+
+        // completing the meeting checks quorum against the same count
+        $this->assertSame(75, $f1->fresh()->quorum_percentage);         // moved with "use for upcoming meetings"
+        PtaMeetingAttendance::where('meeting_id', $f1->id)->limit(2)->update(['attended' => true]);
+        $this->put(route('admin.pta.meetings.update', $f1), ['title' => $f1->title, 'status' => 'completed']);
+        $this->assertFalse($f1->fresh()->quorum_met);                   // 2 of 4 is short of 75%
+        PtaMeetingAttendance::where('meeting_id', $f1->id)->where('attended', false)->limit(1)->update(['attended' => true]);
+        $this->put(route('admin.pta.meetings.update', $f1), ['title' => $f1->title, 'status' => 'completed']);
+        $this->assertTrue($f1->fresh()->quorum_met);                    // 3 of 4
+    }
+
+    public function test_changing_the_guest_list_adds_removes_and_texts_only_the_new_parents(): void
+    {
+        Bus::fake([SendPtaSmsBatchJob::class]);
+        $a = $this->parent('F1 checked in', $this->f1);
+        $b = $this->parent('F1 replied', $this->f1);
+        $c = $this->parent('F2 new', $this->f2);
+        $m = $this->schedule(['mode' => 'groups', 'levels' => [1]]);
+        PtaMeetingAttendance::where('meeting_id', $m->id)->where('member_id', $a->id)->update(['attended' => true]);
+        PtaMeetingAttendance::where('meeting_id', $m->id)->where('member_id', $b->id)->update(['rsvp_status' => 'yes']);
+
+        $diff = $this->getJson(route('admin.pta.meetings.audience-preview', ['meeting' => $m->id, 'audience' => ['mode' => 'groups', 'levels' => [2]]]))->json('diff');
+        $this->assertSame(['add' => 1, 'remove' => 1, 'keep_replied' => 1], $diff);
+
+        $this->put(route('admin.pta.meetings.audience', $m), ['audience' => ['mode' => 'groups', 'levels' => [2]], 'notify' => 1])
+            ->assertSessionHas('success');
+        $this->assertSame([$a->id, $c->id], $this->invited($m));    // checked-in parents stay
+        Bus::assertDispatched(SendPtaSmsBatchJob::class, fn ($job) => count($job->items) === 1
+            && $job->items[0][2] === PtaMeetingAttendance::where('meeting_id', $m->id)->where('member_id', $c->id)->value('id'));
+
+        // new matching students join the list on their own
+        $late = $this->parent('F2 late joiner', $this->f2);
+        $this->get(route('admin.pta.meetings.show', $m))->assertOk();
+        $this->assertContains($late->id, $this->invited($m));
+    }
+
+    public function test_a_parent_who_was_not_invited_can_walk_in(): void
+    {
+        $this->parent('Invited One', $this->f1);
+        $this->parent('Invited Two', $this->f1);
+        $out = $this->parent('Kwame Walkin', $this->f2);
+        $m = $this->schedule(['mode' => 'groups', 'levels' => [1]], ['meeting_date' => today()->toDateString(), 'start_time' => now()->subMinutes(20)->format('H:i'), 'end_time' => now()->addHour()->format('H:i')]);
+
+        $this->assertSame(0, $this->getJson(route('admin.pta.meetings.attendance.data', [$m, 'q' => 'Kwame']))->json('total'));
+        $found = $this->getJson(route('admin.pta.meetings.attendance.outsiders', [$m, 'q' => 'Kwame']))->assertOk()->json('members');
+        $this->assertSame($out->id, $found[0]['id']);
+        $this->assertSame('Child of Kwame Walkin', $found[0]['children'][0]['name']);
+
+        $res = $this->postJson(route('admin.pta.meetings.attendance.walk-in', $m), ['member_id' => $out->id])->assertOk()->json();
+        $this->assertTrue($res['row']['attended']);
+        $this->assertTrue($res['row']['walk_in']);
+        $this->assertSame(1, $res['stats']['walk_ins']);
+        $this->assertSame(2, $res['stats']['active']);                 // walk-ins don't raise the quorum bar
+        $this->assertSame('walk_in', PtaMeetingAttendance::where('meeting_id', $m->id)->where('member_id', $out->id)->value('source'));
+
+        // and they stay when the guest list is changed
+        $this->put(route('admin.pta.meetings.audience', $m), ['audience' => ['mode' => 'groups', 'levels' => [1]]]);
+        $this->assertContains($out->id, $this->invited($m));
+    }
+
+    public function test_parents_only_see_and_answer_meetings_they_are_invited_to(): void
+    {
+        $f1 = $this->parent('Form one parent', $this->f1);
+        $f2 = $this->parent('Form two parent', $this->f2);
+        $m = $this->schedule(['mode' => 'groups', 'levels' => [1]]);
+
+        $this->actingAs(User::find($f2->user_id), 'parent_portal');
+        $this->get(route('parent.pta'))->assertOk()->assertDontSee('Form 1 day parents');
+        $this->post(route('parent.pta.rsvp'), ['meeting_id' => $m->id, 'response' => 'yes'])->assertSessionHas('error');
+        $this->assertFalse(PtaMeetingAttendance::where('meeting_id', $m->id)->where('member_id', $f2->id)->exists());
+
+        $this->actingAs(User::find($f1->user_id), 'parent_portal');
+        $this->get(route('parent.pta'))->assertOk()->assertSee('Form 1 day parents');
+        $this->post(route('parent.pta.rsvp'), ['meeting_id' => $m->id, 'response' => 'yes'])->assertSessionHas('success');
+    }
+
+    public function test_houses_and_owing_combine_with_forms(): void
+    {
+        $red = House::create(['school_id' => $this->school->id, 'name' => 'Red House']);
+        $inRed = $this->parent('Red F1', $this->f1, 'Day', 'member', $red->id);
+        $this->parent('No house F1', $this->f1);
+        $m = $this->schedule(['mode' => 'groups', 'levels' => [1], 'houses' => [$red->id]]);
+        $this->assertSame([$inRed->id], $this->invited($m));
+
+        $preview = $this->getJson(route('admin.pta.meetings.audience-preview', ['audience' => ['mode' => 'groups', 'houses' => [$red->id]]]))->json();
+        $this->assertStringContainsString('no house', implode(' ', $preview['gaps']));
+        $this->assertSame('Red House', $preview['label']);
+    }
+}

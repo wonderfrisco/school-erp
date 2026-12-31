@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\House;
 use App\Models\PtaMeeting;
 use App\Models\PtaMeetingAttendance;
+use App\Models\PtaMember;
 use App\Models\SchoolClass;
 use App\Services\PtaAttendanceService;
 use App\Services\PtaMinutesWriter;
@@ -84,6 +85,24 @@ class PtaAttendanceController extends Controller
         }
 
         return $this->rowResponse($meeting, $attendance, $new ? 'checked_in' : 'already');
+    }
+
+    /** PTA members who aren't on this meeting's list, for a parent who turns up uninvited. */
+    public function outsiders(Request $request, PtaMeeting $meeting): JsonResponse
+    {
+        return response()->json(['members' => $this->attendance->outsiders($meeting, (string) $request->query('q', ''))]);
+    }
+
+    /** Add an uninvited member to the list and check them in. */
+    public function walkIn(Request $request, PtaMeeting $meeting): JsonResponse
+    {
+        abort_if(in_array($meeting->status, ['completed', 'cancelled'], true), 422, 'This meeting is '.$meeting->status.'.');
+        $data = $request->validate(['member_id' => 'required|integer']);
+        $member = PtaMember::where('status', 'active')->findOrFail($data['member_id']);
+        $attendance = $this->attendance->walkIn($meeting, $member, $request->user()->id);
+        $this->markOngoing($meeting);
+
+        return $this->rowResponse($meeting, $attendance, 'checked_in');
     }
 
     public function undo(PtaMeeting $meeting, PtaMeetingAttendance $attendance): JsonResponse

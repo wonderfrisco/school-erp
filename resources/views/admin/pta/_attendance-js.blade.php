@@ -19,6 +19,7 @@ window.ptaAttendance = (cfg) => ({
     q: '', view: cfg.view || 'all', rsvp: '', class_id: '', level: '', house_id: '', owing: false, first_time: false,
     rows: [], page: 1, total: 0, hasMore: false, loading: false, busy: {}, stats: cfg.stats, toast: null, undo: null,
     queue: JSON.parse(localStorage.getItem('pta-q-' + cfg.meeting) || '[]'), online: navigator.onLine,
+    outsiders: [], outsidersFor: '',
     _t: null, _poll: null,
 
     init() {
@@ -53,6 +54,9 @@ window.ptaAttendance = (cfg) => ({
             const d = await ptaHttp(cfg.urls.data + '?' + new URLSearchParams(this.params({ page: this.page, per: cfg.per || 40 })));
             this.rows = reset ? d.rows : this.rows.concat(d.rows);
             this.total = d.total; this.hasMore = d.has_more;
+            // nobody on the list: look for PTA members who weren't invited (walk-ins)
+            if (reset) { this.outsiders = []; this.outsidersFor = ''; }
+            if (reset && !d.total && cfg.urls.outsiders && this.q.trim().length >= 2) this.findOutsiders();
         } catch (e) { this.say('Could not load the list. ' + (navigator.onLine ? 'Try again.' : 'You are offline.'), 'err'); }
         this.loading = false;
     },
@@ -92,6 +96,26 @@ window.ptaAttendance = (cfg) => ({
             this.say((d.status === 'already' ? 'Already in: ' : '✓ ') + d.row.name, d.status === 'already' ? 'warn' : 'ok', d.row);
             return d.row;
         } catch (e) { this.say(e.status === 404 ? 'No invitation with that code.' : 'Could not check in. Try again.', 'err'); return null; }
+    },
+
+    async findOutsiders() {
+        const q = this.q.trim();
+        try {
+            const d = await ptaHttp(cfg.urls.outsiders + '?' + new URLSearchParams({ q }));
+            if (this.q.trim() === q) { this.outsiders = d.members; this.outsidersFor = q; }
+        } catch (e) {}
+    },
+    async walkIn(m) {
+        if (this.busy['w' + m.id]) return;
+        this.busy['w' + m.id] = true;
+        try {
+            const d = await ptaHttp(cfg.urls.walkIn, 'POST', { member_id: m.id });
+            this.mergeStats(d.stats);
+            this.outsiders = this.outsiders.filter(x => x.id !== m.id);
+            this.rows.unshift(d.row); this.total++;
+            this.say('✓ ' + d.row.name + ' added as a walk-in and checked in', 'ok', d.row);
+        } catch (e) { this.say(e.message || 'Could not add them.', 'err'); }
+        this.busy['w' + m.id] = false;
     },
 
     saveQueue() { localStorage.setItem('pta-q-' + cfg.meeting, JSON.stringify(this.queue)); },

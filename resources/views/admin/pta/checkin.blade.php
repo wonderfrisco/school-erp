@@ -9,6 +9,8 @@
             'sync' => route('admin.pta.meetings.attendance.sync', $meeting),
             'bulk' => route('admin.pta.meetings.attendance.bulk', $meeting),
             'bulkUndo' => route('admin.pta.meetings.attendance.bulk-undo', $meeting),
+            'outsiders' => route('admin.pta.meetings.attendance.outsiders', $meeting),
+            'walkIn' => route('admin.pta.meetings.attendance.walk-in', $meeting),
         ],
     ];
 @endphp
@@ -143,11 +145,28 @@ main{max-width:900px;margin:0 auto;padding:16px}
                         <span class="tag" :class="{ g: r.rsvp === 'yes', a: r.rsvp === 'maybe', r: r.rsvp === 'no' }" x-text="rsvpLabel(r.rsvp)"></span>
                         <span class="tag g" x-show="r.attended" x-text="'In at ' + r.time"></span>
                         <span class="tag" x-show="r.role" x-text="r.role"></span>
+                        <span class="tag a" x-show="r.walk_in">Walk-in</span>
                     </div>
                     <button type="button" class="go" :class="r.attended && 'undo'" @click="tap(r)" :disabled="busy[r.id]" x-text="r.attended ? 'Undo' : 'Check in'"></button>
                 </div>
             </template>
-            <p class="tip" x-show="q.trim().length >= 2 && !loading && !rows.length" x-cloak>Nobody found. Try the child’s name or the last 4 digits of another phone number. A parent who isn’t on the PTA list can be added from PTA → Members.</p>
+            <p class="tip" x-show="q.trim().length >= 2 && !loading && !rows.length && !outsiders.length" x-cloak>Nobody found. Try the child’s name or the last 4 digits of another phone number. A parent who isn’t a PTA member can be added from PTA → Members.</p>
+            <template x-if="!rows.length && outsiders.length">
+                <div>
+                    <p class="tip" style="margin-bottom:8px"><b>Not on this meeting’s list.</b> These PTA members weren’t invited. Add one as a walk-in to check them in:</p>
+                    <template x-for="m in outsiders" :key="'o' + m.id">
+                        <div class="row">
+                            <div class="who">
+                                <div class="nm" x-text="m.name"></div>
+                                <div class="kd" x-show="m.children.length" x-text="kids(m)"></div>
+                                <div class="ph" x-text="m.phone || ''"></div>
+                                <span class="tag a">Not invited</span>
+                            </div>
+                            <button type="button" class="go" @click="walkIn(m)" :disabled="busy['w' + m.id]">Add &amp; check in</button>
+                        </div>
+                    </template>
+                </div>
+            </template>
         </div>
 
         <div class="recent" x-show="recent.length" x-cloak>

@@ -98,6 +98,7 @@
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
                 <span class="ax-tag">{{ $types[$m->type] ?? ucfirst($m->type) }}</span>
+                <span class="ax-tag" title="Who's invited">{{ $describe($m) }}</span>
                 @if($m->status === 'ongoing')<span class="ax-pill p-never" style="height:20px;font-size:10.5px"><i></i>In progress</span>@endif
             </div>
         </a>
@@ -118,7 +119,7 @@
                 <span class="ax-pill {{ $statusPill[$m->status] ?? 'p-none' }}" style="height:20px;font-size:10.5px"><i></i>{{ ucfirst($m->status) }}</span>
                 @if($m->status === 'completed' && ! $m->quorum_met)<span class="ax-pill p-red" style="height:20px;font-size:10.5px">No quorum</span>@endif
             </div>
-            <div class="pt-row-s">{{ $m->meeting_date->format('D j M Y') }} · {{ $types[$m->type] ?? ucfirst($m->type) }}@if($m->venue) · {{ $m->venue }}@endif</div>
+            <div class="pt-row-s">{{ $m->meeting_date->format('D j M Y') }} · {{ $types[$m->type] ?? ucfirst($m->type) }} · {{ $describe($m) }}@if($m->venue) · {{ $m->venue }}@endif</div>
         </div>
         <div class="pt-mt-r">
             <div class="pt-mt-n"><b>{{ number_format($m->attended_count ?? 0) }}</b><span>present</span></div>
@@ -144,7 +145,7 @@
         @csrf
         <div class="pt-dlg-h">
             <div class="pt-dlg-i"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg></div>
-            <div><div class="pt-dlg-t">Schedule a meeting</div><div class="pt-dlg-s">Every active member is invited and can reply from the parent portal.</div></div>
+            <div><div class="pt-dlg-t">Schedule a meeting</div><div class="pt-dlg-s">Invite every parent or chosen groups. They reply from their text message link or the parent portal.</div></div>
             <button type="button" class="pt-dlg-x" @click="showAdd = false" aria-label="Close"><svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
         </div>
         <div class="pt-dlg-b pt-stack">
@@ -160,6 +161,19 @@
                     <label class="pt-opt"><input type="radio" name="type" value="{{ $k }}" x-model="type"><span>{{ $v }}<small>{{ ['general' => 'All members', 'emergency' => 'Urgent matter', 'executive' => 'Officers only', 'committee' => 'A committee'][$k] ?? '' }}</small></span></label>
                     @endforeach
                 </div>
+            </div>
+            <div>
+                <span class="pt-f">Who’s invited</span>
+                @php
+                    $oldAudience = old('audience') ? app(\App\Services\PtaAudienceService::class)->normalize(old('audience')) : null;
+                @endphp
+                @include('admin.pta._audience-picker', [
+                    'value' => $oldAudience,
+                    'options' => $audienceOptions,
+                    'named' => app(\App\Services\PtaAudienceService::class)->namedMembers($oldAudience),
+                    'followType' => true,
+                ])
+                <div class="pt-help" style="margin:6px 0 0">Quorum: {{ $defaults['quorum'] }}% of @if($defaults['base'] === 'general_all')<span x-text="type === 'general' ? 'all PTA members' : 'the parents invited'"></span>@else the parents invited @endif · <a href="{{ route('admin.pta.settings') }}" class="ax-link">change in PTA settings</a></div>
             </div>
             <div class="pt-g3">
                 <div><label class="pt-f" for="mt-date">Date</label><input id="mt-date" type="date" name="meeting_date" required class="pt-fi" min="{{ today()->toDateString() }}" value="{{ old('meeting_date') }}"></div>
@@ -181,7 +195,7 @@
             </div>
             <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
                 <input type="hidden" name="auto_reminders" value="0">
-                <input type="checkbox" name="auto_reminders" value="1" @checked(old('auto_reminders', '1') === '1') style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
+                <input type="checkbox" name="auto_reminders" value="1" @checked(old('auto_reminders', $defaults['auto_reminders'] ? '1' : '0') === '1') style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
                 <span>Text reminders automatically<span class="pt-help" style="display:block;margin:2px 0 0">A week, two days and the morning before, each with the parent’s own RSVP link and QR entry pass.</span></span>
             </label>
         </div>

@@ -321,40 +321,115 @@ class PtaController extends Controller
             'active_members' => PtaMember::where('status', 'active')->count(),
         ];
 
-        return view('admin.pta.meetings', compact('meetings', 'upcoming', 'stats'));
+        $audience = app(\App\Services\PtaAudienceService::class);
+        $audienceOptions = $audience->options();
+        $describe = fn (PtaMeeting $m) => $audience->describe($m->audience, $audienceOptions);
+        $school = current_school();
+        $defaults = ['quorum' => $school->ptaQuorumPercent(), 'base' => $school->ptaQuorumBase(), 'auto_reminders' => $school->ptaAutoReminders()];
+
+        return view('admin.pta.meetings', compact('meetings', 'upcoming', 'stats', 'audienceOptions', 'describe', 'defaults'));
     }
 
-    public function storeMeeting(Request $request)
+    /** Live count for the "Who's invited" picker; with a meeting, also who joins and leaves its list. */
+    public function audiencePreview(Request $request, \App\Services\PtaAudienceService $audience, \App\Services\PtaAttendanceService $attendance)
+    {
+        $groups = $audience->normalize((array) $request->input('audience', []));
+        $out = $audience->preview(auth()->user()->school_id, $groups) + ['label' => $audience->describe($groups)];
+        if ($request->filled('meeting') && ($meeting = PtaMeeting::find($request->integer('meeting')))) {
+            $out['diff'] = $attendance->audienceDiff($meeting, $groups);
+        }
+
+        return response()->json($out);
+    }
+
+    /** Change who an upcoming meeting invites; optionally text the parents just added. */
+    public function updateAudience(Request $request, PtaMeeting $meeting, \App\Services\PtaAudienceService $audience, \App\Services\PtaAttendanceService $attendance, PtaService $pta)
+    {
+        abort_unless(auth()->user()->can('manage_pta'), 403);
+        if (in_array($meeting->status, ['completed', 'cancelled'], true)) {
+            return back()->with('error', 'This meeting is '.$meeting->status.', so its guest list can no longer change.');
+        }
+        $groups = $audience->normalize((array) $request->input('audience', []));
+        if ($groups !== null && $audience->members($meeting->school_id, $groups)->doesntExist()) {
+            return back()->with('error', 'Nobody matches those groups. Pick other groups or invite all parents.');
+        }
+        $result = $attendance->changeAudience($meeting, $groups);
+
+        $texted = 0;
+        if ($request->boolean('notify') && $result['added']) {
+            $texted = $pta->sendMeetingReminder($meeting, current_school(), null, $result['added']);
+        }
+
+        return back()->with('success', 'Guest list updated: '.$audience->describe($groups).'. '
+            .number_format(count($result['added'])).' added, '.number_format($result['removed']).' removed.'
+            .($texted ? ' '.number_format($texted).' new parents are being texted their invitation.' : ''));
+    }
+
+    /** PTA → Settings: quorum and reminder defaults. */
+    public function settings(): View
+    {
+        $school = current_school();
+
+        return view('admin.pta.settings', [
+            'quorum' => $school->ptaQuorumPercent(),
+            'base' => $school->ptaQuorumBase(),
+            'autoReminders' => $school->ptaAutoReminders(),
+            'upcoming' => PtaMeeting::whereIn('status', ['scheduled', 'ongoing'])->where('meeting_date', '>=', today())->count(),
+            'members' => PtaMember::where('status', 'active')->count(),
+        ]);
+    }
+
+    public function saveSettings(Request $request)
+    {
+        abort_unless(auth()->user()->can('manage_pta'), 403);
+        $data = $request->validate([
+            'quorum_percent' => 'required|integer|min:1|max:100',
+            'quorum_base' => 'required|in:general_all,invited',
+            'auto_reminders' => 'nullable|boolean',
+            'apply_upcoming' => 'nullable|boolean',
+        ]);
+        $school = current_school();
+        $school->setSetting('pta_quorum_percent', (string) $data['quorum_percent']);
+        $school->setSetting('pta_quorum_base', $data['quorum_base']);
+        $school->setSetting('pta_auto_reminders', $request->boolean('auto_reminders') ? '1' : '0');
+
+        $moved = $request->boolean('apply_upcoming')
+            ? PtaMeeting::whereIn('status', ['scheduled', 'ongoing'])->where('meeting_date', '>=', today())->update(['quorum_percentage' => $data['quorum_percent']])
+            : 0;
+
+        return back()->with('success', 'PTA settings saved.'.($moved ? ' '.$moved.' upcoming '.Str::plural('meeting', $moved).' now use a '.$data['quorum_percent'].'% quorum.' : ''));
+    }
+
+    public function storeMeeting(Request $request, \App\Services\PtaAudienceService $audience, \App\Services\PtaAttendanceService $attendance)
     {
         $data = $request->validate([
             'title' => 'required|string|max:150', 'type' => 'required|in:general,emergency,executive,committee',
             'meeting_date' => 'required|date', 'start_time' => 'required|date_format:H:i',
             'end_time' => 'nullable|date_format:H:i', 'venue' => 'nullable|string|max:150',
             'agenda' => 'nullable|string|max:5000', 'auto_reminders' => 'nullable|boolean',
+            'audience' => 'nullable|array', 'audience.mode' => 'nullable|in:all,groups',
         ]);
+        $school = current_school();
+        // validated() keeps only audience.mode, so read the groups from the request (normalize() cleans them)
+        $groups = $audience->normalize((array) $request->input('audience', []) ?: null);
+        if ($groups !== null && $audience->members($school->id, $groups)->doesntExist()) {
+            return back()->withInput()->withErrors(['audience' => 'Nobody matches the groups you picked. Choose other groups or invite all parents.']);
+        }
+        unset($data['audience']);
+        $data['audience'] = $groups;
         $data['agenda'] = isset($data['agenda']) ? array_values(array_filter(array_map('trim', preg_split('/\R/', $data['agenda'])))) : null;
-        $data['auto_reminders'] = $request->boolean('auto_reminders', true);
+        $data['auto_reminders'] = $request->boolean('auto_reminders', $school->ptaAutoReminders());
+        $data['quorum_percentage'] = $school->ptaQuorumPercent();
         $data['school_id'] = auth()->user()->school_id;
         $data['created_by'] = auth()->id();
         $meeting = PtaMeeting::create($data);
-
-        // Attendance rows for all active members, inserted in bulk
-        $memberCount = 0;
-        $now = now();
-        PtaMember::where('school_id', $data['school_id'])->where('status', 'active')->select('id')
-            ->chunkById(1000, function ($chunk) use ($meeting, $now, &$memberCount) {
-                PtaMeetingAttendance::insert($chunk->map(fn ($m) => [
-                    'meeting_id' => $meeting->id, 'member_id' => $m->id, 'token' => PtaMeetingAttendance::newToken(),
-                    'created_at' => $now, 'updated_at' => $now,
-                ])->all());
-                $memberCount += $chunk->count();
-            });
+        $memberCount = count($attendance->syncRoster($meeting));
 
         \App\Services\NotificationService::sendToSchoolAdmins('pta_meeting', 'PTA Meeting Scheduled',
             "'{$meeting->title}' scheduled for " . $meeting->meeting_date->format('d M Y') . " at " . ($meeting->venue ?? 'TBD') . '.',
             ['priority' => 'info', 'module' => 'pta', 'icon' => 'info']);
 
-        return redirect()->route('admin.pta.meetings.show', $meeting)->with('success', 'Meeting scheduled with ' . number_format($memberCount) . ' members on the attendance list.'
+        return redirect()->route('admin.pta.meetings.show', $meeting)->with('success', 'Meeting scheduled for ' . $audience->describe($groups) . ': ' . number_format($memberCount) . ' ' . Str::plural('parent', $memberCount) . ' on the list.'
             . ($meeting->auto_reminders ? ' Reminders with a personal RSVP link go out automatically 7 days, 2 days and on the morning before.' : ' Use "Send reminder" to text them.'));
     }
 
@@ -370,9 +445,13 @@ class PtaController extends Controller
             'active_members' => $live['active'], 'quorum_needed' => $live['quorum_needed'],
         ];
         $options = \App\Http\Controllers\Admin\PtaAttendanceController::filterOptions();
+        $audienceService = app(\App\Services\PtaAudienceService::class);
+        $audienceOptions = $audienceService->options();
+        $audienceLabel = $audienceService->describe($meeting->audience, $audienceOptions);
+        $namedMembers = $audienceService->namedMembers($meeting->audience);
         $followUpDraft = $this->ptaService->absenteeDraft($meeting);
 
-        return view('admin.pta.meeting-detail', compact('meeting', 'stats', 'live', 'options', 'followUpDraft'));
+        return view('admin.pta.meeting-detail', compact('meeting', 'stats', 'live', 'options', 'followUpDraft', 'audienceOptions', 'audienceLabel', 'namedMembers'));
     }
 
     public function updateMeeting(Request $request, PtaMeeting $meeting)
@@ -383,9 +462,7 @@ class PtaController extends Controller
         ]);
 
         if ($data['status'] === 'completed') {
-            $attended = $meeting->attendances()->where('attended', true)->count();
-            $total = PtaMember::where('school_id', $meeting->school_id)->where('status', 'active')->count();
-            $data['quorum_met'] = $total > 0 && ($attended / $total * 100) >= $meeting->quorum_percentage;
+            $data['quorum_met'] = app(\App\Services\PtaAttendanceService::class)->quorumMet($meeting);
         }
 
         $meeting->update($data);
@@ -728,8 +805,11 @@ class PtaController extends Controller
         $school = current_school();
         // Only the members present are listed; the total is just a count
         $attended = $meeting->attendances()->where('attended', true)->with('member.user:id,name')->get();
-        $totalMembers = $meeting->attendances()->count();
-        $pdf = Pdf::loadView('admin.pta.minutes-pdf', compact('meeting', 'school', 'attended', 'totalMembers'))->setPaper('A4', 'portrait');
+        $attendanceService = app(\App\Services\PtaAttendanceService::class);
+        $totalMembers = $attendanceService->quorumBase($meeting)['count'];
+        $invited = $meeting->attendances()->count();
+        $audienceLabel = app(\App\Services\PtaAudienceService::class)->describe($meeting->audience);
+        $pdf = Pdf::loadView('admin.pta.minutes-pdf', compact('meeting', 'school', 'attended', 'totalMembers', 'invited', 'audienceLabel'))->setPaper('A4', 'portrait');
         return $pdf->stream("pta-minutes-{$meeting->meeting_date->format('Y-m-d')}.pdf");
     }
 

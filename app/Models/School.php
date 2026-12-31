@@ -127,6 +127,26 @@ class School extends Model
         return (int) $this->getSetting('exam_weight', config('school-erp.grading.exam_weight'));
     }
 
+    /** Share of members (%) a PTA meeting needs present for quorum. */
+    public function ptaQuorumPercent(): int
+    {
+        return max(1, min(100, (int) $this->getSetting('pta_quorum_percent', config('school-erp.pta.quorum_percent', 50))));
+    }
+
+    /** What PTA quorum is counted from: 'general_all' or 'invited'. */
+    public function ptaQuorumBase(): string
+    {
+        $v = $this->getSetting('pta_quorum_base', config('school-erp.pta.quorum_base', 'general_all'));
+
+        return in_array($v, ['general_all', 'invited'], true) ? $v : 'general_all';
+    }
+
+    /** Whether new PTA meetings text reminders automatically. */
+    public function ptaAutoReminders(): bool
+    {
+        return (bool) $this->getSetting('pta_auto_reminders', config('school-erp.pta.auto_reminders', true));
+    }
+
     public function currency(): string
     {
         return $this->getSetting('currency', config('school-erp.documents.currency'));

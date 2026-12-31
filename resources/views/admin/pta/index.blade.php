@@ -28,7 +28,7 @@
     if (! $nextMeeting) {
         $tips[] = ['cal', 'No meeting is scheduled. Most PTAs meet at least once a term.', 'Schedule a meeting', null, route('admin.pta.meetings', ['new' => 1])];
     } elseif ($daysTo !== null && $daysTo <= 7 && $nextMeeting->attendances_count > 0 && $nextMeeting->rsvp_yes_count < $nextMeeting->attendances_count * 0.2) {
-        $tips[] = ['sms', 'The next meeting is '.($daysTo === 0 ? '<b>today</b>' : 'in <b>'.$daysTo.' '.Str::plural('day', $daysTo).'</b>').' and only <b>'.number_format($nextMeeting->rsvp_yes_count).'</b> '.($nextMeeting->rsvp_yes_count === 1 ? 'parent has' : 'parents have').' said they will come.', 'Send a reminder', "showConfirm('".route('admin.pta.meetings.reminder', $nextMeeting)."', 'Send meeting reminder', 'Text every active member about this meeting.', 'Send SMS', '', 'info', 'POST')", null];
+        $tips[] = ['sms', 'The next meeting is '.($daysTo === 0 ? '<b>today</b>' : 'in <b>'.$daysTo.' '.Str::plural('day', $daysTo).'</b>').' and only <b>'.number_format($nextMeeting->rsvp_yes_count).'</b> '.($nextMeeting->rsvp_yes_count === 1 ? 'parent has' : 'parents have').' said they will come.', 'Send a reminder', "showConfirm('".route('admin.pta.meetings.reminder', $nextMeeting)."', 'Send meeting reminder', 'Text every parent invited to this meeting, each with their own RSVP link.', 'Send SMS', '', 'info', 'POST')", null];
     }
     if ($lastRate !== null && ! $recentMeeting->quorum_met) $tips[] = ['warn', 'The last meeting had <b>'.$lastRate.'%</b> attendance, below the '.$recentMeeting->quorum_percentage.'% quorum. Decisions taken there may need confirming.', 'Open meeting', null, route('admin.pta.meetings.show', $recentMeeting)];
     if ($expenses > $duesIncome + $donationsTotal && $expenses > 0) $tips[] = ['warn', 'Spending (<b>'.e($money($expenses)).'</b>) is ahead of the money collected.', 'Open finance', null, route('admin.pta.finance')];
@@ -179,7 +179,7 @@
                 @if($attendanceTrend->isEmpty())
                 <div class="ax-empty">No completed meetings yet. Attendance appears here once a meeting is marked completed.</div>
                 @else
-                @php $quorum = (int) ($attendanceTrend->last()->quorum_percentage ?? 30); @endphp
+                @php $quorum = (int) ($attendanceTrend->last()->quorum_percentage ?? current_school()?->ptaQuorumPercent() ?? 50); @endphp
                 <div class="pt-att-bars">
                     <div class="q" style="bottom: {{ $quorum }}%"><span>Quorum {{ $quorum }}%</span></div>
                     @foreach($attendanceTrend as $m)

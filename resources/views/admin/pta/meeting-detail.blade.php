@@ -27,6 +27,8 @@
             'sync' => route('admin.pta.meetings.attendance.sync', $meeting),
             'bulk' => route('admin.pta.meetings.attendance.bulk', $meeting),
             'bulkUndo' => route('admin.pta.meetings.attendance.bulk-undo', $meeting),
+            'outsiders' => route('admin.pta.meetings.attendance.outsiders', $meeting),
+            'walkIn' => route('admin.pta.meetings.attendance.walk-in', $meeting),
         ],
     ];
 @endphp
@@ -92,7 +94,7 @@
 @endpush
 
 @section('content')
-<div class="ax" x-data="{ tab: '{{ $tab }}', showResolution: {{ $errors->any() ? 'true' : 'false' }}, editMinutes: {{ $meeting->minutes ? 'false' : 'true' }}, followUp: false,
+<div class="ax" x-data="{ tab: '{{ $tab }}', showResolution: {{ $errors->any() ? 'true' : 'false' }}, editMinutes: {{ $meeting->minutes ? 'false' : 'true' }}, followUp: false, editAudience: false,
     confirmModal: false, confirmAction: '', confirmTitle: '', confirmMsg: '', confirmBtnText: 'Confirm', confirmBtnClass: '', confirmIcon: 'action', confirmFormMethod: 'POST',
     showConfirm(a,t,m,btn,cls,icon,method) { this.confirmAction=a; this.confirmTitle=t; this.confirmMsg=m; this.confirmBtnText=btn||'Confirm'; this.confirmBtnClass=cls||''; this.confirmIcon=icon||'action'; this.confirmFormMethod=method||'POST'; this.confirmModal=true; } }"
     @keydown.escape.window="showResolution = false">
@@ -101,7 +103,7 @@
     <div style="display:flex;gap:14px;align-items:center">
         <div class="pt-cal {{ $isPast ? 'past' : '' }}" style="width:58px"><i>{{ $meeting->meeting_date->format('M') }}</i><b style="font-size:22px">{{ $meeting->meeting_date->format('j') }}</b></div>
         <div>
-            <div class="ax-eyebrow">{{ $types[$meeting->type] ?? ucfirst($meeting->type) }} meeting</div>
+            <div class="ax-eyebrow">{{ $types[$meeting->type] ?? ucfirst($meeting->type) }} meeting · {{ $audienceLabel }}</div>
             <h1 class="ax-title" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">{{ $meeting->title }}
                 <span class="ax-pill {{ $statusPill[$meeting->status] ?? 'p-none' }}"><i></i>{{ ucfirst($meeting->status) }}</span></h1>
             <div class="ax-head-sub">{{ $meeting->meeting_date->format('l j F Y') }} · {{ $meeting->timeRange() }} · {{ $meeting->venue ?: 'Venue not set' }}
@@ -113,7 +115,7 @@
         <a href="{{ route('admin.pta.meetings.checkin', $meeting) }}" class="ax-tb ax-tb-primary" title="Full-screen check-in for the gate">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>Check-in mode
         </a>
-        <button type="button" class="ax-tb" @click="showConfirm(@js(route('admin.pta.meetings.reminder', $meeting)), 'Send meeting reminder', @js('Text all <b>'.number_format($stats['active_members']).'</b> active members about this meeting, each with their own RSVP link and entry pass. Messages go out in the background.'), 'Send SMS', '', 'info', 'POST')">
+        <button type="button" class="ax-tb" @click="showConfirm(@js(route('admin.pta.meetings.reminder', $meeting)), 'Send meeting reminder', @js('Text all <b>'.number_format($stats['total']).'</b> parents invited ('.e($audienceLabel).') about this meeting, each with their own RSVP link and entry pass. Messages go out in the background.'), 'Send SMS', '', 'info', 'POST')">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>Send reminder
         </button>
         @endif
@@ -123,7 +125,7 @@
         </button>
         @endif
         @if($meeting->status === 'completed' && $meeting->resolutions->isNotEmpty())
-        <button type="button" class="ax-tb" @click="showConfirm(@js(route('admin.pta.meetings.notify-resolutions', $meeting)), 'Share the resolutions', 'Text every member the outcome of each resolution from this meeting.', 'Send SMS', '', 'info', 'POST')">
+        <button type="button" class="ax-tb" @click="showConfirm(@js(route('admin.pta.meetings.notify-resolutions', $meeting)), 'Share the resolutions', @js($meeting->invitesEveryone() ? 'Text every member the outcome of each resolution from this meeting.' : 'Text the parents invited to this meeting ('.e($audienceLabel).') the outcome of each resolution.'), 'Send SMS', '', 'info', 'POST')">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6 6 0 10-12 0v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>Share resolutions
         </button>
         @endif
@@ -174,7 +176,7 @@
         <div class="ax-kpi-l">Quorum</div>
         <div class="ax-kpi-v"><span x-text="stats.present.toLocaleString()"></span><span style="font-size:15px;color:var(--ax-faint)"> / <span x-text="stats.quorum_needed.toLocaleString()"></span></span></div>
         <div class="ax-meter"><span :style="'width:' + pct(stats.present, stats.quorum_needed) + '%;' + (stats.quorum_met ? 'background:var(--ax-green)' : '')"></span></div>
-        <div class="ax-kpi-f" x-text="stats.quorum_met ? 'Quorum reached ✓' : ((stats.quorum_needed - stats.present).toLocaleString() + ' more needed (' + stats.quorum_pct + '% of ' + stats.active.toLocaleString() + ')')"></div>
+        <div class="ax-kpi-f" x-text="stats.quorum_met ? 'Quorum reached ✓' : ((stats.quorum_needed - stats.present).toLocaleString() + ' more needed (' + stats.quorum_pct + '% of ' + stats.active.toLocaleString() + ' ' + (stats.quorum_of || '') + ')')"></div>
     </div>
     <div class="ax-kpi">
         <div class="ax-kpi-l">Expected</div>
@@ -238,7 +240,7 @@
                 <button type="button" class="pa-card" :class="r.attended && 'on'" @click="toggle(r)" :aria-pressed="r.attended" :disabled="busy[r.id]">
                     <span class="tick"><svg x-show="r.attended" width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></span>
                     <span class="min-w-0" style="flex:1">
-                        <span class="nm"><span x-text="r.name"></span><span x-show="r.role" class="pa-tag b" x-text="r.role"></span></span>
+                        <span class="nm"><span x-text="r.name"></span><span x-show="r.role" class="pa-tag b" x-text="r.role"></span><span x-show="r.walk_in" class="pa-tag a">Walk-in</span></span>
                         <span class="kd" x-show="r.children.length" x-text="kids(r)"></span>
                         <span class="kd" style="color:var(--ax-faint)" x-text="[r.phone || 'No phone', houses(r)].filter(Boolean).join(' · ')"></span>
                         <span class="mt">
@@ -252,7 +254,18 @@
             </template>
             <template x-if="loading && !rows.length"><template x-for="i in 6"><div class="pa-sk"></div></template></template>
         </div>
-        <div x-show="!loading && !rows.length" class="pt-none" x-cloak>No members match. Try fewer filters, or search by a child's name or the last digits of a phone.</div>
+        <div x-show="!loading && !rows.length && !outsiders.length" class="pt-none" x-cloak>No members match. Try fewer filters, or search by a child's name or the last digits of a phone.</div>
+        @if(! in_array($meeting->status, ['completed', 'cancelled'], true))
+        <div x-show="!rows.length && outsiders.length" x-cloak style="padding:0 18px 16px">
+            <div class="pt-help" style="margin:0 0 8px"><b>Not on this meeting’s list.</b> These PTA members weren’t invited. Add one as a walk-in to check them in.</div>
+            <template x-for="m in outsiders" :key="'o' + m.id">
+                <div class="pt-row" style="gap:10px">
+                    <div class="min-w-0 flex-1"><div class="pt-row-t" x-text="m.name"></div><div class="pt-row-s" x-text="[kids(m), m.phone].filter(Boolean).join(' · ')"></div></div>
+                    <button type="button" class="ax-tb ax-tb-sm ax-tb-primary" @click="walkIn(m)" :disabled="busy['w' + m.id]">Add &amp; check in</button>
+                </div>
+            </template>
+        </div>
+        @endif
         <div x-ref="sentinel" style="height:1px"></div>
         <div x-show="hasMore" style="text-align:center;padding:0 0 16px"><button type="button" class="ax-tb" @click="more()" :disabled="loading" x-text="loading ? 'Loading…' : 'Show more'"></button></div>
 
@@ -462,6 +475,9 @@
         <div class="ax-card-h"><div><div class="ax-card-t">Details</div></div></div>
         <div class="ax-card-b" style="padding-top:2px">
             <div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">Type</div><div class="pt-row-t">{{ $types[$meeting->type] ?? ucfirst($meeting->type) }}</div></div></div>
+            <div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">Invited</div><div class="pt-row-t">{{ $audienceLabel }} · {{ number_format($live['total']) }} {{ Str::plural('parent', $live['total']) }}@if($live['walk_ins']) <span class="pt-row-s">(+{{ $live['walk_ins'] }} walk-in)</span>@endif</div></div>
+                @if(! in_array($meeting->status, ['completed', 'cancelled'], true))@can('manage_pta')<button type="button" class="ax-link" style="background:none;border:0;cursor:pointer;font-size:12.5px" @click="editAudience = true">Change</button>@endcan @endif</div>
+            <div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">Quorum</div><div class="pt-row-t">{{ $meeting->quorum_percentage }}% of {{ number_format($live['active']) }} {{ $live['quorum_of'] }} = {{ number_format($live['quorum_needed']) }}</div></div></div>
             <div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">When</div><div class="pt-row-t">{{ $meeting->meeting_date->format('D j M Y') }}, {{ $meeting->timeRange() }}</div></div></div>
             <div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">Venue</div><div class="pt-row-t">{{ $meeting->venue ?: 'Not set' }}</div></div></div>
             <div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">Late after</div><div class="pt-row-t">{{ $meeting->startsAt()->addMinutes(\App\Models\PtaMeeting::LATE_AFTER_MINUTES)->format('H:i') }}</div></div></div>
@@ -509,6 +525,34 @@
         </div>
     </form>
 </div>
+
+{{-- Change who's invited --}}
+@if(! in_array($meeting->status, ['completed', 'cancelled'], true))
+@can('manage_pta')
+<div x-show="editAudience" x-cloak class="pt-dlg" x-transition.opacity @keydown.escape.window="editAudience = false">
+    <div class="pt-dlg-bg" @click="editAudience = false"></div>
+    <form method="POST" action="{{ route('admin.pta.meetings.audience', $meeting) }}" class="pt-dlg-box lg" @click.stop role="dialog" aria-modal="true">
+        @csrf @method('PUT')
+        <div class="pt-dlg-h">
+            <div class="pt-dlg-i"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg></div>
+            <div><div class="pt-dlg-t">Who’s invited</div><div class="pt-dlg-s">Now: {{ $audienceLabel }} · {{ number_format($live['total']) }} on the list</div></div>
+            <button type="button" class="pt-dlg-x" @click="editAudience = false" aria-label="Close"><svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+        </div>
+        <div class="pt-dlg-b pt-stack">
+            @include('admin.pta._audience-picker', ['value' => $meeting->audience, 'options' => $audienceOptions, 'named' => $namedMembers, 'meetingId' => $meeting->id])
+            <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
+                <input type="checkbox" name="notify" value="1" style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
+                <span>Text the newly added parents their invitation<span class="pt-help" style="display:block;margin:2px 0 0">Each gets their own RSVP link and entry pass. Parents removed from the list are not texted.</span></span>
+            </label>
+        </div>
+        <div class="pt-dlg-f">
+            <button type="button" class="ax-tb" @click="editAudience = false">Cancel</button>
+            <button type="submit" class="ax-tb ax-tb-primary">Update guest list</button>
+        </div>
+    </form>
+</div>
+@endcan
+@endif
 
 {{-- Follow up members who missed the meeting --}}
 <div x-show="followUp" x-cloak class="pt-dlg" x-transition.opacity @keydown.escape.window="followUp = false">

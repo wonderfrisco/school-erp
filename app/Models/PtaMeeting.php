@@ -11,7 +11,7 @@ class PtaMeeting extends Model
     use HasSchoolTenant;
 
     protected $guarded = ['id'];
-    protected $casts = ['meeting_date' => 'date', 'agenda' => 'array', 'quorum_met' => 'boolean', 'auto_reminders' => 'boolean', 'reminders_sent' => 'array'];
+    protected $casts = ['meeting_date' => 'date', 'agenda' => 'array', 'quorum_met' => 'boolean', 'auto_reminders' => 'boolean', 'reminders_sent' => 'array', 'audience' => 'array'];
 
     /** Arriving this many minutes after the start counts as late. */
     public const LATE_AFTER_MINUTES = 15;
@@ -24,6 +24,24 @@ class PtaMeeting extends Model
     public function creator(): BelongsTo { return $this->belongsTo(User::class, 'created_by'); }
     public function attendances(): HasMany { return $this->hasMany(PtaMeetingAttendance::class, 'meeting_id'); }
     public function resolutions(): HasMany { return $this->hasMany(PtaResolution::class, 'meeting_id'); }
+
+    /** Whether this meeting invites everyone rather than chosen groups. */
+    public function invitesEveryone(): bool
+    {
+        return empty($this->audience);
+    }
+
+    /**
+     * Whether quorum counts every active PTA member rather than the parents
+     * invited. Set under PTA → Settings; General meetings that invite
+     * everyone always count every member.
+     */
+    public function quorumCountsAllMembers(): bool
+    {
+        $base = School::withoutGlobalScopes()->find($this->school_id)?->ptaQuorumBase() ?? 'general_all';
+
+        return $this->invitesEveryone() || ($base === 'general_all' && $this->type === 'general');
+    }
 
     public function attendedCount(): int { return $this->attendances()->where('attended', true)->count(); }
     public function rsvpYes(): int { return $this->attendances()->where('rsvp_status', 'yes')->count(); }

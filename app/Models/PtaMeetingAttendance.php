@@ -15,6 +15,9 @@ class PtaMeetingAttendance extends Model
     /** How a parent was checked in. */
     public const METHODS = ['staff' => 'At the gate', 'qr' => 'QR scan', 'self' => 'Self check-in', 'bulk' => 'Marked in bulk'];
 
+    /** How a parent came onto the list (null = invited by the meeting's groups). */
+    public const SOURCES = ['walk_in' => 'Walk-in', 'added' => 'Added by hand'];
+
     public function meeting(): BelongsTo { return $this->belongsTo(PtaMeeting::class, 'meeting_id'); }
     public function member(): BelongsTo { return $this->belongsTo(PtaMember::class, 'member_id'); }
     public function checker(): BelongsTo { return $this->belongsTo(User::class, 'checked_in_by'); }
