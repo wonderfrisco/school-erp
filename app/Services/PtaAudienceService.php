@@ -141,16 +141,37 @@ class PtaAudienceService
         return implode(' · ', $parts);
     }
 
-    /** Choices for the audience picker. */
+    /**
+     * Choices for the audience picker, each with how many parents (active
+     * PTA members with a current child in it) it holds.
+     */
     public function options(): array
     {
+        $schoolId = (int) (current_school()?->id ?? auth()->user()?->school_id);
+        $count = fn (string $col, ?callable $join = null) => DB::table('pta_members as m')
+            ->join('guardians as g', 'g.user_id', '=', 'm.user_id')->join('students as s', 's.id', '=', 'g.student_id')
+            ->when($join !== null, fn ($q) => $join($q))  // when() would call a closure condition itself
+            ->where('m.school_id', $schoolId)->where('m.status', 'active')->where('s.is_active', true)->whereNull('s.deleted_at')
+            ->whereNotNull($col)->groupBy($col)->selectRaw("$col as k, COUNT(DISTINCT m.id) as n")->pluck('n', 'k');
+        $title = fn (string $v) => $v === mb_strtoupper($v) ? ucwords(mb_strtolower($v)) : $v;
+
+        $byLevel = $count('c.level_number', fn ($q) => $q->join('classes as c', 'c.id', '=', 's.class_id'));
+        $byStatus = $count('s.status');
+        $byProgram = $count('s.program_id');
+        $byHouse = $count('s.house_id');
+        $byClass = $count('s.class_id');
+
         return [
-            'levels' => SchoolClass::where('is_active', true)->whereNotNull('level_number')->distinct()->orderBy('level_number')->pluck('level_number')->map(fn ($l) => (int) $l)->all(),
-            'classes' => SchoolClass::where('is_active', true)->orderBy('level_number')->orderBy('name')->get(['id', 'name'])->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->all(),
-            'houses' => House::orderBy('name')->get(['id', 'name'])->map(fn ($h) => ['id' => $h->id, 'name' => $h->name])->all(),
-            'programs' => DB::table('programs')->where('school_id', current_school()?->id)->where('is_active', true)
-                ->orderBy('sort_order')->orderBy('name')->get(['id', 'name'])->map(fn ($p) => ['id' => $p->id, 'name' => ucwords(strtolower($p->name))])->all(),
-            'statuses' => self::STATUSES,
+            'total' => PtaMember::withoutGlobalScopes()->where('school_id', $schoolId)->where('status', 'active')->count(),
+            'levels' => SchoolClass::where('is_active', true)->whereNotNull('level_number')->distinct()->orderBy('level_number')->pluck('level_number')
+                ->map(fn ($l) => ['id' => (int) $l, 'name' => 'Form '.$l, 'n' => (int) ($byLevel[$l] ?? 0)])->values()->all(),
+            'statuses' => collect(self::STATUSES)->map(fn ($v, $k) => ['id' => $k, 'name' => $v, 'n' => (int) ($byStatus[$k] ?? 0)])->values()->all(),
+            'programs' => DB::table('programs')->where('school_id', $schoolId)->where('is_active', true)->orderBy('sort_order')->orderBy('name')->get(['id', 'name'])
+                ->map(fn ($p) => ['id' => $p->id, 'name' => $title($p->name), 'n' => (int) ($byProgram[$p->id] ?? 0)])->all(),
+            'houses' => House::orderBy('name')->get(['id', 'name'])
+                ->map(fn ($h) => ['id' => $h->id, 'name' => $title($h->name), 'n' => (int) ($byHouse[$h->id] ?? 0)])->all(),
+            'classes' => SchoolClass::where('is_active', true)->orderBy('level_number')->orderBy('name')->get(['id', 'name', 'level_number'])
+                ->map(fn ($c) => ['id' => $c->id, 'name' => $c->name, 'group' => $c->level_number ? 'Form '.$c->level_number : 'Other', 'n' => (int) ($byClass[$c->id] ?? 0)])->all(),
             'officers' => PtaMember::where('status', 'active')->where('role', '!=', 'member')->count(),
         ];
     }

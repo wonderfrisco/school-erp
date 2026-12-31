@@ -30,34 +30,77 @@
         'meeting' => $meetingId ?? null,
         'followType' => $followType ?? false,
         'typeDefaults' => \App\Services\PtaAudienceService::TYPE_DEFAULTS,
+        'opts' => $options,
     ];
 @endphp
 @once
 @push('styles')
 <style>
-.ap{display:flex;flex-direction:column;gap:10px}
-.ap-mode{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.ap-g{display:grid;grid-template-columns:92px 1fr;gap:8px;align-items:start}
-.ap-g>span{font-size:12px;font-weight:700;color:var(--ax-muted);padding-top:6px}
-.ap-chips{display:flex;flex-wrap:wrap;gap:6px}
-.ap-chips.scroll{max-height:112px;overflow-y:auto;padding:2px}
-.ap-chip{height:30px;padding:0 11px;border-radius:999px;border:1px solid var(--ax-border);background:var(--ax-surface);font-size:12.5px;font-weight:600;color:var(--ax-text);cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:5px}
-.ap-chip:hover{border-color:color-mix(in srgb,var(--ax-green) 45%,var(--ax-border))}
-.ap-chip.on{background:color-mix(in srgb,var(--ax-green) 12%,var(--ax-surface));border-color:var(--ax-green);color:var(--ax-green)}
-.ap-chip small{font-weight:500;color:var(--ax-faint)}
-.ap-sum{border-radius:12px;padding:10px 12px;background:var(--ax-surface-2);border:1px solid var(--ax-border-soft);font-size:12.5px;line-height:1.5}
-.ap-sum b{font-variant-numeric:tabular-nums}
-.ap-sum .w{color:#b45309;display:block;margin-top:3px}
-.ap-pick{position:relative}
-.ap-res{position:absolute;left:0;right:0;z-index:30;margin-top:4px;max-height:200px;overflow-y:auto;border-radius:12px;border:1px solid var(--ax-border);background:var(--ax-surface);box-shadow:0 18px 40px -16px rgba(15,23,42,.3)}
-.ap-res button{width:100%;text-align:left;padding:8px 12px;font-size:12.5px;border:0;background:transparent;cursor:pointer;font-family:inherit;color:var(--ax-text)}
-.ap-res button:hover{background:var(--ax-surface-3)}
-@media (max-width:560px){.ap-g{grid-template-columns:1fr}.ap-g>span{padding-top:0}}
+.ap{display:flex;flex-direction:column;gap:12px}
+.ap-seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:14px;background:var(--ax-surface-3);border:1px solid var(--ax-border-soft)}
+.ap-seg button{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;border:0;background:transparent;cursor:pointer;font-family:inherit;text-align:left;color:var(--ax-muted);transition:all .15s}
+.ap-seg button svg{width:18px;height:18px;flex-shrink:0}
+.ap-seg button b{display:block;font-size:13.5px;color:var(--ax-text)}
+.ap-seg button small{font-size:11.5px}
+.ap-seg button.on{background:var(--ax-surface);box-shadow:0 1px 2px rgba(15,23,42,.08),0 4px 14px -6px rgba(15,23,42,.18);color:var(--ax-green)}
+.ap-box{border:1px solid var(--ax-border);border-radius:14px;background:var(--ax-surface)}
+.ap-row{display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid var(--ax-border-soft);min-height:52px}
+.ap-row:first-child{border-top:0}
+.ap-row>label,.ap-row>.ap-l{width:96px;flex-shrink:0;font-size:12.5px;font-weight:650;color:var(--ax-muted)}
+.ap-row>.ap-c{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ap-pills{display:inline-flex;padding:3px;gap:2px;border-radius:10px;background:var(--ax-surface-3)}
+.ap-pills button{height:28px;padding:0 11px;border-radius:8px;border:0;background:transparent;font-size:12.5px;font-weight:600;color:var(--ax-muted);cursor:pointer;font-family:inherit;white-space:nowrap}
+.ap-pills button small{font-weight:500;opacity:.7;margin-left:3px;font-variant-numeric:tabular-nums}
+.ap-pills button.on{background:var(--ax-surface);color:var(--ax-green);box-shadow:0 1px 3px rgba(15,23,42,.12)}
+.ap-dd{position:relative;flex:1;min-width:0}
+.ap-ddb{width:100%;height:36px;display:flex;align-items:center;gap:8px;padding:0 10px 0 12px;border-radius:10px;border:1px solid var(--ax-border);background:var(--ax-surface-2);font-size:13px;font-family:inherit;color:var(--ax-text);cursor:pointer;text-align:left}
+.ap-ddb:hover,.ap-ddb.open{border-color:color-mix(in srgb,var(--ax-green) 50%,var(--ax-border));background:var(--ax-surface)}
+.ap-ddb span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ap-ddb .ph{color:var(--ax-faint)}
+.ap-ddb .ct{flex:0;height:20px;min-width:20px;padding:0 6px;border-radius:99px;background:var(--ax-green);color:#fff;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.ap-ddb svg{width:15px;height:15px;color:var(--ax-faint);flex-shrink:0;transition:transform .15s}
+.ap-ddb.open svg{transform:rotate(180deg)}
+.ap-pop{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:40;border-radius:14px;border:1px solid var(--ax-border);background:var(--ax-surface);box-shadow:0 24px 48px -18px rgba(15,23,42,.35);overflow:hidden}
+.ap-pop input[type=search]{width:100%;height:40px;border:0;border-bottom:1px solid var(--ax-border-soft);padding:0 14px;font-size:13px;background:transparent;color:var(--ax-text);outline:none;font-family:inherit}
+.ap-list{max-height:236px;overflow-y:auto;padding:4px}
+.ap-gh{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ax-faint);padding:8px 10px 3px}
+.ap-opt{width:100%;display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:9px;border:0;background:transparent;cursor:pointer;font-family:inherit;font-size:13px;color:var(--ax-text);text-align:left}
+.ap-opt:hover{background:var(--ax-surface-2)}
+.ap-opt i{width:17px;height:17px;border-radius:5px;border:1.5px solid var(--ax-border);flex-shrink:0;display:flex;align-items:center;justify-content:center;transition:all .12s}
+.ap-opt.on i{background:var(--ax-green);border-color:var(--ax-green)}
+.ap-opt.on i::after{content:'';width:8px;height:4px;border:2px solid #fff;border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
+.ap-opt span{flex:1;min-width:0}
+.ap-opt em{font-style:normal;font-size:11.5px;color:var(--ax-faint);font-variant-numeric:tabular-nums}
+.ap-opt.zero{opacity:.5}
+.ap-popf{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-top:1px solid var(--ax-border-soft);font-size:12px}
+.ap-popf button{border:0;background:none;cursor:pointer;font-family:inherit;font-size:12.5px;font-weight:650;color:var(--ax-muted)}
+.ap-popf button.done{color:#fff;background:var(--ax-green);padding:5px 14px;border-radius:8px}
+.ap-sw{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px 0 6px;border-radius:99px;border:1px solid var(--ax-border);background:var(--ax-surface);font-size:12.5px;font-weight:600;color:var(--ax-text);cursor:pointer;font-family:inherit}
+.ap-sw i{width:30px;height:18px;border-radius:99px;background:var(--ax-surface-3);border:1px solid var(--ax-border);position:relative;transition:all .15s}
+.ap-sw i::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:all .15s}
+.ap-sw.on{border-color:var(--ax-green);background:color-mix(in srgb,var(--ax-green) 8%,var(--ax-surface))}
+.ap-sw.on i{background:var(--ax-green);border-color:var(--ax-green)}
+.ap-sw.on i::after{left:14px}
+.ap-sw:disabled{opacity:.5;cursor:not-allowed}
+.ap-sw small{color:var(--ax-faint);font-weight:500}
+.ap-tok{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 6px 0 10px;border-radius:99px;background:color-mix(in srgb,var(--ax-green) 10%,var(--ax-surface));border:1px solid color-mix(in srgb,var(--ax-green) 35%,transparent);font-size:12.5px;font-weight:600;color:var(--ax-green)}
+.ap-tok button{width:18px;height:18px;border-radius:50%;border:0;background:transparent;color:inherit;cursor:pointer;font-size:14px;line-height:1;display:flex;align-items:center;justify-content:center}
+.ap-tok button:hover{background:color-mix(in srgb,var(--ax-green) 20%,transparent)}
+.ap-sum{display:flex;gap:14px;align-items:center;padding:14px 16px;border-radius:14px;background:linear-gradient(135deg,color-mix(in srgb,var(--ax-green) 9%,var(--ax-surface)),var(--ax-surface));border:1px solid color-mix(in srgb,var(--ax-green) 25%,var(--ax-border))}
+.ap-ring{--p:0;width:54px;height:54px;border-radius:50%;flex-shrink:0;background:conic-gradient(var(--ax-green) calc(var(--p)*1%),var(--ax-surface-3) 0);display:flex;align-items:center;justify-content:center;transition:--p .3s}
+.ap-ring span{width:42px;height:42px;border-radius:50%;background:var(--ax-surface);display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:800;color:var(--ax-green)}
+.ap-big{font-size:22px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.1}
+.ap-big small{font-size:13px;font-weight:600;color:var(--ax-muted);letter-spacing:0}
+.ap-desc{font-size:12.5px;color:var(--ax-muted);margin-top:2px}
+.ap-note{font-size:12px;margin-top:6px;display:flex;flex-direction:column;gap:3px}
+.ap-note .w{color:var(--ax-amber)}
+.ap-note .d b{font-variant-numeric:tabular-nums}
+@media (max-width:560px){.ap-row{flex-direction:column;align-items:stretch;gap:6px}.ap-row>label,.ap-row>.ap-l{width:auto}.ap-seg button small{display:none}}
 </style>
 @endpush
 <script>
 window.ptaAudiencePicker = (init, cfg) => ({
-    ...init, preview: null, loading: false, q: '', results: [], _t: null, _s: null,
+    ...init, o: cfg.opts, preview: null, loading: false, q: '', results: [], open: null, find: '', _t: null, _s: null,
     init() {
         ['mode', 'levels', 'status', 'houses', 'classes', 'programs', 'officers', 'owing', 'members']
             .forEach(k => this.$watch(k, () => this.refresh()));
@@ -73,8 +116,19 @@ window.ptaAudiencePicker = (init, cfg) => ({
         if (d === 'members') this.$nextTick(() => this.$refs.apSearch && this.$refs.apSearch.focus());
     },
     has(list, v) { return this[list].includes(v); },
-    flip(list, v) { this[list] = this.has(list, v) ? this[list].filter(x => x !== v) : [...this[list], v]; if (this.mode !== 'groups') this.mode = 'groups'; },
+    flip(list, v) { this[list] = this.has(list, v) ? this[list].filter(x => x !== v) : [...this[list], v]; },
+    setStatus(v) { this.status = v ? [v] : []; },
+    toggle(key) { this.open = this.open === key ? null : key; this.find = ''; if (this.open) this.$nextTick(() => { const f = this.$refs['f_' + key]; f && f.focus(); }); },
+    items(list) { const f = this.find.trim().toLowerCase(); return this.o[list].filter(i => !f || i.name.toLowerCase().includes(f)); },
+    groups(list) { const out = []; this.items(list).forEach(i => { const g = i.group || ''; let b = out.find(x => x.g === g); if (!b) out.push(b = { g, items: [] }); b.items.push(i); }); return out; },
+    label(list, any) {
+        const sel = this.o[list].filter(i => this[list].includes(i.id));
+        if (!sel.length) return '';
+        return sel.length <= 2 ? sel.map(i => i.name).join(', ') : sel.length + ' ' + any;
+    },
     picked() { return this.levels.length + this.status.length + this.houses.length + this.classes.length + this.programs.length + (this.officers ? 1 : 0) + (this.owing ? 1 : 0) + this.members.length; },
+    clearAll() { this.levels = []; this.status = []; this.houses = []; this.classes = []; this.programs = []; this.officers = false; this.owing = false; this.members = []; },
+    share() { return this.preview && this.o.total ? Math.min(100, Math.round(this.preview.parents / this.o.total * 100)) : 0; },
     params() {
         const p = new URLSearchParams();
         p.append('audience[mode]', this.mode);
@@ -96,7 +150,7 @@ window.ptaAudiencePicker = (init, cfg) => ({
                 if (r.ok) this.preview = await r.json();
             } catch (e) {}
             this.loading = false;
-        }, 220);
+        }, 200);
     },
     search() {
         clearTimeout(this._s);
@@ -109,12 +163,12 @@ window.ptaAudiencePicker = (init, cfg) => ({
             } catch (e) { this.results = []; }
         }, 200);
     },
-    addMember(m) { this.members = [...this.members, { id: m.id, name: m.name, phone: m.phone }]; this.q = ''; this.results = []; this.mode = 'groups'; },
+    addMember(m) { this.members = [...this.members, { id: m.id, name: m.name, phone: m.phone }]; this.q = ''; this.results = []; },
     dropMember(id) { this.members = this.members.filter(m => m.id !== id); },
 });
 </script>
 @endonce
-<div class="ap" x-data="ptaAudiencePicker(@js($apInit), @js($apCfg))">
+<div class="ap" x-data="ptaAudiencePicker(@js($apInit), @js($apCfg))" @keydown.escape="if (open) { open = null; $event.stopPropagation() }">
     <input type="hidden" name="audience[mode]" :value="mode">
     <template x-if="mode === 'groups'">
         <div>
@@ -129,83 +183,129 @@ window.ptaAudiencePicker = (init, cfg) => ({
         </div>
     </template>
 
-    <div class="ap-mode pt-opts" style="grid-template-columns:1fr 1fr">
-        <label class="pt-opt"><input type="radio" value="all" x-model="mode"><span>All parents<small>Every active PTA member</small></span></label>
-        <label class="pt-opt"><input type="radio" value="groups" x-model="mode"><span>Choose groups<small>A form, day students, a house…</small></span></label>
+    <div class="ap-seg" role="radiogroup" aria-label="Who's invited">
+        <button type="button" role="radio" :aria-checked="mode === 'all'" :class="mode === 'all' && 'on'" @click="mode = 'all'">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            <span><b>All parents</b><small x-text="o.total.toLocaleString() + ' PTA members'"></small></span>
+        </button>
+        <button type="button" role="radio" :aria-checked="mode === 'groups'" :class="mode === 'groups' && 'on'" @click="mode = 'groups'">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/></svg>
+            <span><b>Choose groups</b><small>Form, day or boarding, house…</small></span>
+        </button>
     </div>
 
-    <div x-show="mode === 'groups'" x-cloak class="ap">
-        @if(count($options['levels']))
-        <div class="ap-g"><span>Form</span><div class="ap-chips">
-            @foreach($options['levels'] as $l)
-            <button type="button" class="ap-chip" :class="has('levels', {{ $l }}) && 'on'" @click="flip('levels', {{ $l }})">Form {{ $l }}</button>
-            @endforeach
-        </div></div>
-        @endif
-        <div class="ap-g"><span>Students</span><div class="ap-chips">
-            @foreach($options['statuses'] as $k => $v)
-            <button type="button" class="ap-chip" :class="has('status', @js($k)) && 'on'" @click="flip('status', @js($k))">{{ $v }}</button>
-            @endforeach
-        </div></div>
-        @if(count($options['programs']))
-        <div class="ap-g"><span>Programme</span><div class="ap-chips">
-            @foreach($options['programs'] as $p)
-            <button type="button" class="ap-chip" :class="has('programs', {{ $p['id'] }}) && 'on'" @click="flip('programs', {{ $p['id'] }})">{{ $p['name'] }}</button>
-            @endforeach
-        </div></div>
-        @endif
-        @if(count($options['houses']))
-        <div class="ap-g"><span>House</span><div class="ap-chips">
-            @foreach($options['houses'] as $h)
-            <button type="button" class="ap-chip" :class="has('houses', {{ $h['id'] }}) && 'on'" @click="flip('houses', {{ $h['id'] }})">{{ $h['name'] }}</button>
-            @endforeach
-        </div></div>
-        @endif
-        @if(count($options['classes']))
-        <div class="ap-g"><span>Class</span><div class="ap-chips {{ count($options['classes']) > 12 ? 'scroll' : '' }}">
-            @foreach($options['classes'] as $c)
-            <button type="button" class="ap-chip" :class="has('classes', {{ $c['id'] }}) && 'on'" @click="flip('classes', {{ $c['id'] }})">{{ $c['name'] }}</button>
-            @endforeach
-        </div></div>
-        @endif
-        <div class="ap-g"><span>Other</span><div class="ap-chips">
-            <button type="button" class="ap-chip" :class="officers && 'on'" @click="officers = !officers">PTA officers only <small>{{ number_format($options['officers']) }}</small></button>
-            <button type="button" class="ap-chip" :class="owing && 'on'" @click="owing = !owing">Owing PTA dues</button>
-        </div></div>
-        <div class="ap-g"><span>Named parents</span>
-            <div>
-                <div class="ap-chips" x-show="members.length" style="margin-bottom:6px">
-                    <template x-for="m in members" :key="m.id">
-                        <span class="ap-chip on"><span x-text="m.name"></span><button type="button" @click="dropMember(m.id)" aria-label="Remove" style="border:0;background:none;color:inherit;cursor:pointer;font-size:14px;line-height:1">×</button></span>
-                    </template>
-                </div>
-                <div class="ap-pick" @click.outside="results = []">
-                    <input type="text" x-ref="apSearch" x-model="q" @input="search()" class="pt-fi" placeholder="Add a parent by name or phone (always invited)…" autocomplete="off" @keydown.enter.prevent="results[0] && addMember(results[0])">
-                    <div class="ap-res" x-show="results.length" x-cloak>
-                        <template x-for="m in results" :key="m.id">
-                            <button type="button" @click="addMember(m)"><b x-text="m.name"></b> <span style="color:var(--ax-faint)" x-text="[m.phone, m.role].filter(Boolean).join(' · ')"></span></button>
-                        </template>
+    <div x-show="mode === 'groups'" x-cloak class="ap-box" @click.outside="open = null">
+        <div class="ap-row" x-show="o.levels.length">
+            <span class="ap-l">Form</span>
+            <div class="ap-c"><div class="ap-pills">
+                <template x-for="l in o.levels" :key="l.id">
+                    <button type="button" :class="has('levels', l.id) && 'on'" @click="flip('levels', l.id)"><span x-text="l.name"></span><small x-text="l.n.toLocaleString()"></small></button>
+                </template>
+            </div></div>
+        </div>
+        <div class="ap-row">
+            <span class="ap-l">Students</span>
+            <div class="ap-c"><div class="ap-pills">
+                <button type="button" :class="!status.length && 'on'" @click="setStatus(null)">Day &amp; boarding</button>
+                <template x-for="s in o.statuses" :key="s.id">
+                    <button type="button" :class="has('status', s.id) && status.length === 1 && 'on'" @click="setStatus(s.id)"><span x-text="s.id === 'Day' ? 'Day only' : 'Boarders only'"></span><small x-text="s.n.toLocaleString()"></small></button>
+                </template>
+            </div></div>
+        </div>
+
+        @foreach([['programs', 'Programme', 'Any programme', 'programmes'], ['houses', 'House', 'Any house', 'houses'], ['classes', 'Class', 'Any class', 'classes']] as [$key, $lbl, $any, $plural])
+        @if(count($options[$key]))
+        <div class="ap-row">
+            <span class="ap-l">{{ $lbl }}</span>
+            <div class="ap-c">
+                <div class="ap-dd">
+                    <button type="button" class="ap-ddb" :class="open === '{{ $key }}' && 'open'" @click="toggle('{{ $key }}')" :aria-expanded="open === '{{ $key }}'">
+                        <span :class="!{{ $key }}.length && 'ph'" x-text="label('{{ $key }}', '{{ $plural }}') || '{{ $any }}'"></span>
+                        <b class="ct" x-show="{{ $key }}.length > 2" x-text="{{ $key }}.length"></b>
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
+                    <div class="ap-pop" x-show="open === '{{ $key }}'" x-cloak x-transition.origin.top>
+                        @if(count($options[$key]) > 7)
+                        <input type="search" x-ref="f_{{ $key }}" x-model="find" placeholder="Search {{ strtolower($plural) }}…" @keydown.enter.prevent>
+                        @endif
+                        <div class="ap-list">
+                            <template x-for="grp in groups('{{ $key }}')" :key="grp.g">
+                                <div>
+                                    <div class="ap-gh" x-show="grp.g" x-text="grp.g"></div>
+                                    <template x-for="i in grp.items" :key="i.id">
+                                        <button type="button" class="ap-opt" :class="{ on: has('{{ $key }}', i.id), zero: !i.n }" @click="flip('{{ $key }}', i.id)">
+                                            <i></i><span x-text="i.name"></span><em x-text="i.n.toLocaleString()"></em>
+                                        </button>
+                                    </template>
+                                </div>
+                            </template>
+                            <div class="ap-gh" x-show="!items('{{ $key }}').length" style="text-transform:none;letter-spacing:0;font-weight:500">Nothing matches.</div>
+                        </div>
+                        <div class="ap-popf">
+                            <button type="button" @click="{{ $key }} = []" x-show="{{ $key }}.length">Clear</button><span x-show="!{{ $key }}.length" style="color:var(--ax-faint)">Numbers are parents</span>
+                            <button type="button" class="done" @click="open = null">Done</button>
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
-        <div class="pt-help" style="margin:0">Within a row, any choice counts. Across rows, a parent must match them all, for the same child: <b>Form 1 + Day</b> means parents of Form 1 day students.</div>
+        @endif
+        @endforeach
+
+        <div class="ap-row">
+            <span class="ap-l">Only</span>
+            <div class="ap-c">
+                <button type="button" class="ap-sw" :class="owing && 'on'" @click="owing = !owing" :aria-pressed="owing"><i></i>Owing PTA dues</button>
+                <button type="button" class="ap-sw" :class="officers && 'on'" @click="officers = !officers" :aria-pressed="officers" :disabled="!o.officers && !officers"
+                        :title="o.officers ? '' : 'No PTA officers are recorded yet'"><i></i>PTA officers <small x-text="o.officers"></small></button>
+            </div>
+        </div>
+        <div class="ap-row" style="align-items:flex-start">
+            <span class="ap-l" style="padding-top:8px">Also invite</span>
+            <div class="ap-c" style="flex-direction:column;align-items:stretch">
+                <div style="display:flex;flex-wrap:wrap;gap:6px" x-show="members.length">
+                    <template x-for="m in members" :key="m.id">
+                        <span class="ap-tok"><span x-text="m.name"></span><button type="button" @click="dropMember(m.id)" :aria-label="'Remove ' + m.name">×</button></span>
+                    </template>
+                </div>
+                <div class="ap-dd" @click.outside="results = []">
+                    <input type="text" x-ref="apSearch" x-model="q" @input="search()" class="ap-ddb" style="cursor:text" placeholder="Search a parent by name or phone…" autocomplete="off" @keydown.enter.prevent="results[0] && addMember(results[0])">
+                    <div class="ap-pop" x-show="results.length" x-cloak>
+                        <div class="ap-list">
+                            <template x-for="m in results" :key="m.id">
+                                <button type="button" class="ap-opt" @click="addMember(m)"><span><b x-text="m.name"></b></span><em x-text="[m.phone, m.role].filter(Boolean).join(' · ')"></em></button>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
-    <div class="ap-sum" x-show="preview" x-cloak :style="loading && 'opacity:.6'">
-        <template x-if="preview">
-            <div>
-                <span x-show="mode === 'groups' && !picked()">Pick at least one group, or choose <b>All parents</b>.</span>
-                <span x-show="mode === 'all' || picked()">
-                    → <b x-text="preview.parents.toLocaleString()"></b> <span x-text="preview.parents === 1 ? 'parent' : 'parents'"></span>
-                    · <b x-text="preview.textable.toLocaleString()"></b> can get a text<span x-show="preview.no_phone"> · <b x-text="preview.no_phone.toLocaleString()"></b> have no number</span>
-                </span>
-                <template x-if="preview.diff && (preview.diff.add || preview.diff.remove)">
-                    <span style="display:block;margin-top:3px">On this meeting’s list: <b style="color:var(--ax-green)" x-text="'+' + preview.diff.add.toLocaleString()"></b> added, <b style="color:var(--ax-red)" x-text="'−' + preview.diff.remove.toLocaleString()"></b> removed<span x-show="preview.diff.keep_replied"> (<span x-text="preview.diff.keep_replied"></span> of them had replied)</span>. Parents already checked in always stay.</span>
-                </template>
-                <template x-for="w in (preview.warnings || [])" :key="w"><span class="w" x-text="'⚠ ' + w"></span></template>
-                <template x-for="g in (mode === 'groups' ? preview.gaps || [] : [])" :key="g"><span class="w" x-text="'⚠ ' + g"></span></template>
-            </div>
-        </template>
+    <div class="ap-sum" x-show="preview" x-cloak :style="loading && 'opacity:.65'">
+        <div class="ap-ring" :style="'--p:' + share()"><span x-text="share() + '%'"></span></div>
+        <div class="min-w-0 flex-1">
+            <template x-if="preview">
+                <div>
+                    <template x-if="mode === 'groups' && !picked()">
+                        <div><div class="ap-big" style="font-size:16px">Pick a group above</div><div class="ap-desc">Or choose <b>All parents</b>. Groups combine: Form 1 + Day only = parents of Form 1 day students.</div></div>
+                    </template>
+                    <template x-if="mode === 'all' || picked()">
+                        <div>
+                            <div class="ap-big"><span x-text="preview.parents.toLocaleString()"></span> <small x-text="preview.parents === 1 ? 'parent invited' : 'parents invited'"></small></div>
+                            <div class="ap-desc"><span x-text="preview.label"></span> · <span x-text="preview.no_phone ? preview.textable.toLocaleString() + ' can get a text, ' + preview.no_phone.toLocaleString() + ' have no number' : 'all can get a text'"></span>
+                                <button type="button" x-show="mode === 'groups'" @click="clearAll()" class="ax-link" style="background:none;border:0;cursor:pointer;font-size:12px;margin-left:4px">Clear all</button></div>
+                        </div>
+                    </template>
+                    <div class="ap-note">
+                        <template x-if="preview.diff && (preview.diff.add || preview.diff.remove)">
+                            <span class="d">This meeting’s list: <b style="color:var(--ax-green)" x-text="'+' + preview.diff.add.toLocaleString()"></b> added · <b style="color:var(--ax-red)" x-text="'−' + preview.diff.remove.toLocaleString()"></b> removed<span x-show="preview.diff.keep_replied" x-text="' (' + preview.diff.keep_replied + ' had replied)'"></span>. Parents already checked in stay.</span>
+                        </template>
+                        <template x-for="w in (preview.warnings || [])" :key="w"><span class="w" x-text="'⚠ ' + w"></span></template>
+                        <template x-for="g in (mode === 'groups' ? preview.gaps || [] : [])" :key="g"><span class="w" x-text="'⚠ ' + g"></span></template>
+                    </div>
+                </div>
+            </template>
+        </div>
     </div>
 </div>
