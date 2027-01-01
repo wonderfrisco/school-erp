@@ -133,7 +133,7 @@ main{max-width:900px;margin:0 auto;padding:16px}
                 <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M7 12h10"/></svg>Scan
             </button>
         </div>
-        <p class="tip" x-show="q.trim().length < 2">Ask for the parent’s phone number or child’s name. Parents with the SMS invitation can show their QR pass or read out their 8-letter code. Press Enter to check in a single match.</p>
+        <p class="tip" x-show="q.trim().length < 2">Ask for the parent’s phone number or child’s name.{{ current_school()?->ptaOption('show_pass') ? ' Parents with the SMS invitation can show their QR pass or read out their 8-letter code.' : '' }} Press Enter to check in a single match.</p>
 
         <div class="list">
             <template x-for="r in rows" :key="r.id">

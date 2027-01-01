@@ -179,6 +179,15 @@ return [
         'quorum_percent' => 50,
         'quorum_base' => 'general_all',
         'auto_reminders' => true,
+        // invitations and replies (PTA → Settings → Invitations & replies)
+        'options' => [
+            'show_agenda' => true,      // agenda on the parent's invitation page
+            'allow_maybe' => true,      // offer "Maybe" besides Yes and No
+            'show_pass' => true,        // QR entry pass and code on the invitation page
+            'portal_replies' => true,   // parents can reply in the parent portal too
+            'show_forecast' => true,    // expected turnout on the meeting page
+            'text_added' => false,      // "text the newly added parents" ticked when changing a guest list
+        ],
     ],
 
     'documents' => [

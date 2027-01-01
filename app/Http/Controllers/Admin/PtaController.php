@@ -376,6 +376,7 @@ class PtaController extends Controller
             'quorum' => $school->ptaQuorumPercent(),
             'base' => $school->ptaQuorumBase(),
             'autoReminders' => $school->ptaAutoReminders(),
+            'opts' => $school->ptaOptions(),
             'upcoming' => PtaMeeting::whereIn('status', ['scheduled', 'ongoing'])->where('meeting_date', '>=', today())->count(),
             'members' => PtaMember::where('status', 'active')->count(),
         ]);
@@ -394,6 +395,9 @@ class PtaController extends Controller
         $school->setSetting('pta_quorum_percent', (string) $data['quorum_percent']);
         $school->setSetting('pta_quorum_base', $data['quorum_base']);
         $school->setSetting('pta_auto_reminders', $request->boolean('auto_reminders') ? '1' : '0');
+        foreach (\App\Models\School::PTA_OPTIONS as $key) {
+            $school->setSetting('pta_'.$key, $request->boolean($key) ? '1' : '0');
+        }
 
         $moved = $request->boolean('apply_upcoming')
             ? PtaMeeting::whereIn('status', ['scheduled', 'ongoing'])->where('meeting_date', '>=', today())->update(['quorum_percentage' => $data['quorum_percent']])

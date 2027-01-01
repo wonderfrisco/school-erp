@@ -60,14 +60,14 @@
         <h2>Will you attend?</h2>
         <form method="POST" action="{{ route('pta.invite.rsvp', $a->token) }}" class="btns">@csrf
             <button class="btn {{ $a->rsvp_status === 'yes' ? 'on' : '' }}" name="response" value="yes">Yes</button>
-            <button class="btn maybe {{ $a->rsvp_status === 'maybe' ? 'on' : '' }}" name="response" value="maybe">Maybe</button>
+            @if($opts['allow_maybe'])<button class="btn maybe {{ $a->rsvp_status === 'maybe' ? 'on' : '' }}" name="response" value="maybe">Maybe</button>@endif
             <button class="btn no {{ $a->rsvp_status === 'no' ? 'on' : '' }}" name="response" value="no">No</button>
         </form>
         @if($a->rsvp_status && $a->rsvp_status !== 'pending')<p class="muted" style="margin:10px 0 0">You can change your answer any time before the meeting.</p>@endif
     </div>
     @endif
 
-    @if(! $done && ! $cancelled && ! $a->attended)
+    @if($opts['show_pass'] && ! $done && ! $cancelled && ! $a->attended)
     <div class="card pass">
         <h2>Your entry pass</h2>
         <p class="muted" style="margin:0 0 8px">Show this at the gate, or read out the code.</p>
@@ -89,7 +89,7 @@
         <div class="card"><h2>Minutes</h2><div class="minutes">{{ $meeting->minutes }}</div></div>
         @endif
     @else
-        @if($meeting->agendaItems())
+        @if($opts['show_agenda'] && $meeting->agendaItems())
         <div class="card">
             <h2>Agenda</h2>
             <ol>@foreach($meeting->agendaItems() as $item)<li>{{ $item }}</li>@endforeach</ol>

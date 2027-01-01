@@ -476,8 +476,12 @@ class DashboardController extends Controller
             return back()->with('error', 'You are not a PTA member.');
         }
 
-        $request->validate(['meeting_id' => 'required|integer', 'response' => 'required|in:yes,no,maybe']);
-        $meeting = PtaMeeting::where('school_id', $member->school_id)->findOrFail($request->meeting_id);
+        $meeting = PtaMeeting::where('school_id', $member->school_id)->findOrFail($request->integer('meeting_id'));
+        $school = \App\Models\School::find($member->school_id);
+        if (! $school->ptaOption('portal_replies')) {
+            return back()->with('error', 'Please reply using the link in your SMS invitation.');
+        }
+        $request->validate(['meeting_id' => 'required|integer', 'response' => 'required|in:yes,no'.($school->ptaOption('allow_maybe') ? ',maybe' : '')]);
         $invited = PtaMeetingAttendance::where('meeting_id', $meeting->id)->where('member_id', $member->id)->exists()
             || app(\App\Services\PtaAudienceService::class)->invites($meeting, $member);
         if (! $invited) {

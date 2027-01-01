@@ -11,7 +11,7 @@
     <div>
         <div class="ax-eyebrow">PTA</div>
         <h1 class="ax-title">Settings</h1>
-        <div class="ax-head-sub">Quorum and reminders for PTA meetings</div>
+        <div class="ax-head-sub">Quorum, reminders, invitations and replies for PTA meetings</div>
     </div>
 </div>
 
@@ -57,6 +57,23 @@
             <input type="checkbox" name="auto_reminders" value="1" @checked(old('auto_reminders', $autoReminders ? '1' : '0') === '1') style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
             <span>Tick “Text reminders automatically” on new meetings<span class="pt-help" style="display:block;margin:2px 0 0">A week, two days and the morning before, to the parents invited. You can still switch it off for a single meeting.</span></span>
         </label>
+    </div>
+    <div class="ax-card-h" style="border-top:1px solid var(--ax-border-soft)"><div><div class="ax-card-t">Invitations &amp; replies</div><div class="ax-card-s">What parents see on their invitation link and how they answer</div></div></div>
+    <div class="ax-card-b" style="padding-top:2px">
+        @foreach([
+            'show_agenda' => ['Show the agenda on the invitation', 'Parents see the meeting’s agenda items before they reply.'],
+            'allow_maybe' => ['Let parents answer “Maybe”', 'Off: parents choose only Yes or No, which makes the turnout forecast sharper.'],
+            'show_pass' => ['Show the QR entry pass', 'The pass and 8-letter code for the gate. Off: staff find parents by name, phone or child at check-in.'],
+            'portal_replies' => ['Parents can reply in the parent portal', 'Off: they reply only through the link in their SMS invitation.'],
+            'show_forecast' => ['Show expected turnout on the meeting page', 'An estimate from the replies so far and how people with each reply turned up before.'],
+            'text_added' => ['Text parents added to a guest list by default', 'When you change who a meeting invites, “Text the newly added parents” starts ticked.'],
+        ] as $key => [$title, $help])
+        <label class="pt-row" style="gap:12px;cursor:pointer;align-items:flex-start">
+            <input type="hidden" name="{{ $key }}" value="0">
+            <input type="checkbox" name="{{ $key }}" value="1" @checked(old($key, $opts[$key] ? '1' : '0') === '1') style="width:17px;height:17px;margin-top:3px;accent-color:var(--ax-green);flex-shrink:0">
+            <span class="min-w-0 flex-1"><span class="pt-row-t" style="display:block">{{ $title }}</span><span class="pt-row-s">{{ $help }}</span></span>
+        </label>
+        @endforeach
     </div>
     <div class="pt-dlg-f" style="border-top:1px solid var(--ax-border-soft)">
         @can('manage_pta')

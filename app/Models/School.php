@@ -141,6 +141,20 @@ class School extends Model
         return in_array($v, ['general_all', 'invited'], true) ? $v : 'general_all';
     }
 
+    /** PTA invitation and reply options; see config school-erp.pta.options for the keys. */
+    public const PTA_OPTIONS = ['show_agenda', 'allow_maybe', 'show_pass', 'portal_replies', 'show_forecast', 'text_added'];
+
+    public function ptaOption(string $key): bool
+    {
+        return (bool) $this->getSetting('pta_'.$key, config('school-erp.pta.options.'.$key, true));
+    }
+
+    /** @return array<string, bool> every PTA invitation option, for views */
+    public function ptaOptions(): array
+    {
+        return array_combine(self::PTA_OPTIONS, array_map(fn ($k) => $this->ptaOption($k), self::PTA_OPTIONS));
+    }
+
     /** Whether new PTA meetings text reminders automatically. */
     public function ptaAutoReminders(): bool
     {

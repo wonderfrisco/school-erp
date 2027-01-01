@@ -17,6 +17,10 @@
     $tab        = $errors->any() ? 'resolutions' : (request('tab') && in_array(request('tab'), ['attendance', 'insights', 'resolutions', 'minutes'], true) ? request('tab') : ($meeting->status === 'completed' && ! $meeting->minutes ? 'minutes' : 'attendance'));
     $isLive     = $meeting->meeting_date->isToday() && ! in_array($meeting->status, ['completed', 'cancelled'], true);
     $aiOn       = \App\Services\SmsWriterService::enabled();
+    $pta        = current_school()?->ptaOptions() ?? array_fill_keys(\App\Models\School::PTA_OPTIONS, true);
+    $showForecast = $pta['show_forecast'];
+    $linkWord   = $pta['show_pass'] ? 'RSVP link and entry pass' : 'RSVP link';
+    $showMaybe  = $pta['allow_maybe'] || $live['rsvp']['maybe'] > 0;
     $attCfg     = [
         'meeting' => $meeting->id, 'stats' => $live, 'live' => $isLive, 'per' => 48,
         'urls' => [
@@ -115,7 +119,7 @@
         <a href="{{ route('admin.pta.meetings.checkin', $meeting) }}" class="ax-tb ax-tb-primary" title="Full-screen check-in for the gate">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>Check-in mode
         </a>
-        <button type="button" class="ax-tb" @click="showConfirm(@js(route('admin.pta.meetings.reminder', $meeting)), 'Send meeting reminder', @js('Text all <b>'.number_format($stats['total']).'</b> parents invited ('.e($audienceLabel).') about this meeting, each with their own RSVP link and entry pass. Messages go out in the background.'), 'Send SMS', '', 'info', 'POST')">
+        <button type="button" class="ax-tb" @click="showConfirm(@js(route('admin.pta.meetings.reminder', $meeting)), 'Send meeting reminder', @js('Text all <b>'.number_format($stats['total']).'</b> parents invited ('.e($audienceLabel).') about this meeting, each with their own '.$linkWord.'. Messages go out in the background.'), 'Send SMS', '', 'info', 'POST')">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>Send reminder
         </button>
         @endif
@@ -178,11 +182,13 @@
         <div class="ax-meter"><span :style="'width:' + pct(stats.present, stats.quorum_needed) + '%;' + (stats.quorum_met ? 'background:var(--ax-green)' : '')"></span></div>
         <div class="ax-kpi-f" x-text="stats.quorum_met ? 'Quorum reached ✓' : ((stats.quorum_needed - stats.present).toLocaleString() + ' more needed (' + stats.quorum_pct + '% of ' + stats.active.toLocaleString() + ' ' + (stats.quorum_of || '') + ')')"></div>
     </div>
+    @if($showForecast)
     <div class="ax-kpi">
         <div class="ax-kpi-l">Expected</div>
         <div class="ax-kpi-v" x-text="'≈ ' + (stats.forecast?.expected ?? 0).toLocaleString()">≈ {{ number_format($live['forecast']['expected']) }}</div>
         <div class="ax-kpi-f">{{ $live['forecast']['based_on'] ? 'From replies and turnout at your last '.$live['forecast']['based_on'].' meetings' : 'From replies so far (typical turnout)' }}</div>
     </div>
+    @endif
     <div class="ax-kpi">
         <div class="ax-kpi-l">Said they'd come</div>
         <div class="ax-kpi-v" x-text="stats.rsvp.yes.toLocaleString()">{{ number_format($live['rsvp']['yes']) }}</div>
@@ -220,7 +226,7 @@
             <select x-model="level" class="ax-sel" :class="level && 'on'" aria-label="Form"><option value="">All forms</option>@foreach($options['levels'] as $l)<option value="{{ $l }}">Form {{ $l }}</option>@endforeach</select>
             <select x-model="class_id" class="ax-sel" :class="class_id && 'on'" aria-label="Class"><option value="">All classes</option>@foreach($options['classes'] as $c)<option value="{{ $c->id }}">{{ $c->name }}</option>@endforeach</select>
             @if($options['houses']->isNotEmpty())<select x-model="house_id" class="ax-sel" :class="house_id && 'on'" aria-label="House"><option value="">All houses</option>@foreach($options['houses'] as $h)<option value="{{ $h->id }}">{{ $h->name }}</option>@endforeach</select>@endif
-            <select x-model="rsvp" class="ax-sel" :class="rsvp && 'on'" aria-label="Reply"><option value="">Any reply</option><option value="yes">Said yes</option><option value="maybe">Maybe</option><option value="no">Can't come</option><option value="pending">No reply</option></select>
+            <select x-model="rsvp" class="ax-sel" :class="rsvp && 'on'" aria-label="Reply"><option value="">Any reply</option><option value="yes">Said yes</option>@if($showMaybe)<option value="maybe">Maybe</option>@endif<option value="no">Can't come</option><option value="pending">No reply</option></select>
             <label class="chk"><input type="checkbox" x-model="owing"> Owing PTA dues</label>
             <label class="chk"><input type="checkbox" x-model="first_time"> Never attended</label>
             <button type="button" class="ax-link" style="background:none;border:0;cursor:pointer;font-size:12.5px" x-show="filtersOn()" x-cloak @click="clearFilters()">Clear filters</button>
@@ -412,7 +418,7 @@
         <div class="ax-card-b">
             <div style="display:flex;justify-content:space-between;align-items:flex-end">
                 <div><div class="pa-big" x-text="stats.present.toLocaleString()"></div><div class="pt-help" style="margin:4px 0 0">present of <span x-text="stats.total.toLocaleString()"></span></div></div>
-                <div style="text-align:right"><div class="pa-big" style="font-size:20px;color:var(--ax-muted)" x-text="'≈' + (stats.forecast?.expected ?? 0).toLocaleString()"></div><div class="pt-help" style="margin:4px 0 0">expected</div></div>
+                @if($showForecast)<div style="text-align:right"><div class="pa-big" style="font-size:20px;color:var(--ax-muted)" x-text="'≈' + (stats.forecast?.expected ?? 0).toLocaleString()"></div><div class="pt-help" style="margin:4px 0 0">expected</div></div>@endif
             </div>
             <template x-if="(stats.by_level || []).length">
                 <div style="margin-top:14px">
@@ -445,7 +451,7 @@
             </div>
             <div class="pt-leg">
                 <span><i style="background:var(--ax-green)"></i>Coming<b x-text="stats.rsvp.yes.toLocaleString()"></b></span>
-                <span><i style="background:#f59e0b"></i>Maybe<b x-text="stats.rsvp.maybe.toLocaleString()"></b></span>
+                @if($showMaybe)<span><i style="background:#f59e0b"></i>Maybe<b x-text="stats.rsvp.maybe.toLocaleString()"></b></span>@endif
                 <span><i style="background:var(--ax-red)"></i>Can't come<b x-text="stats.rsvp.no.toLocaleString()"></b></span>
                 <span><i style="background:var(--ax-surface-3);border:1px solid var(--ax-border)"></i>No reply<b x-text="stats.rsvp.pending.toLocaleString()"></b></span>
             </div>
@@ -453,7 +459,7 @@
     </section>
     @if(! in_array($meeting->status, ['completed', 'cancelled'], true))
     <section class="ax-card">
-        <div class="ax-card-h"><div><div class="ax-card-t">Automatic reminders</div><div class="ax-card-s">SMS with each parent's RSVP link and entry pass</div></div></div>
+        <div class="ax-card-h"><div><div class="ax-card-t">Automatic reminders</div><div class="ax-card-s">SMS with each parent's {{ $linkWord }}</div></div></div>
         <form method="POST" action="{{ route('admin.pta.meetings.settings', $meeting) }}" class="ax-card-b" style="padding-top:2px">
             @csrf @method('PUT')
             <input type="hidden" name="auto_reminders" value="0">
@@ -541,8 +547,8 @@
         <div class="pt-dlg-b pt-stack">
             @include('admin.pta._audience-picker', ['value' => $meeting->audience, 'options' => $audienceOptions, 'named' => $namedMembers, 'meetingId' => $meeting->id])
             <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
-                <input type="checkbox" name="notify" value="1" style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
-                <span>Text the newly added parents their invitation<span class="pt-help" style="display:block;margin:2px 0 0">Each gets their own RSVP link and entry pass. Parents removed from the list are not texted.</span></span>
+                <input type="checkbox" name="notify" value="1" @checked($pta['text_added']) style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
+                <span>Text the newly added parents their invitation<span class="pt-help" style="display:block;margin:2px 0 0">Each gets their own {{ $linkWord }}. Parents removed from the list are not texted.</span></span>
             </label>
         </div>
         <div class="pt-dlg-f">

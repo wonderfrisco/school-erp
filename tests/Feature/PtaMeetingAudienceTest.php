@@ -221,4 +221,35 @@ class PtaMeetingAudienceTest extends TestCase
         $this->assertStringContainsString('no house', implode(' ', $preview['gaps']));
         $this->assertSame('Red House', $preview['label']);
     }
+
+    public function test_invitation_and_reply_options_in_pta_settings(): void
+    {
+        Bus::fake([SendPtaSmsBatchJob::class]);
+        $p = $this->parent('Opt parent', $this->f1);
+        $m = $this->schedule(['mode' => 'all'], ['agenda' => "Headmaster's report"]);
+        $token = PtaMeetingAttendance::where('meeting_id', $m->id)->where('member_id', $p->id)->value('token');
+
+        // on by default: agenda, Maybe, entry pass, expected turnout
+        $this->get(route('pta.invite', $token))->assertOk()->assertSee('Headmaster')->assertSee('Maybe')->assertSee('Your entry pass');
+        $this->actingAs($this->admin)->get(route('admin.pta.meetings.show', $m))->assertSee('Expected');
+
+        $this->put(route('admin.pta.settings.save'), ['quorum_percent' => 50, 'quorum_base' => 'general_all',
+            'show_agenda' => 0, 'allow_maybe' => 0, 'show_pass' => 0, 'portal_replies' => 0, 'show_forecast' => 0, 'text_added' => 1])->assertSessionHas('success');
+        $this->get(route('admin.pta.settings'))->assertOk()->assertSee('Invitations &amp; replies', false);
+
+        $this->get(route('admin.pta.meetings.show', $m))->assertOk()->assertDontSee('>Expected<', false);
+        auth()->logout();
+        $this->get(route('pta.invite', $token))->assertOk()->assertDontSee('Headmaster')->assertDontSee('Your entry pass')->assertDontSee('value="maybe"', false);
+        $this->post(route('pta.invite.rsvp', $token), ['response' => 'maybe'])->assertSessionHasErrors('response');
+        $this->post(route('pta.invite.rsvp', $token), ['response' => 'yes'])->assertSessionHas('success');
+
+        $this->actingAs(User::find($p->user_id), 'parent_portal');
+        $this->get(route('parent.pta'))->assertOk()->assertSee('Open your invitation to reply');
+        $this->post(route('parent.pta.rsvp'), ['meeting_id' => $m->id, 'response' => 'no'])->assertSessionHas('error');
+        $this->assertSame('yes', PtaMeetingAttendance::where('meeting_id', $m->id)->where('member_id', $p->id)->value('rsvp_status'));
+
+        // reminder texts don't promise an entry pass
+        app(\App\Services\PtaService::class)->sendMeetingReminder($m->fresh(), $this->school->fresh());
+        Bus::assertDispatched(SendPtaSmsBatchJob::class, fn ($job) => str_contains($job->items[0][1], 'Details: ') && ! str_contains($job->items[0][1], 'entry pass'));
+    }
 }

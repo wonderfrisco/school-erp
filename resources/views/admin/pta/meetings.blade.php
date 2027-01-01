@@ -196,7 +196,7 @@
             <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
                 <input type="hidden" name="auto_reminders" value="0">
                 <input type="checkbox" name="auto_reminders" value="1" @checked(old('auto_reminders', $defaults['auto_reminders'] ? '1' : '0') === '1') style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
-                <span>Text reminders automatically<span class="pt-help" style="display:block;margin:2px 0 0">A week, two days and the morning before, each with the parent’s own RSVP link and QR entry pass.</span></span>
+                <span>Text reminders automatically<span class="pt-help" style="display:block;margin:2px 0 0">A week, two days and the morning before, each with the parent’s own RSVP link{{ current_school()?->ptaOption('show_pass') ? ' and QR entry pass' : '' }}.</span></span>
             </label>
         </div>
         <div class="pt-dlg-f">

@@ -101,11 +101,13 @@ class PtaService
             ->when($onlyAttendanceIds !== null, fn ($q) => $q->whereIn('a.id', $onlyAttendanceIds ?: [0]))
             ->select(['pta_members.id', 'users.phone', 'a.id as attendance_id', 'a.token', 'a.rsvp_status']);
 
+        $pass = ($school ?? School::find($meeting->school_id))?->ptaOption('show_pass') ?? true;
+
         return $this->queueSms($meeting->school_id, $query, fn ($r) => [
             $r->phone,
             $head . ($r->rsvp_status === 'yes'
-                ? 'Your entry pass: ' . route('pta.invite', $r->token)
-                : 'Reply & entry pass: ' . route('pta.invite', $r->token)),
+                ? ($pass ? 'Your entry pass: ' : 'Details: ')
+                : ($pass ? 'Reply & entry pass: ' : 'Please reply: ')) . route('pta.invite', $r->token),
             $r->attendance_id,
         ], null, 'pta_meeting_attendance');
     }

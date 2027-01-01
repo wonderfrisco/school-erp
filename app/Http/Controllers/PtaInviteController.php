@@ -49,18 +49,21 @@ class PtaInviteController extends Controller
         $atVenue = in_array($meeting->id, (array) $request->session()->get(self::VENUE_SESSION, []), true);
         $meeting->load('resolutions');
 
-        return view('pta.invite', compact('a', 'meeting', 'school', 'row', 'previous', 'qr', 'staffCanCheckIn', 'atVenue'));
+        $opts = $school->ptaOptions();
+
+        return view('pta.invite', compact('a', 'meeting', 'school', 'row', 'previous', 'qr', 'staffCanCheckIn', 'atVenue', 'opts'));
     }
 
     public function rsvp(Request $request, string $token): RedirectResponse
     {
-        $data = $request->validate(['response' => 'required|in:yes,no,maybe']);
         $a = $this->find($token);
+        $school = School::find($a->meeting->school_id);
+        $data = $request->validate(['response' => 'required|in:yes,no'.($school->ptaOption('allow_maybe') ? ',maybe' : '')]);
         abort_if(in_array($a->meeting->status, ['completed', 'cancelled'], true) || $a->meeting->meeting_date->isPast() && ! $a->meeting->meeting_date->isToday(), 410);
         $a->update(['rsvp_status' => $data['response'], 'rsvp_responded_at' => now()]);
 
         return back()->with('success', match ($data['response']) {
-            'yes' => 'Thank you. We look forward to seeing you. Show the entry pass below at the gate.',
+            'yes' => 'Thank you. We look forward to seeing you.'.($school->ptaOption('show_pass') ? ' Show the entry pass below at the gate.' : ''),
             'no' => 'Thank you for letting us know. We’ll send you the minutes after the meeting.',
             default => 'Thank you. We hope you can make it.',
         });

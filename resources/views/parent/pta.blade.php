@@ -83,7 +83,11 @@
                     </div>
                 </div>
 
-                @if($member)
+                @php $ptaSchool = $student->school; $canReply = $ptaSchool?->ptaOption('portal_replies') ?? true; $allowMaybe = $ptaSchool?->ptaOption('allow_maybe') ?? true; @endphp
+                @if($member && ! $canReply)
+                <p class="mt-5 text-sm text-gray-500 dark:text-slate-400">Reply using the link in your SMS invitation.</p>
+                @endif
+                @if($member && $canReply)
                 <form method="POST" action="{{ route('parent.pta.rsvp') }}" class="mt-5">
                     @csrf
                     <input type="hidden" name="meeting_id" value="{{ $nextMeeting->id }}">
@@ -94,8 +98,8 @@
                             Will you come?
                         @endif
                     </p>
-                    <div class="grid grid-cols-3 gap-2">
-                        @foreach(['yes' => ['I will come', 'emerald'], 'maybe' => ['Maybe', 'amber'], 'no' => ['I can\'t come', 'red']] as $val => [$label, $c])
+                    <div class="grid {{ $allowMaybe ? 'grid-cols-3' : 'grid-cols-2' }} gap-2">
+                        @foreach(array_filter(['yes' => ['I will come', 'emerald'], 'maybe' => $allowMaybe ? ['Maybe', 'amber'] : null, 'no' => ['I can\'t come', 'red']]) as $val => [$label, $c])
                         <button type="submit" name="response" value="{{ $val }}"
                             class="h-11 rounded-xl text-sm font-semibold border transition {{ $reply === $val
                                 ? "bg-$c-500 border-$c-500 text-white shadow-sm"
@@ -103,12 +107,12 @@
                         @endforeach
                     </div>
                 </form>
-                @if($rsvp?->token)
+                @endif
+                @if($member && $rsvp?->token)
                 <a href="{{ route('pta.invite', $rsvp->token) }}" class="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-emerald-600 hover:underline">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
-                    Your entry pass and the agenda
+                    {{ $canReply ? 'Your invitation: entry pass and agenda' : 'Open your invitation to reply' }}
                 </a>
-                @endif
                 @endif
                 @else
                 <p class="text-sm text-gray-500 dark:text-slate-400">No meeting has been scheduled yet. You will get a text when one is.</p>
