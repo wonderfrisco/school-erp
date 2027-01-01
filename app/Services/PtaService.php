@@ -181,6 +181,9 @@ class PtaService
     {
         $termId = $termId ?? Term::where('is_active', true)->value('id');
         $currency = $school?->currency() ?? 'GHS';
+        // how to pay: online through the parent portal (phone sign-in) when it is switched on
+        $online = $school && app(PtaDuesPaymentService::class)->onlineEnabled($school);
+        $portal = preg_replace('#^https?://#', '', route('parent.login'));
 
         $query = DB::table('pta_dues')
             ->join('pta_members', 'pta_members.id', '=', 'pta_dues.member_id')
@@ -192,13 +195,15 @@ class PtaService
             ->whereNotNull('users.phone')->where('users.phone', '!=', '')
             ->select(['pta_dues.id', 'pta_dues.amount', 'pta_dues.paid_amount', 'users.phone', 'users.name']);
 
-        return $this->queueSms($schoolId, $query, function ($r) use ($currency) {
+        return $this->queueSms($schoolId, $query, function ($r) use ($currency, $online, $portal) {
             $paid = (float) $r->paid_amount;
             $msg = "PTA DUES REMINDER\n"
                 . "Dear " . ($r->name ?: 'Parent') . ",\n"
                 . "Your PTA dues balance is {$currency} " . number_format((float) $r->amount - $paid, 2) . ".\n"
                 . ($paid > 0 ? "Paid so far: {$currency} " . number_format($paid, 2) . ".\n" : '')
-                . "Please make payment at the earliest convenience. Thank you.";
+                . ($online
+                    ? "Pay online (MoMo/card): {$portal} - sign in with this phone number. Or pay at the school office. Thank you."
+                    : "Please pay at the school office at your earliest convenience. Thank you.");
             return [$r->phone, $msg, $r->id];
         }, null, 'pta_dues', 'pta_dues.id');
     }

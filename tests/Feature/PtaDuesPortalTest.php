@@ -11,6 +11,7 @@ use App\Models\Student;
 use App\Models\Term;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -173,5 +174,31 @@ class PtaDuesPortalTest extends TestCase
         $this->get(route('admin.pta.finance'))->assertOk()
             ->assertSee('1 payment')->assertSee($receipt)->assertSee('Mobile money')->assertSee('GHS 300 online')
             ->assertDontSee('Waiting for Paystack');
+    }
+
+    public function test_dues_reminder_tells_parents_how_to_pay_online(): void
+    {
+        [$school, $parent, $member, $t1] = $this->family();
+        $school->setSetting('paystack_secret_key', self::SECRET);
+        $due = PtaDue::create(['school_id' => $school->id, 'member_id' => $member->id, 'term_id' => $t1->id, 'amount' => 300, 'paid_amount' => 100, 'status' => 'partial']);
+        Bus::fake([\App\Jobs\SendPtaSmsBatchJob::class]);
+
+        $this->assertSame(1, app(\App\Services\PtaService::class)->sendDuesReminder($school->id, null, $school));
+        Bus::assertDispatched(\App\Jobs\SendPtaSmsBatchJob::class, function ($job) {
+            $text = $job->items[0][1];
+
+            return str_contains($text, 'Your PTA dues balance is GHS 200.00.')
+                && str_contains($text, 'Paid so far: GHS 100.00.')
+                && str_contains($text, 'Pay online (MoMo/card): '.preg_replace('#^https?://#', '', route('parent.login')).' - sign in with this phone number.')
+                && ! str_contains($text, 'https://');
+        });
+
+        // online payment off: office only
+        $school->setSetting('pta_online_dues', '0');
+        \App\Models\PtaDue::whereKey($due->id)->update(['reminder_sent' => false]);
+        Bus::fake([\App\Jobs\SendPtaSmsBatchJob::class]);
+        app(\App\Services\PtaService::class)->sendDuesReminder($school->id, null, $school);
+        Bus::assertDispatched(\App\Jobs\SendPtaSmsBatchJob::class, fn ($job) => str_contains($job->items[0][1], 'Please pay at the school office')
+            && ! str_contains($job->items[0][1], 'online'));
     }
 }
