@@ -237,10 +237,12 @@ class DashboardController extends BaseStudentPortalController
                 ->first()
             : null;
 
+        $ptaDues = \App\Models\PtaMember::forStudent($student)?->owedDues() ?? collect();
+
         return view('student.fees', compact(
             'student', 'terms', 'selectedTerm',
             'schedules', 'payments', 'onlinePayments',
-            'totalBilled', 'totalPaid', 'gateway', 'feeBreakdown', 'activePlan'
+            'totalBilled', 'totalPaid', 'gateway', 'feeBreakdown', 'activePlan', 'ptaDues'
         ));
     }
 

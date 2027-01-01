@@ -1,4 +1,4 @@
-﻿@extends('parent.layout')
+@extends('parent.layout')
 @section('page_title', 'Fees')
 
 @section('content')
@@ -14,7 +14,7 @@
                     class="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-400">
                 @foreach($terms as $t)
                 <option value="{{ $t->id }}" {{ $selectedTerm?->id === $t->id ? 'selected' : '' }}>
-                    {{ $t->name }} â€” {{ $t->academicYear?->name }}
+                    {{ $t->name }} — {{ $t->academicYear?->name }}
                 </option>
                 @endforeach
             </select>
@@ -27,7 +27,7 @@
     </div>
     @else
 
-    {{-- â”€â”€ Balance summary â”€â”€ --}}
+    {{-- ── Balance summary ── --}}
     @php $balance = $totalBilled - $totalPaid; @endphp
     <div class="grid grid-cols-3 gap-4">
         <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-200 p-5 text-center shadow-sm">
@@ -60,53 +60,55 @@
     </div>
     @endif
 
+    @include('partials.pta-dues', ['ptaAudience' => 'parent'])
+
     {{-- Payment Plan Timeline --}}
     @if(isset($activePlan) && $activePlan)
-    <div class=”bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-200 shadow-sm overflow-hidden”>
-        <div class=”px-5 py-4 border-b border-slate-100 flex items-center justify-between”>
+    <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
             <div>
-                <p class=”text-sm font-bold text-slate-800”>Payment Plan</p>
-                <p class=”text-xs text-slate-400 mt-0.5”>
+                <p class="text-sm font-bold text-slate-800">Payment Plan</p>
+                <p class="text-xs text-slate-400 mt-0.5">
                     {{ $activePlan->tranches->count() }} instalment(s) &middot;
                     {{ school_currency() }} {{ number_format($activePlan->paid_amount, 2) }} paid of {{ school_currency() }} {{ number_format($activePlan->total_amount, 2) }}
                 </p>
             </div>
-            <div class=”text-right”>
-                <p class=”text-xs font-bold text-amber-600”>Active Plan</p>
-                <p class=”text-xs text-slate-400 mt-0.5”>{{ $activePlan->progressPercent() }}% complete</p>
+            <div class="text-right">
+                <p class="text-xs font-bold text-amber-600">Active Plan</p>
+                <p class="text-xs text-slate-400 mt-0.5">{{ $activePlan->progressPercent() }}% complete</p>
             </div>
         </div>
 
         {{-- Progress bar --}}
-        <div class=”px-5 pt-4 pb-3”>
-            <div class=”h-2 bg-slate-100 rounded-full overflow-hidden mb-1”>
-                <div class=”h-full {{ $activePlan->progressPercent() >= 100 ? 'bg-emerald-500' : 'bg-amber-400' }} rounded-full transition-all”
-                     style=”width:{{ $activePlan->progressPercent() }}%”></div>
+        <div class="px-5 pt-4 pb-3">
+            <div class="h-2 bg-slate-100 rounded-full overflow-hidden mb-1">
+                <div class="h-full {{ $activePlan->progressPercent() >= 100 ? 'bg-emerald-500' : 'bg-amber-400' }} rounded-full transition-all"
+                     style="width:{{ $activePlan->progressPercent() }}%"></div>
             </div>
         </div>
 
-        <table class=”w-full text-sm”>
-            <thead class=”bg-slate-50 border-b border-slate-100”>
+        <table class="w-full text-sm">
+            <thead class="bg-slate-50 border-b border-slate-100">
                 <tr>
-                    <th class=”px-5 py-2 text-left text-[11px] font-semibold text-slate-500 uppercase”>#</th>
-                    <th class=”px-5 py-2 text-right text-[11px] font-semibold text-slate-500 uppercase”>Amount</th>
-                    <th class=”px-5 py-2 text-center text-[11px] font-semibold text-slate-500 uppercase hidden sm:table-cell”>Due Date</th>
-                    <th class=”px-5 py-2 text-center text-[11px] font-semibold text-slate-500 uppercase”>Status</th>
+                    <th class="px-5 py-2 text-left text-[11px] font-semibold text-slate-500 uppercase">#</th>
+                    <th class="px-5 py-2 text-right text-[11px] font-semibold text-slate-500 uppercase">Amount</th>
+                    <th class="px-5 py-2 text-center text-[11px] font-semibold text-slate-500 uppercase hidden sm:table-cell">Due Date</th>
+                    <th class="px-5 py-2 text-center text-[11px] font-semibold text-slate-500 uppercase">Status</th>
                 </tr>
             </thead>
-            <tbody class=”divide-y divide-slate-50”>
+            <tbody class="divide-y divide-slate-50">
                 @foreach($activePlan->tranches as $tranche)
                 @php $badge = $tranche->statusBadge(); @endphp
                 <tr>
-                    <td class=”px-5 py-3 font-bold text-slate-500 text-xs”>{{ $tranche->tranche_number }}</td>
-                    <td class=”px-5 py-3 text-right font-bold text-slate-800”>{{ school_currency() }} {{ number_format($tranche->amount, 2) }}</td>
-                    <td class=”px-5 py-3 text-center text-xs text-slate-400 hidden sm:table-cell”>
+                    <td class="px-5 py-3 font-bold text-slate-500 text-xs">{{ $tranche->tranche_number }}</td>
+                    <td class="px-5 py-3 text-right font-bold text-slate-800">{{ school_currency() }} {{ number_format($tranche->amount, 2) }}</td>
+                    <td class="px-5 py-3 text-center text-xs text-slate-400 hidden sm:table-cell">
                         {{ $tranche->due_date->format('d M Y') }}
-                        @if($tranche->isPaid()) <br><span class=”text-emerald-500 text-[10px]”>Paid {{ $tranche->paid_at?->format('d M Y') }}</span>@endif
+                        @if($tranche->isPaid()) <br><span class="text-emerald-500 text-[10px]">Paid {{ $tranche->paid_at?->format('d M Y') }}</span>@endif
                     </td>
-                    <td class=”px-5 py-3 text-center”>
-                        <span class=”text-[10px] font-bold px-2 py-0.5 rounded-full”
-                              style=”background:{{ $badge['bg'] }};color:{{ $badge['color'] }}”>
+                    <td class="px-5 py-3 text-center">
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                              style="background:{{ $badge['bg'] }};color:{{ $badge['color'] }}">
                             {{ $badge['label'] }}
                         </span>
                     </td>
@@ -117,11 +119,11 @@
     </div>
     @endif
 
-    {{-- â”€â”€ Fee Schedule â”€â”€ --}}
+    {{-- ── Fee Schedule ── --}}
     @if($schedules->isNotEmpty())
     <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="px-5 py-4 border-b border-slate-100">
-            <p class="text-sm font-bold text-slate-800">Fee Schedule â€” {{ $selectedTerm->name }}</p>
+            <p class="text-sm font-bold text-slate-800">Fee Schedule — {{ $selectedTerm->name }}</p>
         </div>
         <table class="w-full text-sm">
             <thead class="bg-slate-50 border-b border-slate-100">
@@ -142,7 +144,7 @@
                     </td>
                     <td class="px-5 py-3 text-right font-bold text-slate-900">{{ number_format($sch->amount, 2) }}</td>
                     <td class="px-5 py-3 text-center text-xs text-slate-400 hidden sm:table-cell">
-                        {{ $sch->due_date?->format('d M Y') ?? 'â€”' }}
+                        {{ $sch->due_date?->format('d M Y') ?? '—' }}
                     </td>
                 </tr>
                 @endforeach
@@ -162,7 +164,7 @@
     </div>
     @endif
 
-    {{-- â”€â”€ Payment History â”€â”€ --}}
+    {{-- ── Payment History ── --}}
     @if($payments->isNotEmpty())
     <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="px-5 py-4 border-b border-slate-100">

@@ -345,10 +345,12 @@ class DashboardController extends Controller
                 ->first()
             : null;
 
+        $ptaDues = PtaMember::where('user_id', Auth::guard('parent_portal')->id())->first()?->owedDues() ?? collect();
+
         return view('parent.fees', compact(
             'allGuardians', 'guardian', 'student', 'school',
             'terms', 'selectedTerm', 'schedules', 'payments', 'totalBilled', 'totalPaid',
-            'gateway', 'balance', 'feeBreakdown', 'activePlan'
+            'gateway', 'balance', 'feeBreakdown', 'activePlan', 'ptaDues'
         ));
     }
 
@@ -413,7 +415,7 @@ class DashboardController extends Controller
         $user = Auth::guard('parent_portal')->user();
 
         $member = PtaMember::where('user_id', $user->id)->first();
-        $duesBalance = $member ? PtaDue::where('member_id', $member->id)->whereIn('status', ['unpaid', 'partial'])->with('term:id,name')->get() : collect();
+        $duesBalance = $member?->owedDues() ?? collect();
         // Part payments count too, not only fully paid bills
         $duesPaid = $member ? (float) PtaDue::where('member_id', $member->id)->sum('paid_amount') : 0;
 

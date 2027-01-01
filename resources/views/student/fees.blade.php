@@ -133,6 +133,8 @@
     </div>
     @endif
 
+    @include('partials.pta-dues', ['ptaAudience' => 'student'])
+
     {{-- ── Payment Plan Timeline ─────────────────────────────────── --}}
     @if(isset($activePlan) && $activePlan)
     <div class="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700/60 overflow-hidden">
