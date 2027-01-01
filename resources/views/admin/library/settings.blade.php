@@ -128,6 +128,15 @@
                         </select>
                         <p class="text-[11px] text-gray-400">Prevents borrowing until fines are cleared</p>
                     </div>
+                    {{-- Clearance before leaving --}}
+                    <div class="space-y-1.5">
+                        <label class="text-xs font-semibold text-gray-600 dark:text-gray-300">Clearance Before Leaving</label>
+                        <select x-model="form.library_clearance_required" class="form-input w-full text-sm">
+                            <option value="false">Warn only</option>
+                            <option value="true">Required — block graduate / withdraw / transfer</option>
+                        </select>
+                        <p class="text-[11px] text-gray-400">Students with books out or unpaid fines. See Library › Clearance.</p>
+                    </div>
                     {{-- Max renewals --}}
                     <div class="space-y-1.5">
                         <label class="text-xs font-semibold text-gray-600 dark:text-gray-300">Max Renewals</label>

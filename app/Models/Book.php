@@ -12,6 +12,21 @@ class Book extends Model
     protected $guarded = ['id'];
     protected $casts = ['acquisition_date' => 'date', 'replacement_cost' => 'decimal:2'];
 
+    /**
+     * Quantity is the number of usable copies. Whenever it changes (form, import,
+     * stock-check adjustment) the copy rows are brought in line with it.
+     */
+    protected static function booted(): void
+    {
+        static::created(fn (Book $book) => app(\App\Services\BookCopyService::class)->sync($book));
+        static::updated(function (Book $book) {
+            if ($book->wasChanged('quantity')) {
+                app(\App\Services\BookCopyService::class)->sync($book);
+            }
+        });
+    }
+
+    public function copies(): HasMany            { return $this->hasMany(BookCopy::class)->orderBy('copy_number'); }
     public function borrowings(): HasMany        { return $this->hasMany(BookBorrowing::class); }
     public function activeBorrowings(): HasMany  { return $this->hasMany(BookBorrowing::class)->whereNull('returned_date'); }
     public function reservations(): HasMany      { return $this->hasMany(BookReservation::class); }

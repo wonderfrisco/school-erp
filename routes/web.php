@@ -729,6 +729,23 @@ Route::prefix('admin')
             Route::post('/{borrowing}/renew', [LibraryController::class, 'renewBorrowing'])->name('renew')->middleware('throttle:60,1');
             Route::post('/{borrowing}/pay-fine', [LibraryController::class, 'payFine'])->name('pay-fine')->middleware('throttle:60,1');
             Route::post('/{borrowing}/waive-fine', [LibraryController::class, 'waiveFine'])->name('waive-fine')->middleware('throttle:60,1');
+            Route::post('/{borrowing}/reverse-fine', [LibraryController::class, 'reverseFinePayment'])->name('reverse-fine')->middleware('throttle:30,1');
+            Route::get('/{borrowing}/fine-receipt', [LibraryController::class, 'fineReceipt'])->name('fine-receipt');
+            // Lending desk: scan ID cards and book labels
+            Route::get('/desk', [\App\Http\Controllers\Admin\LibraryDeskController::class, 'index'])->name('desk');
+            Route::get('/desk/search', [\App\Http\Controllers\Admin\LibraryDeskController::class, 'search'])->name('desk.search');
+            Route::get('/desk/borrower', [\App\Http\Controllers\Admin\LibraryDeskController::class, 'borrower'])->name('desk.borrower');
+            Route::post('/desk/scan', [\App\Http\Controllers\Admin\LibraryDeskController::class, 'scan'])->name('desk.scan')->middleware('throttle:120,1');
+            // Copies and barcode labels
+            Route::get('/books/isbn-check', [\App\Http\Controllers\Admin\LibraryCopiesController::class, 'isbnCheck'])->name('books.isbn-check');
+            Route::get('/books/labels', [\App\Http\Controllers\Admin\LibraryCopiesController::class, 'labels'])->name('books.labels');
+            Route::post('/books/labels/printed', [\App\Http\Controllers\Admin\LibraryCopiesController::class, 'markLabelled'])->name('books.labels.printed');
+            Route::get('/books/{book}/copies', [\App\Http\Controllers\Admin\LibraryCopiesController::class, 'index'])->name('books.copies');
+            Route::post('/books/{book}/copies', [\App\Http\Controllers\Admin\LibraryCopiesController::class, 'store'])->name('books.copies.store');
+            Route::put('/copies/{copy}', [\App\Http\Controllers\Admin\LibraryCopiesController::class, 'update'])->name('copies.update');
+            // Clearance before a student leaves
+            Route::get('/clearance', [\App\Http\Controllers\Admin\LibraryClearanceController::class, 'index'])->name('clearance');
+            Route::get('/clearance/print', [\App\Http\Controllers\Admin\LibraryClearanceController::class, 'print'])->name('clearance.print');
             Route::put('/books/{book}', [LibraryController::class, 'updateBook'])->name('books.update');
             Route::delete('/books/{book}', [LibraryController::class, 'destroyBook'])->name('books.destroy');
             Route::post('/books/bulk-delete', [LibraryController::class, 'bulkDestroyBooks'])->name('books.bulk-delete');

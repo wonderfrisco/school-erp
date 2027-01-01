@@ -85,6 +85,9 @@
                             <button type="button" onclick="window.bookCatalog && window.bookCatalog.openHistory({{ $book->id }})" title="Borrowing History" class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors">
                                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                             </button>
+                            <button type="button" onclick="window.bookCatalog && window.bookCatalog.openCopies({{ $book->id }})" title="Copies &amp; labels" class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h1v12H4zM8 6h1v12H8zm4 0h2v12h-2zm5 0h1v12h-1zm3 0h1v12h-1z"/></svg>
+                            </button>
                             @can('manage_books')
                             @php
                                 $editPayload = $book->only(['id','title','author','isbn','category','quantity','shelf_location','publisher','year_published','description','max_borrow_days','acquisition_cost','vendor']);

@@ -667,9 +667,13 @@ class AdmissionController extends Controller
             }
         }
 
+        $clearance = app(\App\Services\LibraryClearanceService::class);
+        $libraryOwed = ($owed = $clearance->outstanding([$student->id])->get($student->id)) ? $clearance->summary($owed) : null;
+        $libraryClearanceRequired = $clearance->required();
+
         return view('admin.admission.show', compact(
             'student', 'documentTypes', 'uploadedDocs', 'autoAssignHouses', 'school',
-            'departureLog', 'alumniRecord'
+            'departureLog', 'alumniRecord', 'libraryOwed', 'libraryClearanceRequired'
         ));
     }
 
@@ -1331,6 +1335,14 @@ class AdmissionController extends Controller
             return back()->withErrors(['type' => "This student is already {$student->admission_status}."]);
         }
 
+        // Library clearance: books still out or fines unpaid.
+        $clearance = app(\App\Services\LibraryClearanceService::class);
+        $owed = $clearance->outstanding([$student->id])->get($student->id);
+        $owedText = $owed ? $clearance->summary($owed) : null;
+        if ($owedText && $clearance->required()) {
+            return back()->withErrors(['type' => "Library clearance needed: {$student->full_name} has {$owedText}. Clear it at Library › Clearance first (or turn off the clearance rule in Library settings)."]);
+        }
+
         $student->load('program');
 
         DB::transaction(function () use ($request, $student) {
@@ -1345,7 +1357,7 @@ class AdmissionController extends Controller
 
         return redirect()
             ->route('admin.admission.show', $student)
-            ->with('success', "{$student->full_name} has been {$labels[$request->type]}.");
+            ->with('success', "{$student->full_name} has been {$labels[$request->type]}.".($owedText ? " Note: the library still shows {$owedText}." : ''));
     }
 
     private function executeGraduate(Request $request, Student $student): void

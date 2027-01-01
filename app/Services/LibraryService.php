@@ -2,8 +2,8 @@
 
 namespace App\Services;
 
-use App\Models\{Book, BookBorrowing, DisciplineOffense, DisciplineRecord, FinanceCategory, FinancePayment, Guardian, Student, User};
-use Illuminate\Support\Facades\{Log, Mail};
+use App\Models\{Book, BookBorrowing, BookCopy, BookReservation, DisciplineOffense, DisciplineRecord, FinanceCategory, FinancePayment, Guardian, Student, User};
+use Illuminate\Support\Facades\{Cache, DB, Log, Mail};
 
 class LibraryService
 {
@@ -44,9 +44,7 @@ class LibraryService
         $blockOnFine = $school?->getSetting('library_block_on_unpaid_fine', 'true') === 'true';
 
         $activeBorrows = BookBorrowing::where('student_id', $studentId)->whereNull('returned_date')->count();
-        $unpaidFines = BookBorrowing::where('student_id', $studentId)
-            ->where('fine_amount', '>', 0)->where('fine_paid', false)->where('fine_waived', false)
-            ->sum('fine_amount');
+        $unpaidFines = BookBorrowing::where('student_id', $studentId)->fineOwing()->sum('fine_amount');
 
         $errors = [];
         if ($activeBorrows >= $maxBooks) {
@@ -79,40 +77,296 @@ class LibraryService
         return ['success' => true, 'new_due' => $newDue->format('d M Y'), 'renewals_left' => $maxRenewals - $borrowing->renewed_count];
     }
 
-    public function waiveFine(BookBorrowing $borrowing, string $reason): void
+    public const UNDO_RETURN_WINDOW_SECONDS = 60;
+
+    /** Default loan length for a title: its own limit, else the school's. */
+    public function loanDays(Book $book): int
     {
-        $borrowing->update(['fine_waived' => true, 'fine_waiver_reason' => $reason]);
+        $school = current_school();
+
+        return (int) ($book->max_borrow_days ?? $school?->getSetting('library_max_borrow_days', $school?->library_max_borrow_days ?? 14));
     }
 
-    public function payFine(BookBorrowing $borrowing): void
+    /**
+     * Lend a title (or one specific copy) to a student or member of staff.
+     * Picks a copy off the shelf when none is given.
+     *
+     * @return array{success: bool, message: string, borrowing?: BookBorrowing}
+     */
+    public function lend(Book $book, string $borrowerType, int $borrowerId, string $dueDate, ?BookCopy $copy = null, ?string $condition = null, bool $checkRules = true): array
     {
-        $borrowing->update(['fine_paid' => true]);
+        if ($copy && $copy->book_id !== $book->id) {
+            return ['success' => false, 'message' => 'That copy belongs to a different book.'];
+        }
+        if ($borrowerType === 'student' && ! Student::whereKey($borrowerId)->where('is_active', true)->exists()) {
+            return ['success' => false, 'message' => 'This student is not active (left, graduated or suspended), so they cannot borrow.'];
+        }
+        if ($borrowerType === 'staff' && ! \App\Models\Staff::whereKey($borrowerId)->exists()) {
+            return ['success' => false, 'message' => 'Staff member not found.'];
+        }
+        if ($checkRules && $borrowerType === 'student') {
+            $check = $this->canBorrow($borrowerId);
+            if (! $check['allowed']) {
+                return ['success' => false, 'message' => implode(' ', $check['errors'])];
+            }
+        }
+        if ($checkRules) {
+            $maxDue = today()->addDays($this->loanDays($book))->toDateString();
+            if ($dueDate > $maxDue) {
+                return ['success' => false, 'message' => 'Maximum borrow period is '.$this->loanDays($book).' days.'];
+            }
+        }
 
-        if (!$borrowing->student_id || $borrowing->fine_amount <= 0) return;
+        try {
+            $borrowing = DB::transaction(function () use ($book, $borrowerType, $borrowerId, $dueDate, $copy, $condition) {
+                $book = Book::whereKey($book->id)->lockForUpdate()->firstOrFail();
+                if ($copy) {
+                    $copy = BookCopy::whereKey($copy->id)->lockForUpdate()->first();
+                    if (! $copy || $copy->status !== BookCopy::AVAILABLE) {
+                        throw new \RuntimeException($copy?->status === BookCopy::ON_LOAN ? 'That copy is already out on loan.' : 'That copy is not on the shelf ('.($copy?->status_label ?? 'missing').').');
+                    }
+                } else {
+                    $copy = BookCopy::where('book_id', $book->id)->where('status', BookCopy::AVAILABLE)->orderBy('copy_number')->lockForUpdate()->first();
+                    if (! $copy && $book->available_copies < 1) {
+                        throw new \RuntimeException('No copies available.');
+                    }
+                }
 
+                $borrowing = BookBorrowing::create([
+                    'school_id' => $book->school_id,
+                    'book_id' => $book->id,
+                    'book_copy_id' => $copy?->id,
+                    'borrower_type' => $borrowerType,
+                    $borrowerType.'_id' => $borrowerId,
+                    'borrowed_date' => today(),
+                    'due_date' => $dueDate,
+                    'issued_by' => auth()->id(),
+                    'condition_at_issue' => $condition ?? 'good',
+                ]);
+                $copy?->update(['status' => BookCopy::ON_LOAN]);
+
+                return $borrowing;
+            });
+        } catch (\RuntimeException $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+
+        app(AuditService::class)->log('book_borrowing.issued', $borrowing, null, ['copy' => $borrowing->copy?->accession_number, 'due' => $dueDate]);
+
+        return ['success' => true, 'message' => 'Book issued successfully.', 'borrowing' => $borrowing];
+    }
+
+    /**
+     * Return one loan. Row-locked so a double click can't return it twice.
+     * Lost / damaged copies leave the shelf; the next reservation is told it's ready.
+     *
+     * @return array{success: bool, message: string, borrowing?: BookBorrowing, fine?: float}
+     */
+    public function returnBorrowing(int $borrowingId, ?string $condition): array
+    {
+        try {
+            $result = DB::transaction(function () use ($borrowingId, $condition) {
+                $locked = BookBorrowing::whereKey($borrowingId)->lockForUpdate()->first();
+                if (! $locked || $locked->returned_date) {
+                    throw new \RuntimeException('ALREADY_RETURNED');
+                }
+
+                $fine = $this->calculateFine($locked, $condition);
+                $locked->update([
+                    'returned_date' => today(),
+                    'fine_amount' => $fine,
+                    'returned_to' => auth()->id(),
+                    'condition_at_return' => $condition,
+                ]);
+
+                // The copy goes back on the shelf, or off it for good when lost / damaged.
+                // Set the copy first so the quantity change below finds the copies already in line.
+                $gone = in_array($condition, ['lost', 'damaged'], true);
+                if ($locked->book_copy_id) {
+                    BookCopy::whereKey($locked->book_copy_id)->update(['status' => $gone ? $condition : BookCopy::AVAILABLE]);
+                }
+                if ($gone) {
+                    $book = Book::find($locked->book_id);
+                    if ($book && $book->quantity > 0) {
+                        $book->decrement('quantity');
+                    }
+                }
+
+                if ($fine > 0 && $locked->student_id) {
+                    try {
+                        $student = Student::find($locked->student_id);
+                        $bookObj = Book::find($locked->book_id);
+                        if ($student && $bookObj) {
+                            $currency = current_school()?->currency() ?? 'GHS';
+                            $smsMsg = $gone
+                                ? "{$student->full_name}, you have been charged {$currency} ".number_format($fine, 2)." for a {$condition} library book: {$bookObj->title}. Please settle with the library."
+                                : "{$student->full_name}, you have an overdue fine of {$currency} ".number_format($fine, 2)." for \"{$bookObj->title}\". Please settle with the library.";
+                            app(SmsService::class)->send($student->phone ?? '', $smsMsg, current_school());
+                        }
+                    } catch (\Throwable) { /* SMS failure must not abort the return */ }
+                }
+
+                $next = BookReservation::nextInQueue($locked->book_id);
+                if ($next) {
+                    $next->update(['status' => 'ready', 'notified_at' => now(), 'expires_at' => now()->addDays(3)]);
+                }
+
+                return ['borrowing' => $locked, 'fine' => $fine, 'reservation' => $next];
+            });
+        } catch (\RuntimeException) {
+            return ['success' => false, 'message' => 'Already returned (possibly by someone else just now).'];
+        }
+
+        app(AuditService::class)->log('book_borrowing.returned', $result['borrowing'], null, [
+            'fine_amount' => $result['fine'],
+            'condition_at_return' => $condition,
+        ]);
+
+        Cache::put("book_return_undo_{$borrowingId}", ['reservation_id' => $result['reservation']?->id], now()->addSeconds(self::UNDO_RETURN_WINDOW_SECONDS));
+
+        $currency = current_school()?->currency() ?? 'GHS';
+        $msg = $result['fine'] > 0 ? "Book returned. Fine: {$currency} ".number_format($result['fine'], 2) : 'Book returned successfully.';
+        if ($result['reservation']) {
+            $msg .= ' Next student in reservation queue has been notified.';
+        }
+
+        return ['success' => true, 'message' => $msg, 'borrowing' => $result['borrowing'], 'fine' => (float) $result['fine']];
+    }
+
+    /** Put a just-returned loan back out (wrong book clicked). */
+    public function undoReturn(BookBorrowing $borrowing): bool
+    {
+        $cacheKey = "book_return_undo_{$borrowing->id}";
+        $undoData = Cache::get($cacheKey);
+        if ($undoData === null || ! $borrowing->returned_date) {
+            return false;
+        }
+        if ($borrowing->fine_paid) {
+            return false; // money was taken on this return; reverse the payment first
+        }
+
+        DB::transaction(function () use ($borrowing, $undoData) {
+            $gone = in_array($borrowing->condition_at_return, ['lost', 'damaged'], true);
+            $borrowing->update(['returned_date' => null, 'fine_amount' => 0, 'returned_to' => null, 'condition_at_return' => null]);
+            if ($borrowing->book_copy_id) {
+                BookCopy::whereKey($borrowing->book_copy_id)->update(['status' => BookCopy::ON_LOAN]);
+            }
+            if ($gone) {
+                Book::find($borrowing->book_id)?->increment('quantity');
+            }
+            if ($undoData['reservation_id']) {
+                BookReservation::whereKey($undoData['reservation_id'])->update(['status' => 'waiting', 'notified_at' => null, 'expires_at' => null]);
+            }
+        });
+        Cache::forget($cacheKey);
+
+        return true;
+    }
+
+    public function waiveFine(BookBorrowing $borrowing, string $reason): array
+    {
+        return DB::transaction(function () use ($borrowing, $reason) {
+            $locked = BookBorrowing::whereKey($borrowing->id)->lockForUpdate()->first();
+            if (! $locked || $locked->fine_amount <= 0) {
+                return ['success' => false, 'message' => 'There is no fine on this loan.'];
+            }
+            if ($locked->fine_paid) {
+                return ['success' => false, 'message' => 'This fine has been paid. Reverse the payment first.'];
+            }
+            if ($locked->fine_waived) {
+                return ['success' => false, 'message' => 'This fine was already waived.'];
+            }
+            $locked->update(['fine_waived' => true, 'fine_waiver_reason' => $reason, 'fine_waived_at' => now(), 'fine_waived_by' => auth()->id()]);
+
+            return ['success' => true, 'message' => 'Fine waived.'];
+        });
+    }
+
+    /**
+     * Take payment for a fine: records who took it, how, and posts it to the
+     * school's income (Library Fines) with a receipt number.
+     *
+     * @return array{success: bool, message: string, payment?: FinancePayment}
+     */
+    public function payFine(BookBorrowing $borrowing, string $method = 'cash', ?string $reference = null, ?string $note = null): array
+    {
+        if (! array_key_exists($method, BookBorrowing::FINE_METHODS)) {
+            return ['success' => false, 'message' => 'Choose how the fine was paid.'];
+        }
         $school = current_school();
         $term = \App\Models\Term::where('is_active', true)->first();
-        if (!$term) return;
+        if (! $term) {
+            return ['success' => false, 'message' => 'Set the current term (Academic › Terms) before taking fine payments, so the money lands in the right term.'];
+        }
 
-        $category = FinanceCategory::firstOrCreate(
-            ['school_id' => $school->id, 'name' => 'Library Fines', 'type' => 'income'],
-            ['is_active' => true]
-        );
+        return DB::transaction(function () use ($borrowing, $method, $reference, $note, $school, $term) {
+            $locked = BookBorrowing::with(['book', 'student', 'staff'])->whereKey($borrowing->id)->lockForUpdate()->first();
+            if (! $locked || $locked->fine_amount <= 0) {
+                return ['success' => false, 'message' => 'There is no fine on this loan.'];
+            }
+            if ($locked->fine_paid) {
+                return ['success' => false, 'message' => 'This fine is already paid (receipt '.$locked->fine_receipt_number.').'];
+            }
+            if ($locked->fine_waived) {
+                return ['success' => false, 'message' => 'This fine was waived, so there is nothing to pay.'];
+            }
 
-        FinancePayment::create([
-            'school_id' => $school->id,
-            'finance_category_id' => $category->id,
-            'term_id' => $term->id,
-            'academic_year_id' => $term->academic_year_id,
-            'receipt_number' => 'LIB-' . str_pad($borrowing->id, 6, '0', STR_PAD_LEFT) . '-' . now()->format('His'),
-            'student_id' => $borrowing->student_id,
-            'payer_name' => $borrowing->student?->full_name ?? 'Student',
-            'amount' => $borrowing->fine_amount,
-            'payment_method' => 'cash',
-            'payment_date' => today(),
-            'notes' => "Library fine — {$borrowing->book?->title}",
-            'recorded_by' => auth()->id(),
-        ]);
+            $category = FinanceCategory::firstOrCreate(
+                ['school_id' => $school->id, 'name' => 'Library Fines', 'type' => 'income'],
+                ['is_active' => true]
+            );
+
+            // LIB-000123, then LIB-000123-2 if that payment was reversed and taken again.
+            $base = 'LIB-'.str_pad((string) $locked->id, 6, '0', STR_PAD_LEFT);
+            $earlier = FinancePayment::where(fn ($q) => $q->where('receipt_number', $base)->orWhere('receipt_number', 'like', $base.'-%'))->count();
+            $receipt = $earlier ? $base.'-'.($earlier + 1) : $base;
+
+            $payment = FinancePayment::create([
+                'school_id' => $school->id,
+                'finance_category_id' => $category->id,
+                'term_id' => $term->id,
+                'academic_year_id' => $term->academic_year_id,
+                'receipt_number' => $receipt,
+                'student_id' => $locked->student_id,
+                'staff_id' => $locked->staff_id,
+                'payer_name' => $locked->borrower_name !== '—' ? $locked->borrower_name : 'Library user',
+                'amount' => $locked->fine_amount,
+                'payment_method' => $method,
+                'payment_date' => today(),
+                'notes' => trim('Library fine — '.($locked->book?->title ?? 'book').($reference ? " · Ref {$reference}" : '').($note ? " · {$note}" : '')),
+                'recorded_by' => auth()->id(),
+            ]);
+
+            $locked->update([
+                'fine_paid' => true, 'finance_payment_id' => $payment->id, 'fine_receipt_number' => $receipt,
+                'fine_payment_method' => $method, 'fine_payment_reference' => $reference,
+                'fine_paid_at' => now(), 'fine_paid_by' => auth()->id(),
+            ]);
+
+            return ['success' => true, 'message' => 'Fine paid. Receipt '.$receipt.'.', 'payment' => $payment];
+        });
+    }
+
+    /** Undo a fine payment taken by mistake: the income entry is voided, the fine is owed again. */
+    public function reverseFinePayment(BookBorrowing $borrowing, string $reason): array
+    {
+        return DB::transaction(function () use ($borrowing, $reason) {
+            $locked = BookBorrowing::whereKey($borrowing->id)->lockForUpdate()->first();
+            if (! $locked || ! $locked->fine_paid) {
+                return ['success' => false, 'message' => 'This fine is not marked as paid.'];
+            }
+            if ($locked->finance_payment_id) {
+                FinancePayment::whereKey($locked->finance_payment_id)->whereNull('voided_at')
+                    ->update(['voided_at' => now(), 'voided_by' => auth()->id(), 'void_reason' => 'Library fine reversed: '.$reason]);
+            }
+            $receipt = $locked->fine_receipt_number;
+            $locked->update([
+                'fine_paid' => false, 'finance_payment_id' => null, 'fine_receipt_number' => null,
+                'fine_payment_method' => null, 'fine_payment_reference' => null, 'fine_paid_at' => null, 'fine_paid_by' => null,
+            ]);
+
+            return ['success' => true, 'message' => 'Payment reversed'.($receipt ? " (receipt {$receipt} voided)" : '').'. The fine is owed again.'];
+        });
     }
 
     public function checkChronicOverdue(int $studentId): void

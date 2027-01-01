@@ -144,6 +144,20 @@
                     </span>
                 </div>
 
+                <div x-show="loaded && libraryOwing.length > 0" x-cloak
+                     class="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+                    <p class="font-semibold"><span x-text="libraryOwing.length"></span> student(s) still owe the library (books out or fines unpaid).</p>
+                    <p class="mt-0.5" x-text="libraryOwing.slice(0, 8).join(', ') + (libraryOwing.length > 8 ? ' …' : '')"></p>
+                    <p class="mt-1">
+                        @if(current_school()?->getSetting('library_clearance_required', 'false') === 'true')
+                            Graduation is blocked until they are cleared.
+                        @else
+                            You can still graduate them; the library will keep the record.
+                        @endif
+                        <a href="{{ route('admin.library.clearance') }}" class="underline font-semibold">Open the clearance list</a>
+                    </p>
+                </div>
+
                 <div x-show="loaded && students.length > 0" x-cloak
                      class="rounded-xl border border-gray-200 dark:border-white/10 overflow-hidden">
                     <div class="bg-gray-50 dark:bg-white/[0.02] px-3 py-2 flex items-center justify-between border-b border-gray-200 dark:border-white/10">
@@ -253,6 +267,7 @@ function graduationManager() {
         academicYears: @json($academicYearsJs),
 
         students: [],
+        libraryOwing: [],
         loaded:   false,
         loading:  false,
 
@@ -270,6 +285,7 @@ function graduationManager() {
 
         resetPreview() {
             this.students = [];
+            this.libraryOwing = [];
             this.loaded   = false;
         },
 
@@ -292,6 +308,7 @@ function graduationManager() {
                 });
                 const data    = await res.json();
                 this.students = data.students || [];
+                this.libraryOwing = data.library_owing || [];
                 this.loaded   = true;
             } catch (e) {
                 this.students = [];

@@ -117,6 +117,11 @@ class Student extends Model
         return $this->hasOne(StudentEnrolment::class)->whereNull('left_at')->latestOfMany('enrolled_at');
     }
 
+    public function libraryBorrowings(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(BookBorrowing::class);
+    }
+
     public function guardians(): HasMany
     {
         return $this->hasMany(Guardian::class)->orderBy('priority');

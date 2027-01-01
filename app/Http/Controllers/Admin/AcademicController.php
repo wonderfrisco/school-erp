@@ -627,7 +627,12 @@ class AcademicController extends Controller
             ->orderBy('full_name')
             ->get(['id', 'full_name', 'index_number', 'academic_year_id']);
 
-        return response()->json(['students' => $students, 'count' => $students->count()]);
+        $owed = app(\App\Services\LibraryClearanceService::class)->outstanding($students->pluck('id'));
+
+        return response()->json([
+            'students' => $students, 'count' => $students->count(),
+            'library_owing' => $students->filter(fn ($s) => $owed->has($s->id))->pluck('full_name')->values(),
+        ]);
     }
 
     /**
@@ -814,7 +819,12 @@ class AcademicController extends Controller
             ->orderBy('full_name')
             ->get(['id', 'full_name', 'index_number', 'academic_year_id']);
 
-        return response()->json(['students' => $students, 'count' => $students->count()]);
+        $owed = app(\App\Services\LibraryClearanceService::class)->outstanding($students->pluck('id'));
+
+        return response()->json([
+            'students' => $students, 'count' => $students->count(),
+            'library_owing' => $students->filter(fn ($s) => $owed->has($s->id))->pluck('full_name')->values(),
+        ]);
     }
 
     public function executeGraduation(Request $request)
@@ -843,6 +853,15 @@ class AcademicController extends Controller
 
         if ($students->isEmpty()) {
             return back()->with('info', 'No active students match the selected criteria.');
+        }
+
+        // Library clearance: books still out or fines unpaid.
+        $clearance = app(\App\Services\LibraryClearanceService::class);
+        $owing = $students->whereIn('id', $clearance->outstanding($students->pluck('id'))->keys()->all());
+        if ($owing->isNotEmpty() && $clearance->required()) {
+            $names = $owing->take(5)->pluck('full_name')->implode(', ').($owing->count() > 5 ? ' and '.($owing->count() - 5).' more' : '');
+
+            return back()->withErrors(['class_id' => "{$owing->count()} student(s) in {$class->name} still owe the library ({$names}). Clear them at Library › Clearance first, or turn off the clearance rule in Library settings."]);
         }
 
         DB::transaction(function () use ($students, $gradYear, $class, $fromYear) {
@@ -876,6 +895,9 @@ class AcademicController extends Controller
         $count = $students->count();
         $msg   = "{$count} student" . ($count !== 1 ? 's' : '') . " graduated from {$class->name}.";
         $msg  .= ' They are now alumni and have been invited to the alumni portal.';
+        if ($owing->isNotEmpty()) {
+            $msg .= " Note: {$owing->count()} of them still owe the library — see Library › Clearance.";
+        }
         return back()->with('success', $msg);
     }
 }

@@ -205,7 +205,7 @@ class LibraryController extends Controller {
                 'author' => $author,
                 'isbn' => $row['isbn'] ?? null,
                 'category' => $category !== '' ? $category : null,
-                'quantity' => max(1, (int) ($row['quantity'] ?? 1)),
+                'quantity' => max(1, min(500, (int) ($row['quantity'] ?? 1))),
                 'shelf_location' => $row['shelf_location'] ?? null,
                 'publisher' => $row['publisher'] ?? null,
                 'year_published' => $row['year_published'] ?? null,
@@ -433,10 +433,14 @@ class LibraryController extends Controller {
         $this->authorize('issue_books');
         $request->validate(['barcode' => 'required|string']);
 
-        $borrowing = BookBorrowing::whereNull('returned_date')
-            ->whereHas('book', fn($b) => $b->where('barcode', $request->barcode))
-            ->with(['book', 'student', 'staff'])
-            ->first();
+        // A copy label finds that copy's loan; a title barcode finds the oldest open loan of the title.
+        $found = app(\App\Services\BookCopyService::class)->resolve($request->barcode);
+        $borrowing = null;
+        if ($found['copy']) {
+            $borrowing = BookBorrowing::whereNull('returned_date')->where('book_copy_id', $found['copy']->id)->with(['book', 'student', 'staff'])->first();
+        } elseif ($found['book']) {
+            $borrowing = BookBorrowing::whereNull('returned_date')->where('book_id', $found['book']->id)->with(['book', 'student', 'staff'])->orderBy('due_date')->first();
+        }
 
         if (!$borrowing) {
             return response()->json(['found' => false]);
@@ -477,7 +481,7 @@ class LibraryController extends Controller {
         $data = $request->validate([
             'isbn' => 'nullable|string|max:20', 'title' => 'required|string|max:255',
             'author' => 'required|string|max:255', 'category' => 'nullable|string|max:100',
-            'quantity' => 'required|integer|min:1', 'shelf_location' => 'nullable|string|max:50',
+            'quantity' => 'required|integer|min:1|max:500', 'shelf_location' => 'nullable|string|max:50',
             'publisher' => 'nullable|string|max:255',
             'year_published' => 'nullable|integer|min:1800|max:' . date('Y'),
             'description' => 'nullable|string|max:1000',
@@ -508,7 +512,7 @@ class LibraryController extends Controller {
         $data = $request->validate([
             'isbn' => 'nullable|string|max:20', 'title' => 'required|string|max:255',
             'author' => 'required|string|max:255', 'category' => 'nullable|string|max:100',
-            'quantity' => 'required|integer|min:1', 'shelf_location' => 'nullable|string|max:50',
+            'quantity' => 'required|integer|min:1|max:500', 'shelf_location' => 'nullable|string|max:50',
             'publisher' => 'nullable|string|max:255',
             'year_published' => 'nullable|integer|min:1800|max:' . date('Y'),
             'description' => 'nullable|string|max:1000',
@@ -605,51 +609,22 @@ class LibraryController extends Controller {
         ]);
 
         $book = Book::findOrFail($data['book_id']);
-        if (!$book->is_available) {
-            return $this->respond($request, false, 'No copies available.');
-        }
+        $result = $this->library->lend($book, $data['borrower_type'], (int) $data['borrower_id'], $data['due_date'], null, $data['condition_at_issue'] ?? null);
 
-        if ($data['borrower_type'] === 'student') {
-            $check = $this->library->canBorrow($data['borrower_id']);
-            if (!$check['allowed']) {
-                return $this->respond($request, false, implode(' ', $check['errors']));
-            }
-        }
-
-        $school = current_school();
-        $maxDays = $book->max_borrow_days ?? $school?->getSetting('library_max_borrow_days', $school?->library_max_borrow_days ?? 14);
-        $maxDue = now()->addDays((int) $maxDays)->toDateString();
-        if ($data['due_date'] > $maxDue) {
-            return $this->respond($request, false, "Maximum borrow period is {$maxDays} days.");
-        }
-
-        BookBorrowing::create([
-            'school_id' => $school->id,
-            'book_id' => $data['book_id'],
-            'borrower_type' => $data['borrower_type'],
-            $data['borrower_type'] . '_id' => $data['borrower_id'],
-            'borrowed_date' => today(),
-            'due_date' => $data['due_date'],
-            'issued_by' => auth()->id(),
-            'condition_at_issue' => $data['condition_at_issue'] ?? 'good',
-        ]);
-
-        return $this->respond($request, true, 'Book issued successfully.');
+        return $this->respond($request, $result['success'], $result['message']);
     }
-
-    private const UNDO_RETURN_WINDOW_SECONDS = 60;
 
     public function returnBook(Request $request, BookBorrowing $borrowing) {
         $this->authorize('issue_books');
         $request->validate(['condition_at_return' => 'nullable|in:new,good,fair,damaged,lost']);
 
-        $result = $this->processReturn($borrowing->id, $request->condition_at_return);
+        $result = $this->library->returnBorrowing($borrowing->id, $request->condition_at_return);
         if (!$result['success']) {
             return $this->respond($request, false, $result['message']);
         }
 
         if ($request->wantsJson()) {
-            return response()->json(['success' => true, 'message' => $result['message'], 'borrowing_id' => $borrowing->id, 'undo_window' => self::UNDO_RETURN_WINDOW_SECONDS]);
+            return response()->json(['success' => true, 'message' => $result['message'], 'borrowing_id' => $borrowing->id, 'undo_window' => LibraryService::UNDO_RETURN_WINDOW_SECONDS]);
         }
         return back()->with('success', $result['message']);
     }
@@ -665,7 +640,7 @@ class LibraryController extends Controller {
         $returned = 0;
         $errors = [];
         foreach ($data['ids'] as $id) {
-            $result = $this->processReturn((int) $id, $data['condition_at_return'] ?? null);
+            $result = $this->library->returnBorrowing((int) $id, $data['condition_at_return'] ?? null);
             if ($result['success']) {
                 $returned++;
             } else {
@@ -682,110 +657,17 @@ class LibraryController extends Controller {
     }
 
     /**
-     * Core "return one borrowing" logic, shared by the single-row Return
-     * button and the bulk-return action. Transaction-safe against
-     * concurrent/double-submit returns via a row lock.
-     */
-    private function processReturn(int $borrowingId, ?string $condition): array
-    {
-        try {
-            $result = \Illuminate\Support\Facades\DB::transaction(function () use ($borrowingId, $condition) {
-                // Re-fetch under a row lock so two concurrent "Return" clicks (or a
-                // double-submit) can't both process the same borrowing.
-                $locked = BookBorrowing::whereKey($borrowingId)->lockForUpdate()->first();
-                if (!$locked || $locked->returned_date) {
-                    throw new \RuntimeException('ALREADY_RETURNED');
-                }
-
-                $fine = $this->library->calculateFine($locked, $condition);
-                $locked->update([
-                    'returned_date'       => today(),
-                    'fine_amount'         => $fine,
-                    'returned_to'         => auth()->id(),
-                    'condition_at_return' => $condition,
-                ]);
-
-                // Decrement copy count for lost or damaged-beyond-use returns
-                if (in_array($condition, ['lost', 'damaged'])) {
-                    $book = Book::find($locked->book_id);
-                    if ($book && $book->quantity > 0) {
-                        $book->decrement('quantity');
-                    }
-                }
-
-                // Fine notification via SMS
-                if ($fine > 0 && $locked->student_id) {
-                    try {
-                        $student  = \App\Models\Student::find($locked->student_id);
-                        $bookObj  = Book::find($locked->book_id);
-                        if ($student && $bookObj) {
-                            $currency = current_school()?->currency() ?? 'GHS';
-                            $smsMsg = in_array($condition, ['lost','damaged'])
-                                ? "{$student->full_name}, you have been charged {$currency} " . number_format($fine, 2) . " for a {$condition} library book: {$bookObj->title}. Please settle with the library."
-                                : "{$student->full_name}, you have an overdue fine of {$currency} " . number_format($fine, 2) . " for \"{$bookObj->title}\". Please settle with the library.";
-                            app(\App\Services\SmsService::class)->send($student->phone ?? '', $smsMsg, current_school());
-                        }
-                    } catch (\Throwable) { /* SMS failure must not abort return */ }
-                }
-
-                $next = BookReservation::nextInQueue($locked->book_id);
-                if ($next) {
-                    $next->update(['status' => 'ready', 'notified_at' => now(), 'expires_at' => now()->addDays(3)]);
-                }
-
-                return ['borrowing' => $locked, 'fine' => $fine, 'reservation' => $next];
-            });
-        } catch (\RuntimeException $e) {
-            return ['success' => false, 'message' => 'Already returned (possibly by someone else just now).'];
-        }
-
-        $this->audit->log('book_borrowing.returned', $result['borrowing'], null, [
-            'fine_amount'         => $result['fine'],
-            'condition_at_return' => $condition,
-        ]);
-
-        \Illuminate\Support\Facades\Cache::put(
-            "book_return_undo_{$borrowingId}",
-            ['reservation_id' => $result['reservation']?->id],
-            now()->addSeconds(self::UNDO_RETURN_WINDOW_SECONDS)
-        );
-
-        $currency = current_school()?->currency() ?? 'GHS';
-        $msg = $result['fine'] > 0 ? "Book returned. Fine: {$currency} " . number_format($result['fine'], 2) : 'Book returned successfully.';
-        if ($result['reservation']) $msg .= ' Next student in reservation queue has been notified.';
-
-        return ['success' => true, 'message' => $msg];
-    }
-
-    /**
-     * Reverse a return made within the last UNDO_RETURN_WINDOW_SECONDS —
-     * covers the "wrong book clicked" mistake at a busy circulation desk.
+     * Reverse a return made within the last minute — covers the "wrong book
+     * clicked" mistake at a busy circulation desk.
      */
     public function undoReturn(Request $request, BookBorrowing $borrowing) {
         $this->authorize('issue_books');
-        $cacheKey = "book_return_undo_{$borrowing->id}";
-        $undoData = \Illuminate\Support\Facades\Cache::get($cacheKey);
-
-        if ($undoData === null) {
+        if ($borrowing->fine_paid) {
+            return $this->respond($request, false, 'A fine was already paid on this return. Reverse the payment on the Fines page first.');
+        }
+        if (! $this->library->undoReturn($borrowing)) {
             return $this->respond($request, false, 'Undo window has expired.');
         }
-
-        \Illuminate\Support\Facades\DB::transaction(function () use ($borrowing, $undoData) {
-            $borrowing->update([
-                'returned_date' => null,
-                'fine_amount' => 0,
-                'returned_to' => null,
-                'condition_at_return' => null,
-            ]);
-
-            if ($undoData['reservation_id']) {
-                BookReservation::whereKey($undoData['reservation_id'])->update([
-                    'status' => 'waiting', 'notified_at' => null, 'expires_at' => null,
-                ]);
-            }
-        });
-
-        \Illuminate\Support\Facades\Cache::forget($cacheKey);
         $this->audit->log('book_borrowing.return_undone', $borrowing);
 
         return $this->respond($request, true, 'Return undone — book is active again.');
@@ -802,17 +684,53 @@ class LibraryController extends Controller {
 
     public function payFine(Request $request, BookBorrowing $borrowing) {
         $this->authorize('issue_books');
-        $this->library->payFine($borrowing);
-        $this->audit->log('book_borrowing.fine_paid', $borrowing, null, ['fine_amount' => $borrowing->fine_amount]);
-        return $this->respond($request, true, 'Fine marked as paid.');
+        $data = $request->validate([
+            'method' => 'nullable|in:'.implode(',', array_keys(BookBorrowing::FINE_METHODS)),
+            'reference' => 'nullable|string|max:100',
+            'note' => 'nullable|string|max:200',
+        ]);
+        $result = $this->library->payFine($borrowing, $data['method'] ?? 'cash', $data['reference'] ?? null, $data['note'] ?? null);
+        if ($result['success']) {
+            $this->audit->log('book_borrowing.fine_paid', $borrowing, null, ['fine_amount' => $borrowing->fine_amount, 'method' => $data['method'] ?? 'cash', 'receipt' => $result['payment']->receipt_number]);
+        }
+        if ($request->wantsJson()) {
+            return response()->json($result['success']
+                ? ['success' => true, 'message' => $result['message'], 'receipt_url' => route('admin.library.fine-receipt', $borrowing)]
+                : ['success' => false, 'message' => $result['message']], $result['success'] ? 200 : 422);
+        }
+
+        return $result['success'] ? redirect()->route('admin.library.fine-receipt', $borrowing) : back()->with('error', $result['message']);
+    }
+
+    public function reverseFinePayment(Request $request, BookBorrowing $borrowing) {
+        $this->authorize('manage_fines');
+        $data = $request->validate(['reason' => 'required|string|max:255']);
+        $receipt = $borrowing->fine_receipt_number;
+        $result = $this->library->reverseFinePayment($borrowing, $data['reason']);
+        if ($result['success']) {
+            $this->audit->log('book_borrowing.fine_payment_reversed', $borrowing, null, ['receipt' => $receipt, 'reason' => $data['reason'], 'fine_amount' => $borrowing->fine_amount]);
+        }
+
+        return $this->respond($request, $result['success'], $result['message']);
+    }
+
+    public function fineReceipt(BookBorrowing $borrowing) {
+        $this->authorize('view_library');
+        abort_unless($borrowing->fine_paid && $borrowing->fine_receipt_number, 404);
+        $borrowing->load(['book', 'copy', 'student.class', 'staff', 'finePaidByUser']);
+
+        return view('admin.library.fine-receipt', ['b' => $borrowing, 'school' => current_school()]);
     }
 
     public function waiveFine(Request $request, BookBorrowing $borrowing) {
         $this->authorize('manage_fines');
         $request->validate(['reason' => 'required|string|max:255']);
-        $this->library->waiveFine($borrowing, $request->reason);
-        $this->audit->log('book_borrowing.fine_waived', $borrowing, null, ['reason' => $request->reason, 'fine_amount' => $borrowing->fine_amount]);
-        return $this->respond($request, true, 'Fine waived.');
+        $result = $this->library->waiveFine($borrowing, $request->reason);
+        if ($result['success']) {
+            $this->audit->log('book_borrowing.fine_waived', $borrowing, null, ['reason' => $request->reason, 'fine_amount' => $borrowing->fine_amount]);
+        }
+
+        return $this->respond($request, $result['success'], $result['message']);
     }
 
     public function studentHistory(Student $student) {
@@ -858,6 +776,13 @@ class LibraryController extends Controller {
 
     public function sendOverdueNotifications(Request $request) {
         $this->authorize('issue_books');
+        // Texts and emails to parents follow the same switch as the scheduled ones.
+        if (! config('school-erp.scheduler.message_parents')) {
+            return $this->respond($request, false, 'Messages to parents are switched off for this school, so no overdue notices were sent. Use the overdue list or the clearance list to follow up in person.');
+        }
+        if (! $request->boolean('confirm')) {
+            return $this->respond($request, false, 'Confirm before sending overdue notices to parents.');
+        }
         $sent = $this->library->sendOverdueNotifications();
         return $this->respond($request, true, "{$sent} overdue notification(s) sent to parents.");
     }
@@ -887,6 +812,7 @@ class LibraryController extends Controller {
             'library_max_renewals'          => $school?->getSetting('library_max_renewals', 2),
             'library_renew_days'            => $school?->getSetting('library_renew_days', 7),
             'library_block_on_unpaid_fine'  => $school?->getSetting('library_block_on_unpaid_fine', 'true'),
+            'library_clearance_required'    => $school?->getSetting('library_clearance_required', 'false'),
             'library_overdue_reminder_days' => $school?->getSetting('library_overdue_reminder_days', '3,7,14'),
         ];
         $currency = $school?->currency() ?? 'GHS';
@@ -912,6 +838,7 @@ class LibraryController extends Controller {
             'library_max_renewals' => 'required|integer|min:0|max:10',
             'library_renew_days' => 'required|integer|min:1|max:30',
             'library_block_on_unpaid_fine' => 'required|in:true,false',
+            'library_clearance_required' => 'nullable|in:true,false',
             'library_overdue_reminder_days' => ['nullable', 'string', function ($attribute, $value, $fail) {
                 if ($value === '' || $value === null) return;
                 foreach (explode(',', $value) as $part) {
@@ -924,6 +851,7 @@ class LibraryController extends Controller {
             }],
         ]);
 
+        $data['library_clearance_required'] = $data['library_clearance_required'] ?? 'false';
         $before = [];
         foreach ($data as $key => $value) {
             $before[$key] = $school->getSetting($key);
@@ -953,11 +881,11 @@ class LibraryController extends Controller {
 
     private function finesTabQuery(string $tab)
     {
-        $query = BookBorrowing::with(['book', 'student', 'staff'])->where('fine_amount', '>', 0);
+        $query = BookBorrowing::with(['book', 'student', 'staff', 'finePaidByUser:id,name', 'fineWaivedByUser:id,name'])->where('fine_amount', '>', 0);
 
         return match ($tab) {
-            'collected' => $query->where('fine_paid', true)->orderByDesc('updated_at'),
-            'waived' => $query->where('fine_waived', true)->orderByDesc('updated_at'),
+            'collected' => $query->where('fine_paid', true)->orderByDesc('fine_paid_at')->orderByDesc('updated_at'),
+            'waived' => $query->where('fine_waived', true)->orderByDesc('fine_waived_at')->orderByDesc('updated_at'),
             default => $query->where('fine_paid', false)->where('fine_waived', false)->orderByDesc('fine_amount'),
         };
     }
@@ -971,6 +899,7 @@ class LibraryController extends Controller {
                 $term = $request->search;
                 $q->where(function ($q2) use ($term) {
                     $q2->whereHas('book', fn($b) => $b->where('title', 'like', "%{$term}%"))
+                       ->orWhere('fine_receipt_number', 'like', "%{$term}%")
                        ->orWhereHas('student', fn($s) => $s->where('full_name', 'like', "%{$term}%"))
                        ->orWhereHas('staff', fn($s) => $s->where('full_name', 'like', "%{$term}%"));
                 });
@@ -1250,7 +1179,6 @@ class LibraryController extends Controller {
             return $this->respond($request, false, "Only {$available} copies available, but {$requested} student(s) selected.");
         }
 
-        $school = current_school();
         $issued = 0;
         $skipped = [];
 
@@ -1263,15 +1191,11 @@ class LibraryController extends Controller {
                 continue;
             }
 
-            BookBorrowing::create([
-                'school_id' => $school->id,
-                'book_id' => $book->id,
-                'borrower_type' => 'student',
-                'student_id' => $studentId,
-                'borrowed_date' => today(),
-                'due_date' => $data['due_date'],
-                'issued_by' => auth()->id(),
-            ]);
+            $lent = $this->library->lend($book, 'student', (int) $studentId, $data['due_date'], null, null, false);
+            if (! $lent['success']) {
+                $skipped[] = ['id' => $studentId, 'name' => $students[$studentId] ?? "#{$studentId}", 'reason' => $lent['message']];
+                continue;
+            }
             $issued++;
         }
 

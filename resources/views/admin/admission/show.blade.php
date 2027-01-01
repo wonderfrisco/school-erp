@@ -969,6 +969,16 @@
                 </div>
             </div>
 
+            @if(!empty($libraryOwed))
+            <div class="mx-5 mt-3 rounded-xl border px-3 py-2.5 text-xs {{ $libraryClearanceRequired ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300' : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300' }}">
+                <p class="font-semibold">Library: {{ $libraryOwed }}.</p>
+                <p class="mt-0.5">
+                    {{ $libraryClearanceRequired ? 'This student must be cleared by the library before they can leave.' : 'You can still continue; the library keeps the record.' }}
+                    @can('view_library')<a href="{{ route('admin.library.student-history', $student) }}" class="underline font-semibold">See their library record</a>@endcan
+                </p>
+            </div>
+            @endif
+
             {{-- Graduate fields --}}
             <div x-show="deactivateType === 'graduate'" class="px-5 pt-3 pb-2 space-y-3">
                 <div>

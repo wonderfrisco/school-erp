@@ -22,12 +22,17 @@
                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 Export
             </a>
+            <a href="{{ route('admin.library.clearance.print', ['type' => 'owing']) }}" target="_blank" class="inline-flex items-center gap-1.5 text-sm font-semibold px-3.5 py-2 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-gray-300 transition-colors shadow-sm">Print recall list</a>
             @can('issue_books')
+            @if(config('school-erp.scheduler.message_parents'))
             <button type="button" @click="notifyAll()" :disabled="notifying" class="inline-flex items-center gap-1.5 text-sm font-bold px-4 py-2 rounded-xl text-white shadow-sm disabled:opacity-60" style="background:linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 70%, white))">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
-                <span x-show="!notifying">Notify All</span>
+                <span x-show="!notifying">Text parents</span>
                 <span x-show="notifying">Sending…</span>
             </button>
+            @else
+            <span title="Texts and emails to parents are switched off for this school." class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-gray-100 dark:bg-white/5 text-gray-400 cursor-not-allowed">Parent texts off</span>
+            @endif
             @endcan
         </div>
     </div>
@@ -79,12 +84,19 @@ function overduePage() {
         refresh() {
             this.applyFilters();
         },
-        notifyAll() {
+        async notifyAll() {
+            const ok = await window._showModal({
+                title: 'Text and email parents?',
+                text: 'This sends an overdue notice to the parents/guardians of every student with an overdue book (up to 50 loans, each only once). Messages cost SMS credit and cannot be recalled.',
+                confirmText: 'Yes, send notices',
+                danger: true,
+            });
+            if (!ok) return;
             this.notifying = true;
             fetch('{{ route('admin.library.overdue.notify') }}', {
                 method: 'POST',
                 headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: `_token={{ csrf_token() }}`,
+                body: `_token={{ csrf_token() }}&confirm=1`,
             })
                 .then(async r => ({ ok: r.ok, data: await r.json() }))
                 .then(({ ok, data }) => {

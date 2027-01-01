@@ -1022,7 +1022,7 @@ $f = function (string $title, array $links): string {
     @php $libOpen = $is('admin.library'); @endphp
     <div x-data="{ open: {{ $libOpen ? 'true' : 'false' }} }">
         <button @click="open=!open" class="nav-item {{ $libOpen ? 'active' : '' }}"
-            data-flyout="{{ $f('Library', ['Books' => route('admin.library.books'), 'Issue Book' => route('admin.library.issue'), 'Return Book' => route('admin.library.return-form')]) }}">
+            data-flyout="{{ $f('Library', ['Books' => route('admin.library.books'), 'Lending Desk' => route('admin.library.desk'), 'Issue Book' => route('admin.library.issue'), 'Return Book' => route('admin.library.return-form'), 'Clearance' => route('admin.library.clearance')]) }}">
             <div class="nav-icon {{ $ic['indigo'] }}">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -1041,6 +1041,7 @@ $f = function (string $title, array $links): string {
         <div x-show="open" x-collapse class="nav-sub-group mt-0.5 space-y-0.5">
             <a href="{{ route('admin.library.books') }}" class="nav-sub-item {{ $is('admin.library.books') ? 'active' : '' }}">Books</a>
             @can('issue_books')
+            <a href="{{ route('admin.library.desk') }}" class="nav-sub-item {{ $is('admin.library.desk') ? 'active' : '' }}">Lending Desk</a>
             <a href="{{ route('admin.library.issue') }}" class="nav-sub-item {{ $is('admin.library.issue') ? 'active' : '' }}">Issue Book</a>
             <a href="{{ route('admin.library.return-form') }}" class="nav-sub-item {{ $is('admin.library.return-form') ? 'active' : '' }}">Return Book</a>
             @endcan
@@ -1053,6 +1054,7 @@ $f = function (string $title, array $links): string {
                 @if($libUnpaidFines > 0)<span class="nav-badge" style="background:rgba(245,158,11,.85)">{{ $libUnpaidFines }}</span>@endif
             </a>
             <a href="{{ route('admin.library.reservations') }}" class="nav-sub-item {{ $is('admin.library.reservations') ? 'active' : '' }}">Reservations</a>
+            <a href="{{ route('admin.library.clearance') }}" class="nav-sub-item {{ $is('admin.library.clearance') ? 'active' : '' }}">Clearance</a>
             @can('issue_books')
             <a href="{{ route('admin.library.bulk-issue') }}" class="nav-sub-item {{ $is('admin.library.bulk-issue') ? 'active' : '' }}">Bulk Issue</a>
             @endcan

@@ -24,12 +24,14 @@
         </div>
         <div class="flex items-center gap-2">
             @can('issue_books')
-            <a href="{{ route('admin.library.issue') }}" class="btn-primary text-sm">
-                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                Issue Book
+            <a href="{{ route('admin.library.desk') }}" class="btn-primary text-sm">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h1v12H4zM8 6h1v12H8zm4 0h2v12h-2zm5 0h1v12h-1zm3 0h1v12h-1z"/></svg>
+                Lending desk
             </a>
+            <a href="{{ route('admin.library.issue') }}" class="btn-secondary text-sm">Issue Book</a>
             <a href="{{ route('admin.library.return-form') }}" class="btn-secondary text-sm">Return Book</a>
             @endcan
+            <a href="{{ route('admin.library.clearance') }}" class="btn-secondary text-sm">Clearance</a>
         </div>
     </div>
 
@@ -103,12 +105,7 @@
                     <h3 class="text-sm font-bold text-gray-900 dark:text-white">Overdue Books ({{ $overdue }})</h3>
                 </div>
                 <div class="flex items-center gap-3">
-                    @can('issue_books')
-                    <form method="POST" action="{{ route('admin.library.overdue.notify') }}">
-                        @csrf
-                        <button type="submit" class="text-[11px] font-semibold text-red-500 hover:text-red-600">Notify All →</button>
-                    </form>
-                    @endcan
+                    <a href="{{ route('admin.library.clearance.print', ['type' => 'owing']) }}" target="_blank" class="text-[11px] font-semibold text-red-500 hover:text-red-600">Print recall list →</a>
                     <a href="{{ route('admin.library.overdue') }}" class="text-[11px] font-semibold text-primary-600 hover:underline">View all →</a>
                 </div>
             </div>

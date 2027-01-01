@@ -33,6 +33,10 @@
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M12 12v9m0-9l-3 3m3-3l3 3"/></svg>
                 <span class="hidden sm:inline">Import</span>
             </button>
+            <a href="{{ route('admin.library.books.labels') }}" target="_blank" title="Print barcode labels for copies that don't have one yet" class="inline-flex items-center gap-1.5 text-sm font-semibold px-3.5 py-2 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-gray-300 transition-colors shadow-sm">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h1v12H4zM8 6h1v12H8zm4 0h2v12h-2zm5 0h1v12h-1zm3 0h1v12h-1z"/></svg>
+                <span class="hidden sm:inline">Labels</span>
+            </a>
             <button @click="openAdd()" class="inline-flex items-center gap-1.5 text-sm font-bold px-4 py-2 rounded-xl text-white shadow-sm" style="background:linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 70%, white))">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Add Book
@@ -99,6 +103,9 @@
             </select>
             <button type="button" @click="bulkSetCategory()" :disabled="!bulkCategoryValue" class="btn-secondary text-sm disabled:opacity-50">Apply</button>
         </div>
+        @can('manage_books')
+        <button type="button" @click="printLabelsSelected()" class="btn-secondary text-sm">Print labels</button>
+        @endcan
         <button type="button" @click="bulkDelete()" class="inline-flex items-center gap-1.5 text-sm font-bold px-3.5 py-2 rounded-xl bg-red-500 hover:bg-red-600 text-white shadow-sm transition-colors">
             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
             Delete Selected
@@ -131,13 +138,22 @@
                 </div>
                 <div class="flex-1 min-w-0">
                     <h3 class="text-sm font-bold text-gray-900 dark:text-white">Add Book</h3>
-                    <p class="text-[11px] text-gray-400 mt-0.5">Accession number and barcode are generated automatically.</p>
+                    <p class="text-[11px] text-gray-400 mt-0.5">Scan the ISBN to fill in the details. Every copy gets its own accession number and barcode.</p>
                 </div>
                 <button @click="addOpen=false" class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex-shrink-0">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
             <form @submit.prevent="submitAdd()" class="flex-1 overflow-y-auto p-5 space-y-5">
+                <div x-show="isbnMatch" x-cloak class="rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+                    <p class="font-semibold">This ISBN is already in the catalogue: <span x-text="isbnMatch?.title"></span> (<span x-text="isbnMatch?.quantity"></span> copies).</p>
+                    <div class="flex items-center gap-2 mt-2">
+                        <span>Add</span>
+                        <input type="number" min="1" max="200" x-model.number="isbnAddCount" class="form-input text-xs py-1 w-16">
+                        <span>more copies to it instead?</span>
+                        <button type="button" @click="addCopiesToMatch()" class="text-[11px] font-bold px-3 py-1 rounded-lg bg-amber-600 text-white">Add copies</button>
+                    </div>
+                </div>
                 <div>
                     <p class="text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-2">Basic Info</p>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -154,7 +170,10 @@
                                 ISBN
                                 <span x-show="isbnFetching" class="text-indigo-500 text-[9px] font-bold">Fetching…</span>
                             </label>
-                            <input type="text" x-model="addBook.isbn" maxlength="20" @blur="fetchIsbn('add')" class="form-input w-full text-sm" placeholder="Auto-fills from OpenLibrary">
+                            <div class="flex gap-1.5">
+                                <input type="text" x-ref="addIsbn" x-model="addBook.isbn" maxlength="20" @blur="fetchIsbn('add')" @keydown.enter.prevent="fetchIsbn('add')" class="form-input w-full text-sm" placeholder="Scan or type — fills the rest">
+                                <button type="button" @click="openIsbnScan()" title="Scan the barcode on the back cover" class="btn-secondary text-xs px-2.5 whitespace-nowrap">Scan</button>
+                            </div>
                         </div>
                         <div class="space-y-1">
                             <label class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Category</label>
@@ -166,8 +185,9 @@
                             </select>
                         </div>
                         <div class="space-y-1">
-                            <label class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Quantity <span class="text-red-500">*</span></label>
-                            <input type="number" x-model.number="addBook.quantity" min="1" required class="form-input w-full text-sm">
+                            <label class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Copies <span class="text-red-500">*</span></label>
+                            <input type="number" x-model.number="addBook.quantity" min="1" max="500" required class="form-input w-full text-sm">
+                            <p class="text-[10px] text-gray-400">Each copy gets its own barcode label.</p>
                         </div>
                         <div class="space-y-1">
                             <label class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Shelf Location</label>
@@ -224,6 +244,7 @@
             </form>
             <div class="flex gap-3 justify-end p-4 border-t border-gray-100 dark:border-white/[0.06] flex-shrink-0">
                 <button type="button" @click="addOpen=false" class="btn-secondary text-sm">Cancel</button>
+                <button type="button" @click="submitAdd(true)" :disabled="saving" class="btn-secondary text-sm disabled:opacity-60" title="Save, then scan the next book">Save &amp; scan next</button>
                 <button type="button" @click="submitAdd()" :disabled="saving" class="btn-primary text-sm disabled:opacity-60">
                     <span x-show="!saving">Add Book</span>
                     <span x-show="saving">Saving…</span>
@@ -406,6 +427,73 @@
     </div>
     @endcan
 
+    {{-- ISBN camera scan --}}
+    <div class="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center p-4" x-show="isbnScanOpen" x-cloak @keydown.escape.window="closeIsbnScan()">
+        <div class="bg-white dark:bg-gray-800 rounded-2xl w-full max-w-md overflow-hidden">
+            <div class="px-4 py-3 flex items-center justify-between border-b border-gray-100 dark:border-white/[0.06]">
+                <p class="text-sm font-bold text-gray-900 dark:text-white">Point the camera at the ISBN barcode</p>
+                <button type="button" @click="closeIsbnScan()" class="text-gray-400 hover:text-gray-700">✕</button>
+            </div>
+            <div class="relative bg-black aspect-video"><video x-ref="isbnVideo" class="w-full h-full object-cover" muted playsinline></video><div class="absolute inset-x-8 top-1/2 h-0.5 bg-red-500/70"></div></div>
+            <p class="px-4 py-3 text-xs" :class="isbnScanErr ? 'text-red-600' : 'text-gray-500'" x-text="isbnScanErr || 'The barcode on the back cover starting 978 or 979. Hold it flat and steady.'"></p>
+        </div>
+    </div>
+
+    {{-- Copies drawer --}}
+    <div class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50" x-show="copies.open" x-cloak x-transition.opacity @click="copies.open=false"></div>
+    <div class="fixed inset-y-0 right-0 w-[92%] sm:w-[32rem] bg-white dark:bg-gray-800 shadow-2xl flex flex-col z-50 rounded-l-2xl overflow-hidden" x-show="copies.open" x-cloak
+         x-transition:enter="transition ease-out duration-300" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+         x-transition:leave="transition ease-in duration-200" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full">
+        <div class="p-5 border-b border-gray-100 dark:border-white/[0.06] flex items-start gap-3">
+            <div class="flex-1 min-w-0">
+                <h3 class="text-sm font-bold text-gray-900 dark:text-white truncate" x-text="copies.book?.title || 'Copies'"></h3>
+                <p class="text-[11px] text-gray-400"><span x-text="copies.book?.quantity ?? 0"></span> usable copies · each has its own label</p>
+            </div>
+            <button @click="copies.open=false" class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100">✕</button>
+        </div>
+        @can('manage_books')
+        <div class="px-5 py-3 border-b border-gray-100 dark:border-white/[0.06] flex flex-wrap items-center gap-2 text-sm">
+            <span class="text-gray-500">Add</span>
+            <input type="number" min="1" max="200" x-model.number="copies.add" class="form-input text-sm py-1 w-20">
+            <span class="text-gray-500">copies</span>
+            <button type="button" @click="addCopies()" :disabled="copies.busy" class="btn-primary text-xs disabled:opacity-50">Add</button>
+            <div class="flex-1"></div>
+            <a :href="copiesLabelUrl(false)" target="_blank" class="btn-secondary text-xs">Print new labels</a>
+            <a :href="copiesLabelUrl(true)" target="_blank" class="btn-secondary text-xs">Print all</a>
+        </div>
+        @endcan
+        <div class="flex-1 overflow-y-auto">
+            <p x-show="copies.loading" class="p-5 text-sm text-gray-400">Loading…</p>
+            <table class="school-table" x-show="!copies.loading">
+                <thead><tr><th>Copy</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                    <template x-for="c in copies.rows" :key="c.id">
+                        <tr>
+                            <td>
+                                <p class="text-sm font-mono font-semibold text-gray-900 dark:text-white" x-text="c.accession"></p>
+                                <p class="text-[10px] text-gray-400 font-mono" x-text="c.barcode + (c.labelled ? '' : ' · label not printed')"></p>
+                            </td>
+                            <td class="text-xs">
+                                <span class="font-semibold" :class="{ 'text-emerald-600': c.status === 'available', 'text-indigo-600': c.status === 'on_loan', 'text-red-600': c.status === 'lost' || c.status === 'damaged', 'text-gray-400': c.status === 'withdrawn' }" x-text="c.status_label"></span>
+                                <p x-show="c.borrower" class="text-[10px] text-gray-400" x-text="c.borrower + ' · due ' + c.due"></p>
+                                <p x-show="c.notes && !c.borrower" class="text-[10px] text-gray-400" x-text="c.notes"></p>
+                            </td>
+                            <td class="text-right">
+                                @can('manage_books')
+                                <select x-show="c.status !== 'on_loan'" @change="setCopyStatus(c, $event.target.value); $event.target.value = ''" class="form-input text-[11px] py-1">
+                                    <option value="">Change…</option>
+                                    <template x-for="(label, key) in copies.statuses" :key="key"><option :value="key" x-show="key !== c.status" x-text="label"></option></template>
+                                </select>
+                                @endcan
+                            </td>
+                        </tr>
+                    </template>
+                    <tr x-show="!copies.rows.length && !copies.loading"><td colspan="3" class="text-center text-sm text-gray-400 py-8">No copies.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
     {{-- Import modal --}}
     <div x-show="importOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4">
         <div class="fixed inset-0 bg-black/50 backdrop-blur-sm" @click="importOpen=false"></div>
@@ -564,6 +652,7 @@
     </div>
 </div>
 
+@include('admin.library._scanner-js')
 <script>
 function bookCatalog() {
     return {
@@ -599,27 +688,120 @@ function bookCatalog() {
         selectedIds: new Set(),
         bulkCategoryValue: '',
         isbnFetching: false,
+        isbnMatch: null,
+        isbnAddCount: 1,
+        isbnScanOpen: false,
+        isbnScanErr: '',
+        isbnScanner: null,
+        copies: { open: false, loading: false, busy: false, book: null, rows: [], statuses: {}, add: 1 },
+        async openIsbnScan() {
+            this.isbnScanErr = ''; this.isbnScanOpen = true;
+            await this.$nextTick();
+            this.isbnScanner = this.isbnScanner || libScanner();
+            try {
+                await this.isbnScanner.start(this.$refs.isbnVideo, code => {
+                    const digits = code.replace(/[^0-9X]/gi, '');
+                    if (digits.length !== 10 && digits.length !== 13) { this.isbnScanErr = 'That was not an ISBN (' + code + '). Try the other barcode.'; return; }
+                    this.closeIsbnScan();
+                    this.addBook.isbn = digits;
+                    this.fetchIsbn('add');
+                });
+            } catch (e) { this.isbnScanErr = e.message; }
+        },
+        closeIsbnScan() { this.isbnScanner?.stop(); this.isbnScanOpen = false; },
+        async checkIsbnExists(isbn) {
+            try {
+                const r = await fetch(`{{ route('admin.library.books.isbn-check') }}?isbn=${encodeURIComponent(isbn)}`, { headers: { 'Accept': 'application/json' } });
+                this.isbnMatch = r.ok ? ((await r.json()).book || null) : null;
+                this.isbnAddCount = 1;
+            } catch (e) { this.isbnMatch = null; }
+        },
+        async addCopiesToMatch() {
+            if (!this.isbnMatch) return;
+            const ok = await this.postCopies(this.isbnMatch.id, this.isbnAddCount);
+            if (ok) { this.isbnMatch = null; this.addBook = this.blankBook(); this.refresh(); this.$nextTick(() => this.$refs.addIsbn?.focus()); }
+        },
+        async postCopies(bookId, count) {
+            const r = await fetch(`{{ url('admin/library/books') }}/${bookId}/copies`, {
+                method: 'POST',
+                headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                body: JSON.stringify({ count }),
+            }).catch(() => null);
+            const d = r ? await r.json().catch(() => ({})) : {};
+            window._toast(d.message || (r?.ok ? 'Copies added.' : 'Could not add copies.'), r?.ok ? 'success' : 'error');
+            return !!r?.ok;
+        },
+        async openCopies(bookId) {
+            this.copies = { ...this.copies, open: true, loading: true, rows: [], book: null, add: 1 };
+            const r = await fetch(`{{ url('admin/library/books') }}/${bookId}/copies`, { headers: { 'Accept': 'application/json' } }).catch(() => null);
+            if (!r?.ok) { this.copies.loading = false; window._toast('Could not load the copies.', 'error'); return; }
+            const d = await r.json();
+            this.copies = { ...this.copies, loading: false, book: d.book, rows: d.copies, statuses: d.statuses };
+        },
+        async addCopies() {
+            if (!this.copies.book) return;
+            this.copies.busy = true;
+            const ok = await this.postCopies(this.copies.book.id, this.copies.add || 1);
+            this.copies.busy = false;
+            if (ok) { this.openCopies(this.copies.book.id); this.refresh(); }
+        },
+        async setCopyStatus(c, status) {
+            if (!status) return;
+            let notes = null;
+            if (status !== 'available') {
+                notes = prompt('Note (optional) — e.g. "water damage", "not found at stock check":', '');
+                if (notes === null) return;
+            }
+            const r = await fetch(`{{ url('admin/library/copies') }}/${c.id}`, {
+                method: 'PUT',
+                headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                body: JSON.stringify({ status, notes }),
+            }).catch(() => null);
+            const d = r ? await r.json().catch(() => ({})) : {};
+            window._toast(d.message || 'Could not change the copy.', r?.ok ? 'success' : 'error');
+            if (r?.ok) { this.openCopies(this.copies.book.id); this.refresh(); }
+        },
+        copiesLabelUrl(all) {
+            if (!this.copies.book) return '#';
+            return `{{ route('admin.library.books.labels') }}?book_ids[]=${this.copies.book.id}&only_new=${all ? 0 : 1}`;
+        },
+        printLabelsSelected() {
+            const ids = [...this.selectedIds];
+            if (!ids.length) return;
+            window.open(`{{ route('admin.library.books.labels') }}?only_new=0&` + ids.map(i => 'book_ids[]=' + i).join('&'), '_blank');
+        },
         blankBook() {
             return { title: '', author: '', isbn: '', category: '', quantity: 1, shelf_location: '', publisher: '', year_published: '', max_borrow_days: '', description: '', acquisition_date: '', acquisition_cost: '', replacement_cost: '', vendor: '' };
         },
         async fetchIsbn(target) {
-            const isbn = (target === 'add' ? this.addBook.isbn : this.editBook.isbn).replace(/[^0-9X]/gi, '');
+            const isbn = ((target === 'add' ? this.addBook.isbn : this.editBook.isbn) || '').replace(/[^0-9X]/gi, '');
             if (isbn.length !== 10 && isbn.length !== 13) return;
+            if (target === 'add') this.checkIsbnExists(isbn);
+            const book = target === 'add' ? this.addBook : this.editBook;
+            const fill = (d) => {
+                if (!book.title && d.title) book.title = d.title;
+                if (!book.author && d.author) book.author = d.author;
+                if (!book.publisher && d.publisher) book.publisher = d.publisher;
+                if (!book.year_published && d.year) book.year_published = d.year;
+                if (!book.description && d.description) book.description = String(d.description).slice(0, 1000);
+            };
             this.isbnFetching = true;
+            let found = false;
+            // Open Library first, then Google Books (better for some African and school titles)
             try {
                 const r = await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`);
-                const json = await r.json();
-                const key = `ISBN:${isbn}`;
-                if (!json[key]) { this.isbnFetching = false; return; }
-                const d = json[key];
-                const book = target === 'add' ? this.addBook : this.editBook;
-                if (!book.title && d.title) book.title = d.title;
-                if (!book.author && d.authors?.[0]?.name) book.author = d.authors[0].name;
-                if (!book.publisher && d.publishers?.[0]?.name) book.publisher = d.publishers[0].name;
-                if (!book.year_published && d.publish_date) book.year_published = parseInt(d.publish_date.slice(-4)) || '';
-                window._toast('ISBN data filled in from OpenLibrary.', 'success');
+                const d = (await r.json())[`ISBN:${isbn}`];
+                if (d) { found = true; fill({ title: d.title, author: d.authors?.[0]?.name, publisher: d.publishers?.[0]?.name, year: parseInt((d.publish_date || '').slice(-4)) || '' }); }
             } catch {}
+            if (!found || !book.author) {
+                try {
+                    const r = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`);
+                    const v = (await r.json()).items?.[0]?.volumeInfo;
+                    if (v) { found = true; fill({ title: v.title, author: v.authors?.[0], publisher: v.publisher, year: parseInt((v.publishedDate || '').slice(0, 4)) || '', description: v.description }); }
+                } catch {}
+            }
             this.isbnFetching = false;
+            window._toast(found ? 'Book details filled in from the ISBN. Check them before saving.' : 'No details found for that ISBN — type the title and author.', found ? 'success' : 'info');
         },
         get statCards() {
             return [
@@ -650,6 +832,7 @@ function bookCatalog() {
         },
         openAdd() {
             this.addBook = this.blankBook();
+            this.isbnMatch = null;
             this.addOpen = true;
         },
         openEdit(book) {
@@ -768,7 +951,7 @@ function bookCatalog() {
         refresh() {
             this.applyFilters();
         },
-        submitAdd() {
+        submitAdd(next = false) {
             this.saving = true;
             const fd = new FormData();
             Object.entries(this.addBook).forEach(([k, v]) => fd.append(k, v ?? ''));
@@ -787,9 +970,17 @@ function bookCatalog() {
                         window._toast(data.message || Object.values(data.errors ?? {})[0]?.[0] || 'Could not add book.', 'error');
                         return;
                     }
-                    this.addOpen = false;
                     window._toast(data.message, 'success');
                     this.refresh();
+                    if (next) {
+                        const keep = { category: this.addBook.category, shelf_location: this.addBook.shelf_location, vendor: this.addBook.vendor, acquisition_date: this.addBook.acquisition_date };
+                        this.addBook = { ...this.blankBook(), ...keep };
+                        this.isbnMatch = null;
+                        if (this.$refs.addCoverImage) this.$refs.addCoverImage.value = '';
+                        this.openIsbnScan();
+                    } else {
+                        this.addOpen = false;
+                    }
                 })
                 .catch(() => { this.saving = false; window._toast('Could not add book.', 'error'); });
         },

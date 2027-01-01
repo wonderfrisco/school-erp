@@ -53,6 +53,35 @@
     <div id="finesTableWrap">
         @include('admin.library._fines-table', ['rows' => $rows, 'tab' => $tab])
     </div>
+
+    {{-- Take payment --}}
+    <div class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" x-show="pay.open" x-cloak @keydown.escape.window="pay.open=false">
+        <div class="bg-white dark:bg-gray-800 rounded-2xl w-full max-w-sm p-5 space-y-3" @click.outside="pay.open=false">
+            <div>
+                <p class="text-sm font-bold text-gray-900 dark:text-white">Take fine payment</p>
+                <p class="text-xs text-gray-400"><span x-text="pay.name"></span> · <b x-text="'{{ $currency }} ' + Number(pay.amount).toFixed(2)"></b></p>
+            </div>
+            <div class="space-y-1">
+                <label class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Paid by</label>
+                <select x-model="pay.method" class="form-input w-full text-sm">
+                    @foreach(\App\Models\BookBorrowing::FINE_METHODS as $k => $label)<option value="{{ $k }}">{{ $label }}</option>@endforeach
+                </select>
+            </div>
+            <div class="space-y-1" x-show="pay.method !== 'cash'">
+                <label class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Reference (MoMo ID / cheque no.)</label>
+                <input type="text" x-model="pay.reference" maxlength="100" class="form-input w-full text-sm">
+            </div>
+            <div class="space-y-1">
+                <label class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Note (optional)</label>
+                <input type="text" x-model="pay.note" maxlength="200" class="form-input w-full text-sm">
+            </div>
+            <label class="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"><input type="checkbox" x-model="pay.print" class="rounded"> Open the receipt to print</label>
+            <div class="flex justify-end gap-2 pt-1">
+                <button type="button" @click="pay.open=false" class="btn-secondary text-sm">Cancel</button>
+                <button type="button" @click="confirmPay()" :disabled="pay.busy" class="btn-primary text-sm disabled:opacity-50">Record payment</button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -102,18 +131,38 @@ function finesPage() {
         refresh() {
             this.applyFilters();
         },
-        payOne(id) {
-            fetch(`{{ url('admin/library') }}/${id}/pay-fine`, {
+        pay: { open: false, busy: false, id: null, name: '', amount: 0, method: 'cash', reference: '', note: '', print: true },
+        payOne(id, name = '', amount = 0) {
+            this.pay = { ...this.pay, open: true, busy: false, id, name, amount, method: 'cash', reference: '', note: '' };
+        },
+        confirmPay() {
+            this.pay.busy = true;
+            const win = this.pay.print ? window.open('', '_blank') : null;   // open now so the browser doesn't block it
+            fetch(`{{ url('admin/library') }}/${this.pay.id}/pay-fine`, {
                 method: 'POST',
-                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: `_token={{ csrf_token() }}`,
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                body: JSON.stringify({ method: this.pay.method, reference: this.pay.reference, note: this.pay.note }),
             })
                 .then(async r => ({ ok: r.ok, data: await r.json() }))
                 .then(({ ok, data }) => {
-                    window._toast(data.message, ok ? 'success' : 'error');
-                    if (ok) this.refresh();
+                    this.pay.busy = false;
+                    window._toast(data.message || Object.values(data.errors ?? {})[0]?.[0] || 'Could not record the payment.', ok ? 'success' : 'error');
+                    if (ok) { this.pay.open = false; this.refresh(); if (win && data.receipt_url) win.location = data.receipt_url; else win?.close(); }
+                    else win?.close();
                 })
-                .catch(() => window._toast('Could not mark fine as paid.', 'error'));
+                .catch(() => { this.pay.busy = false; win?.close(); window._toast('Could not record the payment.', 'error'); });
+        },
+        reverseOne(id, receipt) {
+            const reason = prompt(`Reverse payment ${receipt || ''}? The receipt is voided and the fine is owed again.\n\nReason:`);
+            if (!reason) return;
+            fetch(`{{ url('admin/library') }}/${id}/reverse-fine`, {
+                method: 'POST',
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
+                body: JSON.stringify({ reason }),
+            })
+                .then(async r => ({ ok: r.ok, data: await r.json() }))
+                .then(({ ok, data }) => { window._toast(data.message || 'Could not reverse.', ok ? 'success' : 'error'); if (ok) this.refresh(); })
+                .catch(() => window._toast('Could not reverse the payment.', 'error'));
         },
         waiveOne(id) {
             const reason = prompt('Reason for waiving this fine:');
