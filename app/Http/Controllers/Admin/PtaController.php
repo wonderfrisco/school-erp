@@ -635,8 +635,26 @@ class PtaController extends Controller
         $projects = PtaProject::whereIn('status', ['proposed', 'approved', 'active'])->orderBy('name')->get(['id', 'name']);
         $trend = $this->moneyTrend();
 
+        // Online payments from the parent portal: the latest ones, and what came in that way
+        $onlinePayments = \App\Models\PtaDuePayment::with('member.user:id,name,phone')->where('school_id', $schoolId)
+            ->whereIn('status', ['success', 'pending'])->latest()->limit(10)->get();
+        $online = \App\Models\PtaDuePayment::where('school_id', $schoolId)->where('status', 'success')
+            ->selectRaw('COUNT(*) as n, COALESCE(SUM(applied_amount), 0) as total')->first();
+
         return view('admin.pta.finance', compact('dues', 'totalIncome', 'totalTarget', 'totalExpense', 'balance', 'expenses', 'budgets', 'term',
-            'status', 'q', 'byStatus', 'donationsTotal', 'byCategory', 'pendingExpenses', 'projects', 'trend'));
+            'status', 'q', 'byStatus', 'donationsTotal', 'byCategory', 'pendingExpenses', 'projects', 'trend', 'onlinePayments', 'online'));
+    }
+
+    /** Ask Paystack about an online dues payment still waiting for confirmation. */
+    public function checkOnlinePayment(\App\Models\PtaDuePayment $payment, \App\Services\PtaDuesPaymentService $payments)
+    {
+        abort_unless(auth()->user()->can('manage_pta'), 403);
+
+        return match ($payments->settle($payment)) {
+            'paid' => back()->with('success', 'Paystack confirmed '.$payment->fresh()->receipt_number.'. The dues are updated.'),
+            'failed' => back()->with('error', 'Paystack says this payment was not completed, so the dues are unchanged.'),
+            default => back()->with('error', 'Paystack did not answer. Try again in a few minutes.'),
+        };
     }
 
     public function storeDue(Request $request)

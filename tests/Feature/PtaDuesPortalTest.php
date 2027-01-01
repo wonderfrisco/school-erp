@@ -150,4 +150,28 @@ class PtaDuesPortalTest extends TestCase
         $this->actingAs($studentUser, 'student_portal')->get(route('student.fees'))->assertOk()
             ->assertSee('PTA dues')->assertSee('Owed by your parent or guardian to the PTA')->assertSee('200.00');
     }
+
+    public function test_pta_finance_lists_online_payments_and_checks_pending_ones_with_paystack(): void
+    {
+        [$school, $parent, $member, $t1] = $this->family();
+        $school->setSetting('paystack_secret_key', self::SECRET);
+        $admin = User::factory()->create(['school_id' => $school->id, 'is_active' => true]);
+        $admin->assignRole('school_admin');
+        $due = PtaDue::create(['school_id' => $school->id, 'member_id' => $member->id, 'term_id' => $t1->id, 'amount' => 300, 'paid_amount' => 0, 'status' => 'unpaid']);
+        $this->fakePaystack(30000);
+
+        $this->actingAs($admin)->get(route('admin.pta.finance'))->assertOk()->assertSee('No online payments yet');
+
+        // the parent paid but never came back to the site: it waits, and staff can ask Paystack
+        $pending = PtaDuePayment::create(['school_id' => $school->id, 'member_id' => $member->id, 'user_id' => $parent->id,
+            'reference' => 'PTA-1-LOST', 'amount' => 300, 'status' => 'pending']);
+        $this->get(route('admin.pta.finance'))->assertSee('Waiting for Paystack')->assertSee(route('admin.pta.online-payments.check', $pending), false);
+        $this->post(route('admin.pta.online-payments.check', $pending))->assertSessionHas('success');
+        $this->assertSame('paid', $due->fresh()->status);
+
+        $receipt = $pending->fresh()->receipt_number;
+        $this->get(route('admin.pta.finance'))->assertOk()
+            ->assertSee('1 payment')->assertSee($receipt)->assertSee('Mobile money')->assertSee('GHS 300 online')
+            ->assertDontSee('Waiting for Paystack');
+    }
 }

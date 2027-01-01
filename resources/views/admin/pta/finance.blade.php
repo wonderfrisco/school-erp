@@ -55,7 +55,7 @@
         <div class="ax-kpi-l">Dues collected</div>
         <div class="ax-kpi-v" style="font-size:23px">{{ $money($totalIncome) }}</div>
         <div class="ax-meter"><span style="width: {{ min(100, $pct) }}%"></span></div>
-        <div class="ax-kpi-f">{{ $pct }}% of {{ $money($totalTarget) }} billed</div>
+        <div class="ax-kpi-f">{{ $pct }}% of {{ $money($totalTarget) }} billed @if($online->n) · <a href="#online-payments" class="ax-link">{{ $money($online->total) }} online</a>@endif</div>
     </div>
     <a href="{{ $stUrl('unpaid') }}" class="ax-kpi">
         <div class="ax-kpi-l">Still owed</div>
@@ -140,7 +140,7 @@
             <td>
                 <div class="ax-person">
                     <span class="ax-av" style="--h: {{ $hue($name) }};width:32px;height:32px;font-size:11.5px;border-radius:9px">{{ $initials($name) }}</span>
-                    <div class="min-w-0"><div class="ax-name" style="white-space:nowrap">{{ $name }}</div><div class="ax-meta">{{ $d->member?->user?->phone ?: 'No phone' }}@if($d->term) · {{ $d->term->name }}@endif</div></div>
+                    <div class="min-w-0"><div class="ax-name" style="white-space:nowrap">{{ $name }}</div><div class="ax-meta">{{ $d->member?->user?->phone ?: 'No phone' }}@if($d->term) · {{ $d->term->name }}@endif @if($d->payment_method === 'online')· <span title="Paid online{{ $d->payment_reference ? ', receipt '.$d->payment_reference : '' }}" style="color:var(--ax-green);font-weight:700">Online</span>@endif</div></div>
                 </div>
             </td>
             <td style="min-width:120px">
@@ -164,6 +164,48 @@
 </section>
 
 <div class="pt-stack" style="gap:16px">
+    <section class="ax-card" id="online-payments">
+        <div class="ax-card-h">
+            <div><div class="ax-card-t">Online payments</div><div class="ax-card-s">
+                @if($online->n){{ number_format($online->n) }} {{ Str::plural('payment', $online->n) }} · {{ $money($online->total) }} from the parent portal @else Parents paying through the parent portal @endif
+            </div></div>
+        </div>
+        <div class="ax-card-b" style="padding-top:0">
+            @forelse($onlinePayments as $op)
+            @php
+                $who = $op->member?->user?->name ?? 'A parent';
+                $how = ['mobile_money' => 'Mobile money', 'card' => 'Card', 'bank' => 'Bank', 'bank_transfer' => 'Bank transfer', 'ussd' => 'USSD'][$op->channel] ?? ($op->channel ? ucfirst(str_replace('_', ' ', $op->channel)) : null);
+            @endphp
+            <div class="pt-row">
+                <span class="ax-av" style="--h: {{ $hue($who) }}">{{ $initials($who) }}</span>
+                <div class="min-w-0 flex-1">
+                    <div class="pt-row-t" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ $who }}</div>
+                    <div class="pt-row-s">
+                        @if($op->status === 'success')
+                        {{ $op->receipt_number }}@if($how) · {{ $how }}@endif · {{ $op->paid_at?->format('j M, g:ia') }}
+                        @if((float) $op->applied_amount < (float) $op->amount)<span style="color:var(--ax-red)"> · {{ $money($op->amount - $op->applied_amount) }} more than owed</span>@endif
+                        @else
+                        Waiting for Paystack · started {{ $op->created_at->diffForHumans() }}
+                        @endif
+                    </div>
+                </div>
+                @if($op->status === 'success')
+                <span class="pt-amt" style="color:var(--ax-green)">{{ $money($op->amount) }}</span>
+                @else
+                <span class="pt-amt" style="color:var(--ax-faint)">{{ $money($op->amount) }}</span>
+                @can('manage_pta')
+                <form method="POST" action="{{ route('admin.pta.online-payments.check', $op) }}">@csrf
+                    <button type="submit" class="ax-tb ax-tb-sm" title="Ask Paystack whether this was paid">Check</button>
+                </form>
+                @endcan
+                @endif
+            </div>
+            @empty
+            <div class="pt-help" style="padding:10px 0 4px">No online payments yet. Parents see a “Pay online” button on their dashboard and Fees page while they owe dues.</div>
+            @endforelse
+        </div>
+    </section>
+
     <section class="ax-card">
         <div class="ax-card-h">
             <div><div class="ax-card-t">Last 6 months</div><div class="ax-card-s">Money in and spending by month</div></div>

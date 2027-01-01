@@ -1113,6 +1113,7 @@ Route::prefix('admin')
             Route::get('/finance', [PtaController::class, 'finance'])->name('finance');
             Route::post('/dues', [PtaController::class, 'storeDue'])->name('dues.store');
             Route::post('/dues/{due}/pay', [PtaController::class, 'recordPayment'])->name('dues.pay');
+            Route::post('/online-payments/{payment}/check', [PtaController::class, 'checkOnlinePayment'])->name('online-payments.check')->middleware('throttle:20,1');
             Route::post('/expenses', [PtaController::class, 'storeExpense'])->name('expenses.store');
 
             Route::get('/projects', [PtaController::class, 'projects'])->name('projects');
