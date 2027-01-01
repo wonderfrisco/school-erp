@@ -128,7 +128,7 @@ class PtaDuesPaymentService
 
             $left = (float) $payment->amount;
             $dues = PtaDue::withoutGlobalScopes()->where('member_id', $payment->member_id)
-                ->whereIn('status', ['unpaid', 'partial'])->orderBy('id')->lockForUpdate()->get();
+                ->owing()->orderBy('id')->lockForUpdate()->get();
             foreach ($dues as $due) {
                 $put = round(min($left, $due->balance()), 2);
                 if ($put <= 0) {
@@ -144,6 +144,8 @@ class PtaDuesPaymentService
             }
 
             $payment->update(['applied_amount' => round((float) $payment->amount - $left, 2)]);
+            // the SMS receipt goes out once this transaction commits
+            app(PtaBillingService::class)->sendReceipt($payment->member_id, (float) $payment->amount, $payment->receipt_number);
             if ($left > 0) {
                 // the dues changed between checkout and payment (e.g. paid at the office meanwhile)
                 Log::warning('PTA online payment larger than dues owed', ['reference' => $payment->reference, 'unapplied' => $left]);

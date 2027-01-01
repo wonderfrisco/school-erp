@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Guardian;
 use App\Models\PtaMeeting;
 use App\Models\PtaMeetingAttendance;
 use App\Models\School;
 use App\Services\LoginCodeService;
 use App\Services\PtaAttendanceService;
+use App\Services\PtaFineService;
 use App\Support\PhoneNumber;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -50,8 +52,9 @@ class PtaInviteController extends Controller
         $meeting->load('resolutions');
 
         $opts = $school->ptaOptions();
+        $fineNotice = app(PtaFineService::class)->notice($meeting, $school);
 
-        return view('pta.invite', compact('a', 'meeting', 'school', 'row', 'previous', 'qr', 'staffCanCheckIn', 'atVenue', 'opts'));
+        return view('pta.invite', compact('a', 'meeting', 'school', 'row', 'previous', 'qr', 'staffCanCheckIn', 'atVenue', 'opts', 'fineNotice'));
     }
 
     public function rsvp(Request $request, string $token): RedirectResponse
@@ -109,7 +112,8 @@ class PtaInviteController extends Controller
         }
 
         // Same reply whether or not the number is known, so the poster can't be used to look people up.
-        $request->session()->put("pta_venue_step.{$meeting->id}", ['phone' => $phone, 'attendance' => $this->attendanceFor($meeting, $phone)?->id]);
+        [$match, $who] = $this->attendanceFor($meeting, $phone);
+        $request->session()->put("pta_venue_step.{$meeting->id}", ['phone' => $phone, 'attendance' => $match?->id, 'who' => $who]);
         if ($id = $request->session()->get("pta_venue_step.{$meeting->id}.attendance")) {
             $school = School::find($meeting->school_id);
             $status = $codes->issue("pta-checkin:$id", self::PURPOSE, $phone, $school,
@@ -133,9 +137,9 @@ class PtaInviteController extends Controller
             return back()->withErrors(['code' => 'That code is wrong or has expired. Check the SMS or start again.']);
         }
         $request->session()->forget("pta_venue_step.{$meeting->id}");
-        $this->attendance->checkIn($a, 'self');
+        $this->attendance->checkIn($a, 'self', null, $step['who'] ?? null);
 
-        return redirect()->route('pta.invite', $a->token)->with('success', 'You’re checked in. Welcome!');
+        return redirect()->route('pta.invite', $a->token)->with('success', 'You’re checked in'.(($step['who'] ?? null) ? ' for your family' : '').'. Welcome!');
     }
 
     public function venueRestart(Request $request, string $checkinToken): RedirectResponse
@@ -163,7 +167,14 @@ class PtaInviteController extends Controller
     }
 
     /** The one member on this meeting's list with this number on record (typed loosely or not). */
-    private function attendanceFor(PtaMeeting $meeting, string $phone): ?PtaMeetingAttendance
+    /**
+     * The family's place on the meeting's list for a phone number: the PTA
+     * member's own, or another guardian of the same children (e.g. the mother
+     * when the father is the member), so whoever comes checks the family in.
+     *
+     * @return array{0: ?PtaMeetingAttendance, 1: ?string} the row, and the other guardian's name
+     */
+    private function attendanceFor(PtaMeeting $meeting, string $phone): array
     {
         $hint = '%'.substr($phone, -3).'%';
         $matches = PtaMeetingAttendance::where('pta_meeting_attendance.meeting_id', $meeting->id)
@@ -172,7 +183,24 @@ class PtaInviteController extends Controller
             ->where('users.phone', 'like', $hint)
             ->limit(300)->get(['pta_meeting_attendance.*', 'users.phone as user_phone'])
             ->filter(fn ($a) => in_array($phone, PhoneNumber::ghanaAll($a->user_phone), true));
+        if ($matches->count() === 1) {
+            return [$matches->first(), null];
+        }
+        if ($matches->isNotEmpty()) {
+            return [null, null];   // a shared number: staff at the gate sort it out
+        }
 
-        return $matches->count() === 1 ? $matches->first() : null;
+        $guardians = Guardian::withoutGlobalScopes()->where('school_id', $meeting->school_id)->where('phone_number', 'like', $hint)
+            ->limit(300)->get(['student_id', 'name', 'phone_number'])
+            ->filter(fn ($g) => in_array($phone, PhoneNumber::ghanaAll($g->phone_number), true));
+        if ($guardians->isEmpty()) {
+            return [null, null];
+        }
+        $family = Guardian::withoutGlobalScopes()->whereIn('student_id', $guardians->pluck('student_id'))
+            ->where('priority', 'primary')->whereNotNull('user_id')->pluck('user_id')->unique();
+        $rows = PtaMeetingAttendance::where('meeting_id', $meeting->id)
+            ->whereHas('member', fn ($m) => $m->withoutGlobalScopes()->whereIn('user_id', $family))->get();
+
+        return $rows->count() === 1 ? [$rows->first(), $guardians->first()->name] : [null, null];
     }
 }

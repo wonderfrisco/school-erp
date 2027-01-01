@@ -81,7 +81,7 @@ class OneParentAccountPerFamilyTest extends TestCase
 
         $year = \App\Models\AcademicYear::factory()->create(['school_id' => $this->school->id]);
         \App\Models\Term::factory()->create(['school_id' => $this->school->id, 'academic_year_id' => $year->id, 'is_active' => true]);
-        $result = app(PtaService::class)->bulkGenerateDues($this->school->id, 50);
+        $result = app(\App\Services\PtaBillingService::class)->bill($this->school->id, 50);
 
         $this->assertSame(2, $result['created']);
         $this->assertEquals(200, $result['total_amount']);   // 4 children × 50

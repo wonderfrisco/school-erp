@@ -278,6 +278,8 @@ class PtaAttendanceService
                 'attended' => (bool) $a->attended,
                 'time' => $a->checked_in_at?->format('H:i'),
                 'late' => $a->checked_in_at && $a->checked_in_at->gt($start),
+                'by' => $a->checked_in_name,
+                'excused' => $a->excused_reason,
                 'method' => $a->check_in_method,
                 'code' => $a->token,
                 'walk_in' => $a->source === 'walk_in',
@@ -325,19 +327,20 @@ class PtaAttendanceService
     }
 
     /** Check one parent in. The first check-in time is kept. */
-    public function checkIn(PtaMeetingAttendance $a, string $method, ?int $by = null): bool
+    /** $name: who came for the family when it isn't the member (e.g. the mother). */
+    public function checkIn(PtaMeetingAttendance $a, string $method, ?int $by = null, ?string $name = null): bool
     {
         if ($a->attended) {
             return false;
         }
-        $a->update(['attended' => true, 'checked_in_at' => now(), 'check_in_method' => $method, 'checked_in_by' => $by]);
+        $a->update(['attended' => true, 'checked_in_at' => now(), 'check_in_method' => $method, 'checked_in_by' => $by, 'checked_in_name' => $name]);
 
         return true;
     }
 
     public function undo(PtaMeetingAttendance $a): void
     {
-        $a->update(['attended' => false, 'checked_in_at' => null, 'check_in_method' => null, 'checked_in_by' => null]);
+        $a->update(['attended' => false, 'checked_in_at' => null, 'check_in_method' => null, 'checked_in_by' => null, 'checked_in_name' => null]);
     }
 
     /**

@@ -103,8 +103,12 @@ class PtaMeetingFinesTest extends TestCase
         $this->get(route('admin.pta.finance', ['bill' => 'fines', 'meeting' => $m->id]))->assertSee('Stayed Away')->assertSee('Waive');
         $this->get(route('admin.pta.finance', ['bill' => 'dues']))->assertDontSee('Stayed Away');
         $fine = PtaDue::where('member_id', $late->id)->first();
-        $this->delete(route('admin.pta.dues.waive', $fine))->assertSessionHas('success');
-        $this->assertNull(PtaDue::find($fine->id));
+        $this->delete(route('admin.pta.dues.waive', $fine), ['reason' => 'Checked in late by mistake'])->assertSessionHas('success');
+        $fine->refresh();
+        $this->assertTrue($fine->isWaived());
+        $this->assertEquals(0, $fine->balance());
+        $this->assertEquals(20, $fine->waived_amount);
+        $this->assertSame('Checked in late by mistake', $fine->waive_reason);
 
         // a paid fine can't be waived, and ordinary dues can't be "waived" at all
         $paid = PtaDue::where('member_id', $away->id)->first();

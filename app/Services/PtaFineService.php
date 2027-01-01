@@ -50,7 +50,7 @@ class PtaFineService
 
         $rows = PtaMeetingAttendance::where('meeting_id', $meeting->id)
             ->whereHas('member', fn ($q) => $q->where('status', 'active'))
-            ->get(['member_id', 'attended', 'checked_in_at', 'rsvp_status']);
+            ->get(['member_id', 'attended', 'checked_in_at', 'rsvp_status', 'excused_at']);
         if (! $rows->where('attended', true)->count()) {
             return ['reason' => 'Nobody was checked in at this meeting, so every parent would be fined. Take the attendance first.'] + $out;
         }
@@ -58,6 +58,10 @@ class PtaFineService
         $lateAt = $meeting->lateAt();
         foreach ($rows as $r) {
             if (isset($already[$r->member_id])) {
+                continue;
+            }
+            if ($r->excused_at) {
+                $out['excused']++;
                 continue;
             }
             if (! $r->attended) {
@@ -97,6 +101,103 @@ class PtaFineService
         }
 
         return ['absent' => count($plan['absent']), 'late' => count($plan['late']), 'total' => $plan['total']];
+    }
+
+    /**
+     * Everyone a meeting's fines concern: parents who were absent or late
+     * (fined or not yet) and those excused, for the review list on the
+     * meeting page.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function roster(PtaMeeting $meeting): array
+    {
+        $lateAt = $meeting->lateAt();
+        $rows = PtaMeetingAttendance::where('meeting_id', $meeting->id)
+            ->whereHas('member', fn ($q) => $q->where('status', 'active'))
+            ->where(fn ($w) => $w->where('attended', false)->orWhere('checked_in_at', '>', $lateAt)->orWhereNotNull('excused_at'))
+            ->with('member.user:id,name,phone')->get();
+        $fines = PtaDue::withoutGlobalScopes()->where('meeting_id', $meeting->id)->get()->keyBy('member_id');
+        $children = app(PtaAttendanceService::class)->children($rows->pluck('member.user_id')->filter()->unique()->values());
+
+        return $rows->map(function (PtaMeetingAttendance $a) use ($fines, $children) {
+            $f = $fines[$a->member_id] ?? null;
+
+            return [
+                'id' => $a->id,
+                'name' => $a->member?->user?->name ?: 'Unnamed member',
+                'phone' => $a->member?->user?->phone,
+                'children' => collect($children[$a->member?->user_id] ?? [])->pluck('name')->implode(', '),
+                'kind' => $a->attended ? 'late' : 'absent',
+                'time' => $a->checked_in_at?->format('H:i'),
+                'apology' => $a->rsvp_status === 'no',
+                'excused' => $a->excused_at ? ($a->excused_reason ?: 'Excused') : null,
+                'fine' => $f ? ['amount' => (float) ($f->amount + (float) $f->waived_amount), 'paid' => (float) $f->paid_amount,
+                    'waived' => $f->isWaived()] : null,
+            ];
+        })->sortBy(fn ($r) => [$r['excused'] ? 1 : 0, $r['kind'] === 'late' ? 1 : 0, mb_strtolower($r['name'])])->values()->all();
+    }
+
+    /** Excuse a parent from this meeting's fines; a fine already charged and not paid is waived. */
+    public function excuse(PtaMeetingAttendance $a, string $reason, ?int $by): void
+    {
+        $a->update(['excused_reason' => mb_substr(trim($reason) ?: 'Excused', 0, 150), 'excused_at' => now(), 'excused_by' => $by]);
+        $fine = PtaDue::withoutGlobalScopes()->where('meeting_id', $a->meeting_id)->where('member_id', $a->member_id)->first();
+        if ($fine && ! $fine->isWaived() && $fine->balance() > 0) {
+            $fine->waive($by, 'Excused: '.$a->excused_reason);
+        }
+    }
+
+    public function unexcuse(PtaMeetingAttendance $a): void
+    {
+        $a->update(['excused_reason' => null, 'excused_at' => null, 'excused_by' => null]);
+    }
+
+    /** Remove this meeting's fines that nobody has paid or waived. Returns how many. */
+    public function cancelUnpaid(PtaMeeting $meeting): int
+    {
+        return PtaDue::withoutGlobalScopes()->where('meeting_id', $meeting->id)
+            ->where('paid_amount', 0)->whereNull('waived_at')->delete();
+    }
+
+    /**
+     * One line for invitations and reminders, e.g.
+     * "Fines: absent GHS 50, late (after 10:30) GHS 20." Null when the meeting isn't fined.
+     */
+    public function notice(PtaMeeting $meeting, ?School $school = null): ?string
+    {
+        $school ??= $this->school($meeting);
+        $cfg = $school->ptaFines();
+        if (! $cfg['notice'] || ! in_array($meeting->type, $cfg['types'], true) || ($cfg['absent'] <= 0 && $cfg['late'] <= 0)) {
+            return null;
+        }
+        $money = fn ($v) => $school->currency().' '.rtrim(rtrim(number_format($v, 2, '.', ''), '0'), '.');
+        $parts = array_filter([
+            $cfg['absent'] > 0 ? 'absent '.$money($cfg['absent']) : null,
+            $cfg['late'] > 0 ? 'late (after '.$meeting->lateAt()->format('H:i').') '.$money($cfg['late']) : null,
+        ]);
+
+        return 'Fines: '.implode(', ', $parts).'.';
+    }
+
+    /**
+     * Fines per meeting: parents fined, charged, paid, waived and still owed.
+     *
+     * @return \Illuminate\Support\Collection<int, object>
+     */
+    public function report(int $schoolId): \Illuminate\Support\Collection
+    {
+        return \Illuminate\Support\Facades\DB::table('pta_dues as d')->join('pta_meetings as m', 'm.id', '=', 'd.meeting_id')
+            ->where('d.school_id', $schoolId)->whereNotNull('d.fine')
+            ->groupBy('m.id', 'm.title', 'm.meeting_date', 'm.type')
+            ->orderByDesc('m.meeting_date')
+            ->selectRaw("m.id, m.title, m.meeting_date, m.type, COUNT(*) as fined,
+                SUM(CASE WHEN d.fine = 'absent' THEN 1 ELSE 0 END) as absent,
+                SUM(CASE WHEN d.fine = 'late' THEN 1 ELSE 0 END) as late,
+                SUM(d.amount + COALESCE(d.waived_amount, 0)) as charged, SUM(d.paid_amount) as paid,
+                SUM(COALESCE(d.waived_amount, 0)) as waived, SUM(d.amount - d.paid_amount) as owed,
+                SUM(CASE WHEN d.waived_at IS NOT NULL THEN 1 ELSE 0 END) as waived_count")
+            ->get();
     }
 
     /** "Absent fine: General meeting, 12 Jan" (fits the 80-character bill name). */

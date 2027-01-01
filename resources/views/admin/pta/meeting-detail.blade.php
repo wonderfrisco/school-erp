@@ -487,32 +487,7 @@
     </section>
     @endif
     @if(($fines['enabled'] && $meeting->status !== 'cancelled') || $fines['charged']['count'])
-    <section class="ax-card" id="fines">
-        <div class="ax-card-h"><div><div class="ax-card-t">Meeting fines</div><div class="ax-card-s">Absent {{ $fines['amounts']['absent'] > 0 ? $money($fines['amounts']['absent']) : 'not fined' }} · late after {{ $meeting->lateAt()->format('H:i') }} {{ $fines['amounts']['late'] > 0 ? $money($fines['amounts']['late']) : 'not fined' }}</div></div></div>
-        <div class="ax-card-b pt-stack" style="padding-top:2px;gap:10px">
-            @if($fines['charged']['count'])
-            <div class="pt-row" style="padding:0;border:0"><div class="min-w-0 flex-1"><div class="pt-row-t">{{ number_format($fines['charged']['count']) }} {{ Str::plural('parent', $fines['charged']['count']) }} fined · {{ $money($fines['charged']['total']) }}</div><div class="pt-row-s">{{ $money($fines['charged']['paid']) }} paid so far</div></div>
-                <a href="{{ route('admin.pta.finance', ['bill' => 'fines', 'meeting' => $meeting->id]) }}" class="ax-link" style="font-size:12.5px">See fines</a></div>
-            @endif
-            @if($fines['applies'] && (count($fines['absent']) || count($fines['late'])))
-            <div style="font-size:13px;line-height:1.55">
-                @if(count($fines['absent']))<div><b>{{ number_format(count($fines['absent'])) }}</b> absent × {{ $money($fines['amounts']['absent']) }}</div>@endif
-                @if(count($fines['late']))<div><b>{{ number_format(count($fines['late'])) }}</b> late × {{ $money($fines['amounts']['late']) }}</div>@endif
-                @if($fines['excused'])<div class="pt-row-s">{{ number_format($fines['excused']) }} sent apologies and {{ $fines['excused'] === 1 ? 'is' : 'are' }} not fined</div>@endif
-            </div>
-            @can('manage_pta')
-            <button type="button" class="ax-tb ax-tb-primary" style="justify-content:center"
-                @click="showConfirm(@js(route('admin.pta.meetings.fines', $meeting)), 'Charge meeting fines', @js('Add a fine to the PTA dues of <b>'.number_format(count($fines['absent']) + count($fines['late'])).'</b> parents, <b>'.$money($fines['total']).'</b> in all. They will see it in the parent portal and can pay online. No SMS is sent.<br><br>Check the attendance is complete first: a parent who came but was not checked in will be fined as absent.'), 'Charge fines', '', 'action', 'POST')">
-                Charge fines · {{ $money($fines['total']) }}
-            </button>
-            @endcan
-            @elseif($fines['reason'])
-            <div class="pt-help" style="margin:0">{{ $fines['reason'] }}</div>
-            @elseif(! $fines['charged']['count'])
-            <div class="pt-help" style="margin:0">Everyone came on time. Nobody to fine.</div>
-            @endif
-        </div>
-    </section>
+    @include('admin.pta._meeting-fines')
     @endif
     <section class="ax-card">
         <div class="ax-card-h"><div><div class="ax-card-t">Details</div></div></div>

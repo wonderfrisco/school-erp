@@ -84,7 +84,10 @@
     {{-- Dues --}}
     <section class="pt-pf-s">
         <div class="pt-pf-st">Dues <b>{{ $dues->count() }}</b>
-            @if($owed > 0)<a href="{{ route('admin.pta.finance', ['q' => $member->user?->phone ?: $name]) }}" class="ax-link" style="margin-left:auto;font-size:12px;text-transform:none;letter-spacing:0">Record a payment →</a>@endif
+            <span style="margin-left:auto;display:flex;gap:12px;font-size:12px;text-transform:none;letter-spacing:0">
+                @if($dues->isNotEmpty())<a href="{{ route('admin.pta.members.statement', $member) }}" target="_blank" class="ax-link">Statement</a>@endif
+                @if($owed > 0)<a href="{{ route('admin.pta.finance', ['q' => $member->user?->phone ?: $name]) }}" class="ax-link">Record a payment →</a>@endif
+            </span>
         </div>
         @forelse($dues as $d)
         <div class="pt-row" style="padding:8px 0">
@@ -92,7 +95,7 @@
                 <div class="pt-row-t">{{ $d->name() }}</div>
                 <div class="pt-row-s">{{ $money($d->paid_amount) }} paid of {{ $money($d->amount) }}@if($d->payment_date) · last paid {{ \Illuminate\Support\Carbon::parse($d->payment_date)->format('j M Y') }}@endif</div>
             </div>
-            <span class="ax-pill {{ $duePill[$d->status] ?? 'p-none' }}" style="height:21px;font-size:10.5px">{{ $d->status === 'partial' ? 'Part paid' : ucfirst($d->status) }}</span>
+            @if($d->isWaived())<span class="ax-pill p-none" style="height:21px;font-size:10.5px" title="{{ $d->waive_reason }}">Waived</span>@else<span class="ax-pill {{ $duePill[$d->status] ?? 'p-none' }}" style="height:21px;font-size:10.5px">{{ $d->status === 'partial' ? 'Part paid' : ucfirst($d->status) }}</span>@endif
         </div>
         @empty
         <div class="ax-empty">Not billed yet.</div>

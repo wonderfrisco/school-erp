@@ -55,6 +55,12 @@
     </div>
     @endif
 
+    @if($fineNotice && ! $done && ! $cancelled && ! $a->attended)
+    <div class="card" style="border-color:#fcd34d;background:#fffbeb">
+        <p style="margin:0;font-size:14px"><b>{{ $fineNotice }}</b><br><span class="muted">Set by the PTA. Be on time, or send your apologies to the PTA secretary.</span></p>
+    </div>
+    @endif
+
     @if($canReply)
     <div class="card">
         <h2>Will you attend?</h2>

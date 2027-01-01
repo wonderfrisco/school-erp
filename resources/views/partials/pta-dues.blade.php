@@ -9,6 +9,7 @@
     $ptaOwed = (float) $ptaDues->sum(fn ($d) => $d->amount - $d->paid_amount);
     $ptaCur  = school_currency();
     $ptaFmt  = fn ($v) => $ptaCur.' '.number_format((float) $v, 2);
+    $ptaTermId = (int) \App\Models\Term::withoutGlobalScopes()->where('school_id', $ptaDues->first()?->school_id)->where('is_active', true)->value('id');
 @endphp
 @if(($ptaFlash ?? false) && (session('success') || session('error') || session('info')))
 @foreach(['success' => 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:border-emerald-800 dark:text-emerald-300', 'info' => 'border-sky-200 bg-sky-50 text-sky-700 dark:bg-sky-900/20 dark:border-sky-800 dark:text-sky-300', 'error' => 'border-red-200 bg-red-50 text-red-700 dark:bg-red-900/20 dark:border-red-800 dark:text-red-300'] as $k => $cls)
@@ -31,7 +32,7 @@
         @php $pct = $d->amount > 0 ? min(100, $d->paid_amount / $d->amount * 100) : 0; @endphp
         <div class="rounded-xl bg-amber-50/70 dark:bg-amber-900/10 border border-amber-100 dark:border-amber-800/40 px-4 py-3">
             <div class="flex items-center justify-between gap-3 text-sm">
-                <span class="font-semibold text-gray-900 dark:text-white">{{ $d->name() }}</span>
+                <span class="font-semibold text-gray-900 dark:text-white">{{ $d->name() }}@if($d->isArrears($ptaTermId))<span class="ml-1.5 text-[10.5px] font-bold uppercase tracking-wide text-red-600 dark:text-red-400">Arrears</span>@endif</span>
                 <span class="text-gray-500 dark:text-slate-400">{{ $ptaFmt($d->paid_amount) }} paid of {{ $ptaFmt($d->amount) }}</span>
             </div>
             <div class="mt-2 h-1.5 rounded-full bg-amber-100 dark:bg-slate-700 overflow-hidden"><div class="h-full rounded-full bg-amber-500" style="width: {{ $pct }}%"></div></div>

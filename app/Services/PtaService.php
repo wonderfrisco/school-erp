@@ -2,80 +2,14 @@
 
 namespace App\Services;
 
-use App\Models\{PtaMember, PtaMeeting, PtaMeetingAttendance, PtaDue, PtaDonation, PtaResolution, Term, School, User, Vote, VotePosition, VoteCandidate};
+use App\Models\{PtaMember, PtaMeeting, PtaMeetingAttendance, PtaDonation, PtaResolution, School, User, Vote, VotePosition, VoteCandidate};
 use App\Services\SmsService;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
 
 class PtaService
 {
-    public function __construct(private SmsService $sms) {}
-
-    /**
-     * Bill the chosen parents (all active members, or groups such as Form 1 or
-     * day students) for the term: $amount for each current child they are the
-     * first guardian of, counting only children in the chosen groups (a parent
-     * with 3 children pays 3 × $amount). Only first guardians have accounts, so
-     * each child is billed once. Parents who already have a bill with the same
-     * name this term are skipped, so billing twice never doubles anyone.
-     */
-    public function bulkGenerateDues(int $schoolId, float $amount, ?int $termId = null, ?array $audience = null, ?string $label = null): array
-    {
-        $termId  = $termId ?? Term::where('is_active', true)->value('id');
-        $label   = PtaDue::normalLabel($label);
-        $batchId = Str::uuid()->toString();
-        $plan    = $this->billPlan($schoolId, $termId, $audience, $label);
-
-        $created = 0;
-        $total   = 0.0;
-        $now     = now();
-        foreach (array_chunk($plan['bill'], 500) as $chunk) {
-            $rows = array_map(function ($m) use ($amount, $schoolId, $termId, $label, $batchId, $now, &$total) {
-                $due = round($amount * $m['children'], 2);
-                $total += $due;
-
-                return [
-                    'school_id' => $schoolId, 'member_id' => $m['id'], 'term_id' => $termId, 'label' => $label,
-                    'amount' => $due, 'paid_amount' => 0, 'status' => 'unpaid', 'batch_id' => $batchId,
-                    'created_at' => $now, 'updated_at' => $now,
-                ];
-            }, $chunk);
-            PtaDue::insert($rows);
-            $created += count($rows);
-        }
-
-        return ['created' => $created, 'skipped' => $plan['skipped'], 'batch_id' => $batchId, 'total_amount' => round($total, 2)];
-    }
-
-    /**
-     * Who a bill would charge: [bill => [[id, children], ...], skipped => n, children => n].
-     * A parent counts at least one child (e.g. named on the list with no child in the groups).
-     */
-    public function billPlan(int $schoolId, ?int $termId, ?array $audience, ?string $label): array
-    {
-        $audienceService = app(PtaAudienceService::class);
-        $label = PtaDue::normalLabel($label);
-        $alreadyBilled = PtaDue::withoutGlobalScopes()->where('school_id', $schoolId)
-            ->when($termId, fn ($q) => $q->where('term_id', $termId), fn ($q) => $q->whereNull('term_id'))
-            ->when($label, fn ($q) => $q->where('label', $label), fn ($q) => $q->whereNull('label'))
-            ->pluck('member_id')->flip();
-        $childCounts = $audienceService->childCounts($schoolId, $audience);
-
-        $bill = [];
-        $skipped = 0;
-        foreach ($audienceService->members($schoolId, $audience)->get(['pta_members.id', 'pta_members.user_id']) as $m) {
-            if (isset($alreadyBilled[$m->id])) {
-                $skipped++;
-                continue;
-            }
-            $bill[] = ['id' => $m->id, 'children' => max(1, (int) ($childCounts[$m->user_id] ?? 0))];
-        }
-
-        return ['bill' => $bill, 'skipped' => $skipped, 'children' => array_sum(array_column($bill, 'children'))];
-    }
-
-    /** SMS recipients per background job. */
-    private const SMS_BATCH = 100;
+    public function __construct(private SmsService $sms, private PtaSmsQueue $smsQueue) {}
 
     /**
      * Queue a meeting reminder SMS to every parent on the meeting's list who
@@ -95,7 +29,9 @@ class PtaService
         $head = "PTA MEETING" . ($when ? " {$when}" : ' REMINDER') . "\n"
             . $meeting->title . "\n"
             . $meeting->meeting_date->format('D d M Y') . ', ' . $meeting->timeRange()
-            . ($meeting->venue ? " at {$meeting->venue}" : '') . "\n";
+            . ($meeting->venue ? " at {$meeting->venue}" : '') . "\n"
+            // "Fines: absent GHS 50, late (after 10:30) GHS 20." when the meeting is fined
+            . (($fines = app(PtaFineService::class)->notice($meeting, $school)) ? $fines . "\n" : '');
 
         $query = DB::table('pta_members')
             ->join('users', 'users.id', '=', 'pta_members.user_id')
@@ -113,7 +49,7 @@ class PtaService
 
         $pass = ($school ?? School::find($meeting->school_id))?->ptaOption('show_pass') ?? true;
 
-        return $this->queueSms($meeting->school_id, $query, fn ($r) => [
+        return $this->smsQueue->queue($meeting->school_id, $query, fn ($r) => [
             $r->phone,
             $head . ($r->rsvp_status === 'yes'
                 ? ($pass ? 'Your entry pass: ' : 'Details: ')
@@ -142,7 +78,7 @@ class PtaService
             ->whereNotNull('users.phone')->where('users.phone', '!=', '')
             ->select(['pta_members.id', 'users.phone', 'a.token']);
 
-        return $this->queueSms($meeting->school_id, $query, fn ($r) => [
+        return $this->smsQueue->queue($meeting->school_id, $query, fn ($r) => [
             $r->phone, $head . ($pass ? 'Reply & entry pass: ' : 'Please reply: ') . route('pta.invite', $r->token), null,
         ], null);
     }
@@ -166,7 +102,7 @@ class PtaService
             ->whereNotNull('users.phone')->where('users.phone', '!=', '')
             ->select(['pta_members.id', 'users.phone', 'a.token']);
 
-        return $this->queueSms($meeting->school_id, $query, fn ($r) => [
+        return $this->smsQueue->queue($meeting->school_id, $query, fn ($r) => [
             $r->phone, rtrim($message) . "\nMinutes: " . route('pta.invite', $r->token), null,
         ], null);
     }
@@ -181,41 +117,6 @@ class PtaService
                 ? ' Decisions: ' . $passed->take(3)->map(fn ($d) => Str::limit($d, 60))->implode('; ') . '.'
                 : '')
             . ' Please read the minutes.';
-    }
-
-    /**
-     * Queue a dues reminder SMS to members with an unpaid or part-paid due
-     * this term who have not been reminded yet. Returns how many were queued.
-     */
-    public function sendDuesReminder(int $schoolId, ?int $termId = null, ?School $school = null): int
-    {
-        $termId = $termId ?? Term::where('is_active', true)->value('id');
-        $currency = $school?->currency() ?? 'GHS';
-        // how to pay: online through the parent portal (phone sign-in) when it is switched on
-        $online = $school && app(PtaDuesPaymentService::class)->onlineEnabled($school);
-        $portal = preg_replace('#^https?://#', '', route('parent.login'));
-
-        $query = DB::table('pta_dues')
-            ->join('pta_members', 'pta_members.id', '=', 'pta_dues.member_id')
-            ->join('users', 'users.id', '=', 'pta_members.user_id')
-            ->where('pta_dues.school_id', $schoolId)
-            ->where('pta_dues.term_id', $termId)
-            ->whereIn('pta_dues.status', ['unpaid', 'partial'])
-            ->where('pta_dues.reminder_sent', false)
-            ->whereNotNull('users.phone')->where('users.phone', '!=', '')
-            ->select(['pta_dues.id', 'pta_dues.amount', 'pta_dues.paid_amount', 'pta_dues.label', 'users.phone', 'users.name']);
-
-        return $this->queueSms($schoolId, $query, function ($r) use ($currency, $online, $portal) {
-            $paid = (float) $r->paid_amount;
-            $msg = "PTA DUES REMINDER\n"
-                . "Dear " . ($r->name ?: 'Parent') . ",\n"
-                . "Your " . ($r->label ? "PTA {$r->label}" : 'PTA dues') . " balance is {$currency} " . number_format((float) $r->amount - $paid, 2) . ".\n"
-                . ($paid > 0 ? "Paid so far: {$currency} " . number_format($paid, 2) . ".\n" : '')
-                . ($online
-                    ? "Pay online (MoMo/card): {$portal} - sign in with this phone number. Or pay at the school office. Thank you."
-                    : "Please pay at the school office at your earliest convenience. Thank you.");
-            return [$r->phone, $msg, $r->id];
-        }, null, 'pta_dues', 'pta_dues.id');
     }
 
     /**
@@ -243,23 +144,7 @@ class PtaService
                 ->whereColumn('a.member_id', 'pta_members.id')->where('a.meeting_id', $meeting->id)))
             ->select(['pta_members.id', 'users.phone']);
 
-        return $this->queueSms($meeting->school_id, $query, fn ($r) => [$r->phone, null, null], $msg);
-    }
-
-    /**
-     * Walk the query in chunks and dispatch one SMS job per chunk.
-     */
-    private function queueSms(int $schoolId, $query, callable $item, ?string $message, ?string $markTable = null, string $idColumn = 'pta_members.id'): int
-    {
-        $queued = 0;
-        $query->chunkById(self::SMS_BATCH, function ($rows) use (&$queued, $schoolId, $item, $message, $markTable) {
-            $items = $rows->map($item)->values()->all();
-            if ($items) {
-                \App\Jobs\SendPtaSmsBatchJob::dispatch($schoolId, $items, $message, $markTable);
-                $queued += count($items);
-            }
-        }, $idColumn, 'id');
-        return $queued;
+        return $this->smsQueue->queue($meeting->school_id, $query, fn ($r) => [$r->phone, null, null], $msg);
     }
 
     /**
@@ -299,7 +184,7 @@ class PtaService
      *
      * Only the first (primary) guardian of each student gets an account and a
      * membership: one account per family, so members never outnumber students
-     * and each child is billed once (see bulkGenerateDues).
+     * and each child is billed once (see PtaBillingService::bill).
      *
      * Built for thousands of guardians: users and memberships are looked up per batch
      * (not per guardian), and a single password hash is reused for every account made

@@ -39,8 +39,14 @@
         <button type="button" class="ax-tb" @click="showExpense = true">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4"/></svg>Record expense
         </button>
+        <a href="{{ route('admin.pta.collections') }}" class="ax-tb">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>Who owes, by group
+        </a>
+        <a href="{{ route('admin.pta.fines.report') }}" class="ax-tb">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>Fines report
+        </a>
         <a href="{{ route('admin.pta.bulk-dues') }}" class="ax-tb">
-            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"/></svg>Bill everyone
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"/></svg>Bill dues
         </a>
         <button type="button" class="ax-tb ax-tb-primary" @click="showDue = true">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>Record a due
@@ -125,6 +131,7 @@
             <option value="">Dues and fines</option>
             <option value="dues" @selected($bill === 'dues')>Dues only</option>
             <option value="fines" @selected($bill === 'fines')>Meeting fines only</option>
+            <option value="arrears" @selected($bill === 'arrears')>Arrears from earlier terms</option>
         </select>
         <button type="submit" class="ax-tb">Search</button>
         @if($q !== '' || $bill)<a href="{{ route('admin.pta.finance', array_filter(['status' => $status])) }}" class="ax-link" style="font-size:12.5px">Clear</a>@endif
@@ -147,7 +154,7 @@
             <td>
                 <div class="ax-person">
                     <span class="ax-av" style="--h: {{ $hue($name) }};width:32px;height:32px;font-size:11.5px;border-radius:9px">{{ $initials($name) }}</span>
-                    <div class="min-w-0"><div class="ax-name" style="white-space:nowrap">{{ $name }}</div><div class="ax-meta">{{ $d->member?->user?->phone ?: 'No phone' }}· {{ $d->name() }} @if($d->payment_method === 'online')· <span title="Paid online{{ $d->payment_reference ? ', receipt '.$d->payment_reference : '' }}" style="color:var(--ax-green);font-weight:700">Online</span>@endif</div></div>
+                    <div class="min-w-0"><div class="ax-name" style="white-space:nowrap">{{ $name }}</div><div class="ax-meta">{{ $d->member?->user?->phone ?: 'No phone' }}· {{ $d->name() }}@if($d->isArrears($term?->id)) · <span style="color:var(--ax-red);font-weight:700">Arrears</span>@endif @if($d->payment_method === 'online')· <span title="Paid online{{ $d->payment_reference ? ', receipt '.$d->payment_reference : '' }}" style="color:var(--ax-green);font-weight:700">Online</span>@endif</div></div>
                 </div>
             </td>
             <td style="min-width:120px">
@@ -155,19 +162,26 @@
                 <div class="pt-pb" style="margin-top:5px"><span style="width: {{ $p }}%;{{ $p >= 100 ? 'background:var(--ax-green)' : '' }}"></span></div>
             </td>
             <td><span class="pt-amt" style="{{ $bal > 0 ? 'color:var(--ax-red)' : 'color:var(--ax-faint)' }}">{{ $bal > 0 ? $money($bal) : '—' }}</span></td>
-            <td class="h-lg"><span class="ax-pill {{ $duePill[$d->status] ?? 'p-none' }}"><i></i>{{ $d->status === 'partial' ? 'Part paid' : ucfirst($d->status) }}</span></td>
+            <td class="h-lg">@if($d->isWaived())<span class="ax-pill p-none" title="{{ $d->waive_reason ? 'Waived: '.$d->waive_reason : 'Waived' }}{{ $d->waived_at ? ', '.$d->waived_at->format('j M') : '' }}"><i></i>Waived {{ $money($d->waived_amount) }}</span>@else<span class="ax-pill {{ $duePill[$d->status] ?? 'p-none' }}"><i></i>{{ $d->status === 'partial' ? 'Part paid' : ucfirst($d->status) }}</span>@endif</td>
             <td class="c-act" @click.stop>
                 @if($bal > 0)
                 <button type="button" class="ax-tb ax-tb-sm" @click="pay = @js(['url' => route('admin.pta.dues.pay', $d), 'name' => $name, 'bal' => round($bal, 2)])">Record</button>
                 @endif
-                @if($d->fine && $d->paid_amount <= 0)
                 @can('manage_pta')
-                <form method="POST" action="{{ route('admin.pta.dues.waive', $d) }}" style="display:inline" onsubmit="return confirm(@js('Waive this '.strtolower(\App\Services\PtaFineService::KINDS[$d->fine] ?? '').' fine for '.$name.'?'))">
-                    @csrf @method('DELETE')
-                    <button type="submit" class="ax-tb ax-tb-sm" title="Remove this fine">Waive</button>
+                @if($d->paid_amount <= 0 && ! $d->isWaived())
+                @if($d->fine)
+                <form method="POST" action="{{ route('admin.pta.dues.waive', $d) }}" style="display:inline" onsubmit="const r = prompt(@js('Waive this '.strtolower(\App\Services\PtaFineService::KINDS[$d->fine] ?? '').' fine for '.$name.'? Reason (optional):'), ''); if (r === null) return false; this.reason.value = r; return true;">
+                    @csrf @method('DELETE')<input type="hidden" name="reason">
+                    <button type="submit" class="ax-tb ax-tb-sm" title="Let the parent off this fine; it stays on record as waived">Waive</button>
                 </form>
-                @endcan
+                @else
+                <form method="POST" action="{{ route('admin.pta.dues.cancel', $d) }}" style="display:inline" onsubmit="return confirm(@js('Cancel this bill for '.$name.'? It is removed from their dues.'))">
+                    @csrf @method('DELETE')
+                    <button type="submit" class="ax-tb ax-tb-sm" title="Remove this bill (nothing has been paid on it)">Cancel</button>
+                </form>
                 @endif
+                @endif
+                @endcan
             </td>
         </tr>
         @endforeach

@@ -10,7 +10,7 @@ class PtaMeetingAttendance extends Model
 {
     protected $table = 'pta_meeting_attendance';
     protected $guarded = ['id'];
-    protected $casts = ['attended' => 'boolean', 'checked_in_at' => 'datetime', 'rsvp_responded_at' => 'datetime'];
+    protected $casts = ['attended' => 'boolean', 'checked_in_at' => 'datetime', 'rsvp_responded_at' => 'datetime', 'excused_at' => 'datetime'];
 
     /** How a parent was checked in. */
     public const METHODS = ['staff' => 'At the gate', 'qr' => 'QR scan', 'self' => 'Self check-in', 'bulk' => 'Marked in bulk'];

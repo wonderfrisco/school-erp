@@ -31,7 +31,7 @@ class SendPtaSmsBatchJob implements ShouldQueue
     public int $timeout = 900;
 
     /**
-     * @param  array<int, array{0: string, 1: ?string, 2: ?int}>  $items
+     * @param  array<int, array{0: string, 1: ?string, 2: int|list<int>|null}>  $items
      */
     public function __construct(
         public int $schoolId,
@@ -63,7 +63,8 @@ class SendPtaSmsBatchJob implements ShouldQueue
             if ($sms->send($phone, $text, $school)) {
                 $sent++;
                 if ($markTable && $markId) {
-                    $marked[] = $markId;
+                    // one id, or several (a parent's reminder covers all the bills they owe)
+                    array_push($marked, ...(array) $markId);
                 }
             }
         }

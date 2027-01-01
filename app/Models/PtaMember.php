@@ -34,7 +34,7 @@ class PtaMember extends Model
     /** Dues not yet fully paid, oldest first, with their term. */
     public function owedDues(): \Illuminate\Database\Eloquent\Collection
     {
-        return $this->dues()->whereIn('status', ['unpaid', 'partial'])->with('term:id,name')->orderBy('id')->get();
+        return $this->dues()->owing()->with('term:id,name')->orderBy('id')->get();
     }
 
     public function isExecutive(): bool

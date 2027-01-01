@@ -13,6 +13,10 @@
             'walkIn' => route('admin.pta.meetings.attendance.walk-in', $meeting),
         ],
     ];
+    // when arrivals count as late, and what that costs (PTA → Settings → Meeting fines)
+    $fineCfg  = current_school()->ptaFines();
+    $lateFine = in_array($meeting->type, $fineCfg['types'], true) && $fineCfg['late'] > 0 ? school_currency().' '.rtrim(rtrim(number_format($fineCfg['late'], 2, '.', ''), '0'), '.') : null;
+    $lateAt   = $meeting->lateAt();
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -61,6 +65,9 @@ main{max-width:900px;margin:0 auto;padding:16px}
 .flash .big{font-size:76px;line-height:1}
 .flash h2{font-size:28px;margin:10px 0 6px}
 .flash p{font-size:17px;opacity:.9;margin:0}
+.flash .late{display:inline-block;margin-top:12px;padding:6px 14px;border-radius:99px;background:#fff;color:#b45309;font-weight:800;font-size:16px}
+.lateclock{display:inline-block;margin-top:6px;font-size:12.5px;font-weight:700;padding:3px 10px;border-radius:99px;background:rgba(255,255,255,.16)}
+.lateclock.now{background:#fbbf24;color:#451a03}
 .scan{position:fixed;inset:0;z-index:40;background:#000;display:flex;flex-direction:column}
 .scan video{flex:1;width:100%;object-fit:cover}
 .scan .bar{padding:14px;display:flex;gap:10px;justify-content:space-between;align-items:center;color:#fff;background:#111}
@@ -78,6 +85,12 @@ main{max-width:900px;margin:0 auto;padding:16px}
 @include('admin.pta._attendance-js')
 <div x-data="Object.assign(ptaAttendance(window.ptaCheckinCfg), {
         recent: [], flash: null, scanning: false, scanErr: '', stream: null,
+        lateAt: new Date(@js($lateAt->toIso8601String())), nowTs: Date.now(),
+        lateText() {
+            const m = Math.ceil((this.lateAt - this.nowTs) / 60000);
+            if (m <= 0) return 'LATE now: arrivals after ' + @js($lateAt->format('H:i')) + ' are late' + @js($lateFine ? ' · fine '.$lateFine : '');
+            return 'Late from ' + @js($lateAt->format('H:i')) + ' · in ' + (m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min');
+        },
         async tap(r) {
             if (r.attended) { if (confirm('Undo check-in for ' + r.name + '?')) await this.toggle(r); return; }
             await this.toggle(r);
@@ -108,7 +121,7 @@ main{max-width:900px;margin:0 auto;padding:16px}
             } catch (e) { this.say('Camera not available. Allow camera access, or type the code instead.', 'err'); }
         },
         stopScan() { this.scanning = false; this.stream?.getTracks().forEach(t => t.stop()); },
-     })" x-init="$nextTick(() => $refs.q.focus())">
+     })" x-init="$nextTick(() => $refs.q.focus()); setInterval(() => nowTs = Date.now(), 15000)">
 
     <header class="top">
         <div class="top-row">
@@ -121,6 +134,7 @@ main{max-width:900px;margin:0 auto;padding:16px}
             <div style="flex:1">
                 <div class="meter"><span :style="'width:' + pct(stats.present, stats.quorum_needed) + '%'"></span></div>
                 <small x-text="stats.quorum_met ? 'Quorum reached ✓ (' + stats.quorum_needed + ')' : 'Quorum: ' + stats.present + ' of ' + stats.quorum_needed + ' needed'"></small>
+                <span class="lateclock" :class="lateAt <= nowTs && 'now'" x-text="lateText()"></span>
             </div>
         </div>
     </header>
@@ -144,6 +158,9 @@ main{max-width:900px;margin:0 auto;padding:16px}
                         <div class="ph" x-text="[r.phone, houses(r)].filter(Boolean).join(' · ')"></div>
                         <span class="tag" :class="{ g: r.rsvp === 'yes', a: r.rsvp === 'maybe', r: r.rsvp === 'no' }" x-text="rsvpLabel(r.rsvp)"></span>
                         <span class="tag g" x-show="r.attended" x-text="'In at ' + r.time"></span>
+                        <span class="tag r" x-show="r.attended && r.late">Late</span>
+                        <span class="tag" x-show="r.by" x-text="'Came: ' + r.by"></span>
+                        <span class="tag a" x-show="r.excused" x-text="'Excused: ' + r.excused"></span>
                         <span class="tag" x-show="r.role" x-text="r.role"></span>
                         <span class="tag a" x-show="r.walk_in">Walk-in</span>
                     </div>
@@ -180,6 +197,7 @@ main{max-width:900px;margin:0 auto;padding:16px}
             <div class="big">✓</div>
             <h2 x-text="flash?.r.name"></h2>
             <p x-text="flash ? kids(flash.r) : ''"></p>
+            <span class="late" x-show="flash?.r.late" x-text="'LATE' + @js($lateFine ? ' · fine '.$lateFine : '')"></span>
         </div>
     </div>
 

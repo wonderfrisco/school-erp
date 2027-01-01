@@ -1120,14 +1120,35 @@ Route::prefix('admin')
             });
             Route::post('/meetings/{meeting}/resolutions', [PtaController::class, 'storeResolution'])->name('meetings.resolutions.store');
 
-            Route::get('/finance', [PtaController::class, 'finance'])->name('finance');
-            Route::post('/dues', [PtaController::class, 'storeDue'])->name('dues.store');
-            Route::post('/dues/{due}/pay', [PtaController::class, 'recordPayment'])->name('dues.pay');
-            Route::delete('/dues/{due}/waive', [PtaController::class, 'waiveFine'])->name('dues.waive');
-            Route::post('/meetings/{meeting}/fines', [PtaController::class, 'chargeFines'])->name('meetings.fines');
-            Route::post('/online-payments/{payment}/check', [PtaController::class, 'checkOnlinePayment'])->name('online-payments.check')->middleware('throttle:20,1');
-            Route::get('/pay-poster', [PtaController::class, 'payPoster'])->name('pay-poster');
-            Route::post('/pay-link', [PtaController::class, 'newPayLink'])->name('pay-link');
+            // Dues: Finance, billing, payments, reminders, who owes and statements
+            Route::controller(\App\Http\Controllers\Admin\PtaDuesController::class)->group(function () {
+                Route::get('/finance', 'finance')->name('finance');
+                Route::post('/dues', 'store')->name('dues.store');
+                Route::post('/dues/{due}/pay', 'recordPayment')->name('dues.pay');
+                Route::delete('/dues/{due}', 'cancel')->name('dues.cancel');
+                Route::get('/bulk-dues', 'bulk')->name('bulk-dues');
+                Route::post('/bulk-dues', 'bulkGenerate')->name('bulk-dues.generate');
+                Route::get('/bulk-dues/preview', 'bulkPreview')->name('bulk-dues.preview');
+                Route::delete('/bulk-dues/{batch}', 'bulkCancel')->name('bulk-dues.cancel')->where('batch', '[0-9a-f-]{36}');
+                Route::post('/dues-reminder', 'sendReminders')->name('dues.reminder');
+                Route::post('/online-payments/{payment}/check', 'checkOnlinePayment')->name('online-payments.check')->middleware('throttle:20,1');
+                Route::get('/pay-poster', 'payPoster')->name('pay-poster');
+                Route::post('/pay-link', 'newPayLink')->name('pay-link');
+                Route::get('/collections', 'collections')->name('collections');
+                Route::get('/collections/export', 'collectionsExport')->name('collections.export');
+                Route::get('/members/{member}/statement', 'statement')->name('members.statement');
+            });
+            // Meeting fines: charge, review and excuse, waive, cancel, report
+            Route::controller(\App\Http\Controllers\Admin\PtaFinesController::class)->group(function () {
+                Route::post('/meetings/{meeting}/fines', 'charge')->name('meetings.fines');
+                Route::delete('/meetings/{meeting}/fines', 'cancel')->name('meetings.fines.cancel');
+                Route::get('/meetings/{meeting}/fines/roster', 'roster')->name('meetings.fines.roster');
+                Route::post('/meetings/{meeting}/fines/excuse/{attendance}', 'excuse')->name('meetings.fines.excuse');
+                Route::delete('/meetings/{meeting}/fines/excuse/{attendance}', 'unexcuse')->name('meetings.fines.unexcuse');
+                Route::delete('/dues/{due}/waive', 'waive')->name('dues.waive');
+                Route::get('/fines', 'report')->name('fines.report');
+                Route::get('/fines/export', 'reportExport')->name('fines.report.export');
+            });
             Route::post('/expenses', [PtaController::class, 'storeExpense'])->name('expenses.store');
 
             Route::get('/projects', [PtaController::class, 'projects'])->name('projects');
@@ -1139,13 +1160,9 @@ Route::prefix('admin')
             Route::delete('/committee/{committee}', [PtaController::class, 'removeCommitteeMember'])->name('committee.destroy');
 
             // Phase 1: Bulk Dues
-            Route::get('/bulk-dues', [PtaController::class, 'bulkDues'])->name('bulk-dues');
-            Route::post('/bulk-dues', [PtaController::class, 'generateBulkDues'])->name('bulk-dues.generate');
-            Route::get('/bulk-dues/preview', [PtaController::class, 'bulkDuesPreview'])->name('bulk-dues.preview');
 
             // Phase 1: SMS
             Route::post('/meetings/{meeting}/reminder', [PtaController::class, 'sendMeetingReminder'])->name('meetings.reminder');
-            Route::post('/dues-reminder', [PtaController::class, 'sendDuesReminder'])->name('dues.reminder');
             Route::post('/meetings/{meeting}/notify-resolutions', [PtaController::class, 'sendResolutionNotification'])->name('meetings.notify-resolutions');
 
             // Phase 1: RSVP

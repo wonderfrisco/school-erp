@@ -188,6 +188,7 @@ return [
             'show_forecast' => true,    // expected turnout on the meeting page
             'text_added' => false,      // "text the newly added parents" ticked when changing a guest list
             'online_dues' => true,      // parents can pay PTA dues online (Paystack) in the parent portal
+            'text_receipts' => true,    // text the parent a receipt when a PTA payment is recorded or paid online
         ],
     ],
 

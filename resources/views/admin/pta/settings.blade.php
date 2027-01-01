@@ -75,7 +75,7 @@
         </label>
         @endforeach
     </div>
-    <div class="ax-card-h" style="border-top:1px solid var(--ax-border-soft)"><div><div class="ax-card-t">Meeting fines</div><div class="ax-card-s">Charge parents who miss a meeting or come late</div></div></div>
+    <div class="ax-card-h" id="fines" style="border-top:1px solid var(--ax-border-soft)"><div><div class="ax-card-t">Meeting fines</div><div class="ax-card-s">Charge parents who miss a meeting or come late</div></div></div>
     <div class="ax-card-b pt-stack" style="padding-top:2px">
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px">
             <div>
@@ -108,6 +108,11 @@
             <input type="checkbox" name="fine_excuse" value="1" @checked(old('fine_excuse', $fines['excuse_apologies'] ? '1' : '0') === '1') style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
             <span>Don’t fine parents who sent apologies<span class="pt-help" style="display:block;margin:2px 0 0">Parents who replied “Can’t come” to the invitation are not fined for being absent.</span></span>
         </label>
+        <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
+            <input type="hidden" name="fine_notice" value="0">
+            <input type="checkbox" name="fine_notice" value="1" @checked(old('fine_notice', $fines['notice'] ? '1' : '0') === '1') style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
+            <span>Tell parents about the fines in invitations and reminders<span class="pt-help" style="display:block;margin:2px 0 0">Adds a line such as “Fines: absent GHS 50, late (after 10:30) GHS 20.” to the SMS reminders, the invitation page and the parent portal.</span></span>
+        </label>
         <div class="pt-help" style="margin:0">Fines are never charged by themselves. When a meeting is marked completed, its page shows who would be fined and a <b>Charge fines</b> button. Fines become PTA dues: parents see them in the portal and can pay online. A fine nobody has paid can be waived under Finance.</div>
     </div>
     <div class="ax-card-h" style="border-top:1px solid var(--ax-border-soft)"><div><div class="ax-card-t">Dues</div><div class="ax-card-s">How parents pay PTA dues</div></div></div>
@@ -116,6 +121,11 @@
             <input type="hidden" name="online_dues" value="0">
             <input type="checkbox" name="online_dues" value="1" @checked(old('online_dues', $opts['online_dues'] ? '1' : '0') === '1') style="width:17px;height:17px;margin-top:3px;accent-color:var(--ax-green);flex-shrink:0">
             <span class="min-w-0 flex-1"><span class="pt-row-t" style="display:block">Parents can pay dues online</span><span class="pt-row-s">A “Pay online” button on the parent portal’s dashboard and Fees page (mobile money or card, through Paystack). Payments are checked with Paystack and put on the parent’s dues automatically.@unless($paystackReady) <b>Paystack is not set up for the school yet, so the button stays hidden.</b>@endunless</span></span>
+        </label>
+        <label class="pt-row" style="gap:12px;cursor:pointer;align-items:flex-start">
+            <input type="hidden" name="text_receipts" value="0">
+            <input type="checkbox" name="text_receipts" value="1" @checked(old('text_receipts', $opts['text_receipts'] ? '1' : '0') === '1') style="width:17px;height:17px;margin-top:3px;accent-color:var(--ax-green);flex-shrink:0">
+            <span class="min-w-0 flex-1"><span class="pt-row-t" style="display:block">Text parents a receipt when they pay</span><span class="pt-row-s">For payments recorded at the office and paid online: the amount, receipt number and what they still owe. About one SMS unit each.</span></span>
         </label>
         <div>
             <label class="pt-f" for="pta-acct">PTA Paystack subaccount <small>optional</small></label>

@@ -80,6 +80,7 @@
                         <p class="text-[15px] font-bold text-gray-900 dark:text-white">{{ $nextMeeting->title }}</p>
                         <p class="text-sm text-gray-500 dark:text-slate-400 mt-0.5">{{ $nextMeeting->meeting_date->format('l j F') }} · {{ $nextMeeting->timeRange() }}</p>
                         <p class="text-sm text-gray-500 dark:text-slate-400">{{ $nextMeeting->venue ?: 'Venue to be announced' }}</p>
+                        @if($fineNotice = app(\App\Services\PtaFineService::class)->notice($nextMeeting))<p class="text-sm font-semibold text-amber-600 dark:text-amber-400 mt-1">{{ $fineNotice }}</p>@endif
                     </div>
                 </div>
 

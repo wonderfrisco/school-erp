@@ -142,7 +142,7 @@ class School extends Model
     }
 
     /** PTA invitation and reply options; see config school-erp.pta.options for the keys. */
-    public const PTA_OPTIONS = ['show_agenda', 'allow_maybe', 'show_pass', 'portal_replies', 'show_forecast', 'text_added', 'online_dues'];
+    public const PTA_OPTIONS = ['show_agenda', 'allow_maybe', 'show_pass', 'portal_replies', 'show_forecast', 'text_added', 'online_dues', 'text_receipts'];
 
     /**
      * Meeting fines (PTA → Settings): amounts for absent and late parents
@@ -159,6 +159,7 @@ class School extends Model
             'late_after' => $this->ptaLateAfter(),
             'types' => $types,
             'excuse_apologies' => (bool) $this->getSetting('pta_fine_excuse', '0'),
+            'notice' => (bool) $this->getSetting('pta_fine_notice', '1'),
         ];
     }
 

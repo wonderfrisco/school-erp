@@ -41,7 +41,7 @@
         <div class="ax-head-sub">Bill all parents, or a group such as Form 1 or day students, in one step @if($term) · <b>{{ $term->name }}</b>@endif</div>
     </div>
     <div class="ax-tools">
-        <button type="button" class="ax-tb" @click="showConfirm(@js(route('admin.pta.dues.reminder')), 'Send dues reminders', 'Text every member with unpaid dues this term. Messages go out in the background.', 'Send SMS', '', 'info', 'POST')">
+        <button type="button" class="ax-tb" @click="showConfirm(@js(route('admin.pta.dues.reminder')), 'Send dues reminders', 'Text every parent who owes the PTA one message with their whole balance, including arrears from earlier terms and meeting fines. Parents already reminded about these bills are skipped. Messages go out in the background.', 'Send SMS', '', 'info', 'POST')">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>Send reminders
         </button>
         <a href="{{ route('admin.pta.finance', ['status' => 'unpaid']) }}" class="ax-tb">See unpaid bills</a>
@@ -139,7 +139,7 @@
     @else
     <div style="overflow-x:auto">
     <table class="ax-table">
-        <thead><tr><th>Billed</th><th>Bill</th><th>Parents</th><th>Billed amount</th><th>Collected</th><th class="h-md">Fully paid</th></tr></thead>
+        <thead><tr><th>Billed</th><th>Bill</th><th>Parents</th><th>Billed amount</th><th>Collected</th><th class="h-md">Fully paid</th><th class="c-act"><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>
         @foreach($batches as $b)
         @php $p = $b->total > 0 ? (int) round($b->paid / $b->total * 100) : 0; @endphp
@@ -153,6 +153,14 @@
                 <div class="pt-pb" style="margin-top:5px"><span style="width: {{ $p }}%;{{ $p >= 80 ? 'background:var(--ax-green)' : '' }}"></span></div>
             </td>
             <td class="h-md"><span class="ax-sub" style="margin:0">{{ number_format((int) $b->paid_cnt) }} of {{ number_format($b->cnt) }}</span></td>
+            <td class="c-act">
+                @can('manage_pta')
+                @if((int) $b->cancellable > 0)
+                <button type="button" class="ax-tb ax-tb-sm" title="Undo this bill"
+                    @click="showConfirm(@js(route('admin.pta.bulk-dues.cancel', $b->batch_id)), 'Cancel this bill', @js('Remove “'.e($b->label ?: \App\Models\PtaDue::DEFAULT_LABEL).'” from the <b>'.number_format((int) $b->cancellable).'</b> parents who have not paid anything on it.'.((int) $b->cnt > (int) $b->cancellable ? ' The '.number_format((int) $b->cnt - (int) $b->cancellable).' with a payment keep theirs.' : '').'<br><br>Use this to fix a wrong amount or group, then bill again.'), 'Cancel bill', 'danger', 'warning', 'DELETE')">Cancel</button>
+                @endif
+                @endcan
+            </td>
         </tr>
         @endforeach
         </tbody>
