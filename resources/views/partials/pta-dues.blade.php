@@ -31,7 +31,7 @@
         @php $pct = $d->amount > 0 ? min(100, $d->paid_amount / $d->amount * 100) : 0; @endphp
         <div class="rounded-xl bg-amber-50/70 dark:bg-amber-900/10 border border-amber-100 dark:border-amber-800/40 px-4 py-3">
             <div class="flex items-center justify-between gap-3 text-sm">
-                <span class="font-semibold text-gray-900 dark:text-white">{{ $d->term?->name ?? 'PTA dues' }}</span>
+                <span class="font-semibold text-gray-900 dark:text-white">{{ $d->name() }}</span>
                 <span class="text-gray-500 dark:text-slate-400">{{ $ptaFmt($d->paid_amount) }} paid of {{ $ptaFmt($d->amount) }}</span>
             </div>
             <div class="mt-2 h-1.5 rounded-full bg-amber-100 dark:bg-slate-700 overflow-hidden"><div class="h-full rounded-full bg-amber-500" style="width: {{ $pct }}%"></div></div>

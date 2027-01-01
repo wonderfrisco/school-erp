@@ -128,7 +128,7 @@
                 <div class="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/60 dark:bg-amber-900/10 p-4 {{ $loop->first ? '' : 'mt-2' }}">
                     <div class="flex items-center justify-between gap-3">
                         <div>
-                            <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ $d->term?->name ?? 'PTA dues' }}</p>
+                            <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ $d->name() }}</p>
                             <p class="text-xs text-gray-500 dark:text-slate-400">{{ $money($d->paid_amount) }} paid of {{ $money($d->amount) }}</p>
                         </div>
                         <p class="text-lg font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">{{ $money($d->amount - $d->paid_amount) }}</p>

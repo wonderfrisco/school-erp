@@ -329,4 +329,48 @@ class PtaMeetingAudienceTest extends TestCase
         $this->assertNotSame('Changed', $m->fresh()->title);
         $this->get(route('admin.pta.meetings.show', $m))->assertOk()->assertDontSee('editMeeting = true', false);
     }
+
+    public function test_bills_can_go_to_a_group_and_count_only_that_groups_children(): void
+    {
+        $year = \App\Models\AcademicYear::factory()->create(['school_id' => $this->school->id]);
+        \App\Models\Term::factory()->create(['school_id' => $this->school->id, 'academic_year_id' => $year->id, 'name' => 'Term 1', 'is_active' => true]);
+        $dayF1 = $this->parent('Day F1', $this->f1, 'Day');
+        $boardF1 = $this->parent('Boarder F1', $this->f1, 'Boarding');
+        $dayF2 = $this->parent('Day F2', $this->f2, 'Day');
+        // a parent with a Form 1 and a Form 2 child
+        $both = $this->parent('Two kids', $this->f1, 'Day');
+        $kid2 = Student::factory()->create(['school_id' => $this->school->id, 'is_active' => true, 'class_id' => $this->f2->id, 'status' => 'Day']);
+        Guardian::create(['school_id' => $this->school->id, 'student_id' => $kid2->id, 'user_id' => $both->user_id, 'name' => 'Two kids',
+            'phone_number' => '0244000099', 'relationship' => 'father', 'priority' => 'primary']);
+        $due = fn (PtaMember $m, ?string $label = null) => \App\Models\PtaDue::where('member_id', $m->id)->where('label', $label)->value('amount');
+        $this->actingAs($this->admin);
+
+        // the ordinary dues for everyone: per child
+        $this->get(route('admin.pta.bulk-dues'))->assertOk()->assertSee('Who to bill')->assertSee('Bill name');
+        $this->post(route('admin.pta.bulk-dues.generate'), ['amount' => 100, 'audience' => ['mode' => 'all']])->assertSessionHas('success');
+        $this->assertEquals(200, $due($both));
+        $this->assertEquals(100, $due($dayF2));
+        // again with the same name: nobody is billed twice
+        $this->post(route('admin.pta.bulk-dues.generate'), ['amount' => 100, 'audience' => ['mode' => 'all'], 'label' => 'PTA dues'])->assertSessionHas('error');
+        $this->assertSame(4, \App\Models\PtaDue::count());
+
+        // a Form 1 levy: live preview, then the bill, counting only Form 1 children
+        $preview = $this->getJson(route('admin.pta.bulk-dues.preview', ['audience' => ['mode' => 'groups', 'levels' => [1]], 'label' => 'Form 1 levy']))->assertOk()->json();
+        $this->assertSame(['to_bill' => 3, 'children' => 3, 'skipped' => 0], array_intersect_key($preview, array_flip(['to_bill', 'children', 'skipped'])));
+        $this->post(route('admin.pta.bulk-dues.generate'), ['amount' => 50, 'label' => 'Form 1 levy', 'audience' => ['mode' => 'groups', 'levels' => [1]]])
+            ->assertSessionHas('success', fn ($m) => str_contains($m, 'Billed 3 parents “Form 1 levy” for Form 1'));
+        $this->assertEquals(50, $due($both, 'Form 1 levy'));
+        $this->assertNull($due($dayF2, 'Form 1 levy'));
+        $this->assertSame(3, $this->getJson(route('admin.pta.bulk-dues.preview', ['audience' => ['mode' => 'groups', 'levels' => [1]], 'label' => 'Form 1 levy']))->json('skipped'));
+
+        // boarders only
+        $this->post(route('admin.pta.bulk-dues.generate'), ['amount' => 30, 'label' => 'Boarding welfare', 'audience' => ['mode' => 'groups', 'status' => ['Boarding']]]);
+        $this->assertEquals(30, $due($boardF1, 'Boarding welfare'));
+        $this->assertSame(1, \App\Models\PtaDue::where('label', 'Boarding welfare')->count());
+
+        // the names show in Finance, past bills and the parent portal
+        $this->get(route('admin.pta.finance'))->assertSee('Term 1 · Form 1 levy');
+        $this->get(route('admin.pta.bulk-dues'))->assertSee('Boarding welfare')->assertSee('Form 1 levy');
+        $this->actingAs(User::find($both->user_id), 'parent_portal')->get(route('parent.pta'))->assertOk()->assertSee('Term 1 · Form 1 levy');
+    }
 }

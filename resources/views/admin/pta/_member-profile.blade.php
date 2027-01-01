@@ -89,7 +89,7 @@
         @forelse($dues as $d)
         <div class="pt-row" style="padding:8px 0">
             <div class="min-w-0 flex-1">
-                <div class="pt-row-t">{{ $d->term?->name ?? 'PTA dues' }}</div>
+                <div class="pt-row-t">{{ $d->name() }}</div>
                 <div class="pt-row-s">{{ $money($d->paid_amount) }} paid of {{ $money($d->amount) }}@if($d->payment_date) · last paid {{ \Illuminate\Support\Carbon::parse($d->payment_date)->format('j M Y') }}@endif</div>
             </div>
             <span class="ax-pill {{ $duePill[$d->status] ?? 'p-none' }}" style="height:21px;font-size:10.5px">{{ $d->status === 'partial' ? 'Part paid' : ucfirst($d->status) }}</span>

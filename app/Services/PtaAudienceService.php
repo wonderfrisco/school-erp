@@ -206,21 +206,7 @@ class PtaAudienceService
                 $s->from('guardians as g')->join('students as s', 's.id', '=', 'g.student_id')
                     ->whereColumn('g.user_id', 'pta_members.user_id')
                     ->where('s.is_active', true)->whereNull('s.deleted_at');
-                if (isset($child['levels'])) {
-                    $s->join('classes as c', 'c.id', '=', 's.class_id')->whereIn('c.level_number', $child['levels']);
-                }
-                if (isset($child['status'])) {
-                    $s->whereIn('s.status', $child['status']);
-                }
-                if (isset($child['houses'])) {
-                    $s->whereIn('s.house_id', $child['houses']);
-                }
-                if (isset($child['classes'])) {
-                    $s->whereIn('s.class_id', $child['classes']);
-                }
-                if (isset($child['programs'])) {
-                    $s->whereIn('s.program_id', $child['programs']);
-                }
+                $this->childFilter($s, $child);
             });
         }
         if (! empty($a['officers'])) {
@@ -231,6 +217,43 @@ class PtaAudienceService
             $w->whereExists(fn ($s) => $s->from('pta_dues as d')->whereColumn('d.member_id', 'pta_members.id')
                 ->whereIn('d.status', ['unpaid', 'partial'])->when($term, fn ($x) => $x->where('d.term_id', $term)));
         }
+    }
+
+    /** Limit a query on students (alias s) to the chosen child groups. */
+    private function childFilter($s, array $child): void
+    {
+        if (isset($child['levels'])) {
+            $s->join('classes as c', 'c.id', '=', 's.class_id')->whereIn('c.level_number', $child['levels']);
+        }
+        if (isset($child['status'])) {
+            $s->whereIn('s.status', $child['status']);
+        }
+        if (isset($child['houses'])) {
+            $s->whereIn('s.house_id', $child['houses']);
+        }
+        if (isset($child['classes'])) {
+            $s->whereIn('s.class_id', $child['classes']);
+        }
+        if (isset($child['programs'])) {
+            $s->whereIn('s.program_id', $child['programs']);
+        }
+    }
+
+    /**
+     * Children each parent account is the first guardian of, counting only
+     * children in the chosen child groups (form, day/boarding, house, class,
+     * programme). user_id => count.
+     */
+    public function childCounts(int $schoolId, ?array $audience): \Illuminate\Support\Collection
+    {
+        $a = $this->normalize($audience === null ? null : ['mode' => 'groups'] + $audience) ?? [];
+        $child = array_intersect_key($a, array_flip(self::CHILD_GROUPS));
+        $q = \Illuminate\Support\Facades\DB::table('guardians as g')->join('students as s', 's.id', '=', 'g.student_id')
+            ->where('g.school_id', $schoolId)->whereNotNull('g.user_id')->where('g.priority', 'primary')
+            ->where('s.is_active', true)->whereNull('s.deleted_at');
+        $this->childFilter($q, $child);
+
+        return $q->selectRaw('g.user_id, COUNT(DISTINCT g.student_id) as children')->groupBy('g.user_id')->pluck('children', 'g.user_id');
     }
 
     /** Current students the chosen groups can't place, so their parents may be missed. */

@@ -140,7 +140,7 @@
             <td>
                 <div class="ax-person">
                     <span class="ax-av" style="--h: {{ $hue($name) }};width:32px;height:32px;font-size:11.5px;border-radius:9px">{{ $initials($name) }}</span>
-                    <div class="min-w-0"><div class="ax-name" style="white-space:nowrap">{{ $name }}</div><div class="ax-meta">{{ $d->member?->user?->phone ?: 'No phone' }}@if($d->term) · {{ $d->term->name }}@endif @if($d->payment_method === 'online')· <span title="Paid online{{ $d->payment_reference ? ', receipt '.$d->payment_reference : '' }}" style="color:var(--ax-green);font-weight:700">Online</span>@endif</div></div>
+                    <div class="min-w-0"><div class="ax-name" style="white-space:nowrap">{{ $name }}</div><div class="ax-meta">{{ $d->member?->user?->phone ?: 'No phone' }}· {{ $d->name() }} @if($d->payment_method === 'online')· <span title="Paid online{{ $d->payment_reference ? ', receipt '.$d->payment_reference : '' }}" style="color:var(--ax-green);font-weight:700">Online</span>@endif</div></div>
                 </div>
             </td>
             <td style="min-width:120px">

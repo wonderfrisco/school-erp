@@ -1139,6 +1139,7 @@ Route::prefix('admin')
             // Phase 1: Bulk Dues
             Route::get('/bulk-dues', [PtaController::class, 'bulkDues'])->name('bulk-dues');
             Route::post('/bulk-dues', [PtaController::class, 'generateBulkDues'])->name('bulk-dues.generate');
+            Route::get('/bulk-dues/preview', [PtaController::class, 'bulkDuesPreview'])->name('bulk-dues.preview');
 
             // Phase 1: SMS
             Route::post('/meetings/{meeting}/reminder', [PtaController::class, 'sendMeetingReminder'])->name('meetings.reminder');

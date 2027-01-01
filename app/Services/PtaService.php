@@ -12,56 +12,66 @@ class PtaService
     public function __construct(private SmsService $sms) {}
 
     /**
-     * Bill every active member for the term: $amount for each current child they
-     * are the first guardian of (a parent with 3 children pays 3 × $amount).
-     * Only first guardians have accounts, so each child is billed exactly once.
+     * Bill the chosen parents (all active members, or groups such as Form 1 or
+     * day students) for the term: $amount for each current child they are the
+     * first guardian of, counting only children in the chosen groups (a parent
+     * with 3 children pays 3 × $amount). Only first guardians have accounts, so
+     * each child is billed once. Parents who already have a bill with the same
+     * name this term are skipped, so billing twice never doubles anyone.
      */
-    public function bulkGenerateDues(int $schoolId, float $amount, ?int $termId = null): array
+    public function bulkGenerateDues(int $schoolId, float $amount, ?int $termId = null, ?array $audience = null, ?string $label = null): array
     {
         $termId  = $termId ?? Term::where('is_active', true)->value('id');
+        $label   = PtaDue::normalLabel($label);
         $batchId = Str::uuid()->toString();
-
-        // Members who already have a due this term are skipped (one query, not one per member)
-        $alreadyBilled = PtaDue::where('school_id', $schoolId)
-            ->when($termId, fn ($q) => $q->where('term_id', $termId), fn ($q) => $q->whereNull('term_id'))
-            ->pluck('member_id')->flip();
-
-        // Active children per parent account: every child they are the first guardian of
-        $childCounts = \App\Models\Guardian::where('guardians.school_id', $schoolId)
-            ->whereNotNull('guardians.user_id')
-            ->where('guardians.priority', 'primary')
-            ->join('students', 'students.id', '=', 'guardians.student_id')
-            ->where('students.is_active', true)
-            ->selectRaw('guardians.user_id, COUNT(DISTINCT guardians.student_id) as children')
-            ->groupBy('guardians.user_id')
-            ->pluck('children', 'guardians.user_id');
+        $plan    = $this->billPlan($schoolId, $termId, $audience, $label);
 
         $created = 0;
-        $skipped = 0;
         $total   = 0.0;
         $now     = now();
+        foreach (array_chunk($plan['bill'], 500) as $chunk) {
+            $rows = array_map(function ($m) use ($amount, $schoolId, $termId, $label, $batchId, $now, &$total) {
+                $due = round($amount * $m['children'], 2);
+                $total += $due;
 
-        PtaMember::where('school_id', $schoolId)->where('status', 'active')
-            ->select(['id', 'user_id'])
-            ->chunkById(500, function ($members) use (&$created, &$skipped, &$total, $alreadyBilled, $childCounts, $amount, $schoolId, $termId, $batchId, $now) {
-                $rows = [];
-                foreach ($members as $member) {
-                    if (isset($alreadyBilled[$member->id])) { $skipped++; continue; }
-                    $due = $amount * max(1, (int) ($childCounts[$member->user_id] ?? 0));
-                    $rows[] = [
-                        'school_id' => $schoolId, 'member_id' => $member->id, 'term_id' => $termId,
-                        'amount' => round($due, 2), 'paid_amount' => 0, 'status' => 'unpaid', 'batch_id' => $batchId,
-                        'created_at' => $now, 'updated_at' => $now,
-                    ];
-                    $total += $due;
-                }
-                if ($rows) {
-                    PtaDue::insert($rows);
-                    $created += count($rows);
-                }
-            });
+                return [
+                    'school_id' => $schoolId, 'member_id' => $m['id'], 'term_id' => $termId, 'label' => $label,
+                    'amount' => $due, 'paid_amount' => 0, 'status' => 'unpaid', 'batch_id' => $batchId,
+                    'created_at' => $now, 'updated_at' => $now,
+                ];
+            }, $chunk);
+            PtaDue::insert($rows);
+            $created += count($rows);
+        }
 
-        return ['created' => $created, 'skipped' => $skipped, 'batch_id' => $batchId, 'total_amount' => round($total, 2)];
+        return ['created' => $created, 'skipped' => $plan['skipped'], 'batch_id' => $batchId, 'total_amount' => round($total, 2)];
+    }
+
+    /**
+     * Who a bill would charge: [bill => [[id, children], ...], skipped => n, children => n].
+     * A parent counts at least one child (e.g. named on the list with no child in the groups).
+     */
+    public function billPlan(int $schoolId, ?int $termId, ?array $audience, ?string $label): array
+    {
+        $audienceService = app(PtaAudienceService::class);
+        $label = PtaDue::normalLabel($label);
+        $alreadyBilled = PtaDue::withoutGlobalScopes()->where('school_id', $schoolId)
+            ->when($termId, fn ($q) => $q->where('term_id', $termId), fn ($q) => $q->whereNull('term_id'))
+            ->when($label, fn ($q) => $q->where('label', $label), fn ($q) => $q->whereNull('label'))
+            ->pluck('member_id')->flip();
+        $childCounts = $audienceService->childCounts($schoolId, $audience);
+
+        $bill = [];
+        $skipped = 0;
+        foreach ($audienceService->members($schoolId, $audience)->get(['pta_members.id', 'pta_members.user_id']) as $m) {
+            if (isset($alreadyBilled[$m->id])) {
+                $skipped++;
+                continue;
+            }
+            $bill[] = ['id' => $m->id, 'children' => max(1, (int) ($childCounts[$m->user_id] ?? 0))];
+        }
+
+        return ['bill' => $bill, 'skipped' => $skipped, 'children' => array_sum(array_column($bill, 'children'))];
     }
 
     /** SMS recipients per background job. */
@@ -193,13 +203,13 @@ class PtaService
             ->whereIn('pta_dues.status', ['unpaid', 'partial'])
             ->where('pta_dues.reminder_sent', false)
             ->whereNotNull('users.phone')->where('users.phone', '!=', '')
-            ->select(['pta_dues.id', 'pta_dues.amount', 'pta_dues.paid_amount', 'users.phone', 'users.name']);
+            ->select(['pta_dues.id', 'pta_dues.amount', 'pta_dues.paid_amount', 'pta_dues.label', 'users.phone', 'users.name']);
 
         return $this->queueSms($schoolId, $query, function ($r) use ($currency, $online, $portal) {
             $paid = (float) $r->paid_amount;
             $msg = "PTA DUES REMINDER\n"
                 . "Dear " . ($r->name ?: 'Parent') . ",\n"
-                . "Your PTA dues balance is {$currency} " . number_format((float) $r->amount - $paid, 2) . ".\n"
+                . "Your " . ($r->label ? "PTA {$r->label}" : 'PTA dues') . " balance is {$currency} " . number_format((float) $r->amount - $paid, 2) . ".\n"
                 . ($paid > 0 ? "Paid so far: {$currency} " . number_format($paid, 2) . ".\n" : '')
                 . ($online
                     ? "Pay online (MoMo/card): {$portal} - sign in with this phone number. Or pay at the school office. Thank you."

@@ -27,7 +27,8 @@
 @endpush
 
 @section('content')
-<div class="ax" x-data="{ amount: {{ json_encode(old('amount') !== null ? (float) old('amount') : '') }}, members: {{ (int) $preview['members'] }}, children: {{ (int) $preview['children'] }},
+<div class="ax" x-data="{ amount: {{ json_encode(old('amount') !== null ? (float) old('amount') : '') }}, members: {{ (int) $preview['members'] }}, children: {{ (int) $preview['children'] }}, skipped: {{ (int) $preview['skipped'] }},
+    billLabel: @js(old('label', '')), who: 'All parents',
     get total() { return (Number(this.amount) || 0) * this.children },
     fmt(v) { return '{{ $cur }} ' + Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 }) },
     confirmModal: false, confirmAction: '', confirmTitle: '', confirmMsg: '', confirmBtnText: 'Confirm', confirmBtnClass: '', confirmIcon: 'action', confirmFormMethod: 'POST',
@@ -37,7 +38,7 @@
     <div>
         <div class="ax-eyebrow">PTA</div>
         <h1 class="ax-title">Bill dues</h1>
-        <div class="ax-head-sub">Create a due for every active member in one step @if($term) · <b>{{ $term->name }}</b>@endif</div>
+        <div class="ax-head-sub">Bill all parents, or a group such as Form 1 or day students, in one step @if($term) · <b>{{ $term->name }}</b>@endif</div>
     </div>
     <div class="ax-tools">
         <button type="button" class="ax-tb" @click="showConfirm(@js(route('admin.pta.dues.reminder')), 'Send dues reminders', 'Text every member with unpaid dues this term. Messages go out in the background.', 'Send SMS', '', 'info', 'POST')">
@@ -80,12 +81,26 @@
     </div>
 </div>
 
-<div class="ax-grid ax-g-half" style="margin-bottom:16px">
+<div class="ax-grid ax-g-half" style="margin-bottom:16px" @ap-preview="members = $event.detail.to_bill; children = $event.detail.children; skipped = $event.detail.skipped; who = $event.detail.label">
     <section class="ax-card">
-        <div class="ax-card-h"><div><div class="ax-card-t">New bill</div><div class="ax-card-s">Members who already have a due this term are skipped</div></div></div>
+        <div class="ax-card-h"><div><div class="ax-card-t">New bill</div><div class="ax-card-s">Parents who already have a bill with this name this term are skipped</div></div></div>
         <form method="POST" action="{{ route('admin.pta.bulk-dues.generate') }}" class="ax-card-b pt-stack" x-data="{ busy: false }" @submit="busy = true">
             @csrf
-            <div class="pt-help" style="margin:0">Each parent is billed for <b>every child</b> they are the first guardian of: a parent with 3 children in school pays 3 × the amount.</div>
+            <div>
+                <span class="pt-f">Who to bill</span>
+                @include('admin.pta._audience-picker', ['value' => null, 'options' => $audienceOptions, 'named' => [], 'for' => 'bill'])
+            </div>
+            <div>
+                <label class="pt-f" for="bd-label">Bill name <small>what parents see, e.g. Form 1 development levy</small></label>
+                <input id="bd-label" type="text" name="label" maxlength="80" class="pt-fi" x-model.debounce.400ms="billLabel" placeholder="{{ \App\Models\PtaDue::DEFAULT_LABEL }}" list="bd-labels">
+                <datalist id="bd-labels">@foreach($labels as $l)<option value="{{ $l }}">@endforeach</datalist>
+                <div class="pt-quick">
+                    <button type="button" @click="billLabel = ''">{{ \App\Models\PtaDue::DEFAULT_LABEL }}</button>
+                    @foreach($labels->take(4) as $l)<button type="button" @click="billLabel = @js($l)">{{ $l }}</button>@endforeach
+                </div>
+                <div class="pt-help">Leave it as PTA dues for the ordinary termly dues. A new name lets you bill a group again this term, for example a levy for Form 1 only.</div>
+            </div>
+            <div class="pt-help" style="margin:0">Each parent is billed for <b>every child</b> they are the first guardian of, counting only children in the group you pick: a parent with a Form 1 and a Form 3 child pays once for a Form 1 bill.</div>
             <div>
                 <label class="pt-f" for="bd-amt">Amount per child ({{ $cur }})</label>
                 <input id="bd-amt" type="number" name="amount" required step="0.01" min="0.01" class="pt-fi" x-model="amount" placeholder="e.g. 50">
@@ -98,7 +113,7 @@
             <div>
                 <button type="submit" class="ax-tb ax-tb-primary" :disabled="busy || !amount || members === 0 || {{ $term ? 'false' : 'true' }}" style="height:42px;padding:0 18px" @if(! $term) disabled @endif>
                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                    <span x-text="busy ? 'Billing…' : (members ? 'Bill ' + members.toLocaleString() + ' ' + (members === 1 ? 'member' : 'members') : 'Nobody left to bill')">Bill members</span>
+                    <span x-text="busy ? 'Billing…' : (members ? 'Bill ' + members.toLocaleString() + ' ' + (members === 1 ? 'parent' : 'parents') : 'Nobody left to bill')">Bill parents</span>
                 </button>
             </div>
         </form>
@@ -108,10 +123,11 @@
         <div class="pt-calc-l">This bill will raise</div>
         <div class="pt-calc-v" x-text="fmt(total)">{{ $cur }} 0</div>
         <div class="pt-calc-f" x-text="amount ? fmt(amount) + ' × ' + children.toLocaleString() + ' children' : 'Enter an amount to see the total'"></div>
+        <div class="pt-calc-f" style="margin-top:8px;opacity:.95"><b x-text="billLabel || @js(\App\Models\PtaDue::DEFAULT_LABEL)"></b> · <span x-text="who"></span></div>
         <div class="pt-calc-g">
-            <div><b>{{ number_format($preview['members']) }}</b><span>to bill</span></div>
-            <div><b>{{ number_format($preview['children']) }}</b><span>children</span></div>
-            <div><b>{{ number_format($preview['skipped']) }}</b><span>already billed</span></div>
+            <div><b x-text="members.toLocaleString()">{{ number_format($preview['members']) }}</b><span>to bill</span></div>
+            <div><b x-text="children.toLocaleString()">{{ number_format($preview['children']) }}</b><span>children</span></div>
+            <div><b x-text="skipped.toLocaleString()">{{ number_format($preview['skipped']) }}</b><span>already billed</span></div>
         </div>
     </section>
 </div>
@@ -123,12 +139,13 @@
     @else
     <div style="overflow-x:auto">
     <table class="ax-table">
-        <thead><tr><th>Billed</th><th>Members</th><th>Billed amount</th><th>Collected</th><th class="h-md">Fully paid</th></tr></thead>
+        <thead><tr><th>Billed</th><th>Bill</th><th>Parents</th><th>Billed amount</th><th>Collected</th><th class="h-md">Fully paid</th></tr></thead>
         <tbody>
         @foreach($batches as $b)
         @php $p = $b->total > 0 ? (int) round($b->paid / $b->total * 100) : 0; @endphp
         <tr style="cursor:default">
             <td><div class="ax-name">{{ \Carbon\Carbon::parse($b->created)->format('j M Y') }}</div><div class="ax-meta">{{ \Carbon\Carbon::parse($b->created)->diffForHumans() }}</div></td>
+            <td><span class="ax-name">{{ $b->label ?: \App\Models\PtaDue::DEFAULT_LABEL }}</span></td>
             <td><span class="pt-amt" style="font-weight:700">{{ number_format($b->cnt) }}</span></td>
             <td><span class="pt-amt" style="font-weight:700">{{ $money($b->total) }}</span></td>
             <td style="min-width:160px">

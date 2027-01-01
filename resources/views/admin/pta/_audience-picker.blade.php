@@ -9,6 +9,8 @@
         'named' => $namedMembers,           // [{id,name,phone}] for audience.members
         'meetingId' => $meeting->id,        // optional: show who joins / leaves its list
         'followType' => true,               // optional: preset groups when the parent form's `type` changes
+        'for' => 'bill',                    // optional: billing wording; the preview URL is the bill's, it reads
+                                            //   `billLabel` from the form and sends `ap-preview` with each count
     ])
 --}}
 @php
@@ -25,7 +27,8 @@
         'members' => $named ?? [],
     ];
     $apCfg = [
-        'preview' => route('admin.pta.meetings.audience-preview'),
+        'preview' => ($for ?? 'meeting') === 'bill' ? route('admin.pta.bulk-dues.preview') : route('admin.pta.meetings.audience-preview'),
+        'for' => $for ?? 'meeting',
         'search' => route('admin.pta.members.search'),
         'meeting' => $meetingId ?? null,
         'followType' => $followType ?? false,
@@ -106,6 +109,8 @@ window.ptaAudiencePicker = (init, cfg) => ({
             .forEach(k => this.$watch(k, () => this.refresh()));
         // a new meeting follows its type; an existing one only offers the type's usual guest list
         if (cfg.followType && typeof this.type !== 'undefined') this.$watch('type', t => cfg.followType === 'suggest' ? (this.suggest = t) : this.presetFor(t));
+        // a bill also depends on its name: parents who already have a bill with that name are skipped
+        if (cfg.for === 'bill' && typeof this.billLabel !== 'undefined') this.$watch('billLabel', () => this.refresh());
         this.refresh();
     },
     presetFor(t) {
@@ -140,6 +145,7 @@ window.ptaAudiencePicker = (init, cfg) => ({
             this.members.forEach(m => p.append('audience[members][]', m.id));
         }
         if (cfg.meeting) p.append('meeting', cfg.meeting);
+        if (cfg.for === 'bill' && typeof this.billLabel !== 'undefined') p.append('label', this.billLabel || '');
         return p;
     },
     async getJson(url) {
@@ -151,7 +157,7 @@ window.ptaAudiencePicker = (init, cfg) => ({
         clearTimeout(this._t);
         this._t = setTimeout(async () => {
             this.loading = true;
-            try { this.preview = await this.getJson(cfg.preview + '?' + this.params()); } catch (e) {}
+            try { this.preview = await this.getJson(cfg.preview + '?' + this.params()); this.$dispatch('ap-preview', this.preview); } catch (e) {}
             this.loading = false;
         }, 200);
     },
@@ -185,7 +191,7 @@ window.ptaAudiencePicker = (init, cfg) => ({
         </div>
     </template>
 
-    <div class="ap-seg" role="radiogroup" aria-label="Who's invited">
+    <div class="ap-seg" role="radiogroup" :aria-label="cfg.for === 'bill' ? 'Who to bill' : 'Who\'s invited'">
         <button type="button" role="radio" :aria-checked="mode === 'all'" :class="mode === 'all' && 'on'" @click="mode = 'all'">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
             <span><b>All parents</b><small x-text="o.total.toLocaleString() + ' PTA members'"></small></span>
@@ -300,8 +306,8 @@ window.ptaAudiencePicker = (init, cfg) => ({
                     </template>
                     <template x-if="mode === 'all' || picked()">
                         <div>
-                            <div class="ap-big"><span x-text="preview.parents.toLocaleString()"></span> <small x-text="preview.parents === 1 ? 'parent invited' : 'parents invited'"></small></div>
-                            <div class="ap-desc"><span x-text="preview.label"></span> · <span x-text="preview.no_phone ? preview.textable.toLocaleString() + ' can get a text, ' + preview.no_phone.toLocaleString() + ' have no number' : 'all can get a text'"></span>
+                            <div class="ap-big"><span x-text="preview.parents.toLocaleString()"></span> <small x-text="cfg.for === 'bill' ? (preview.parents === 1 ? 'parent in this group' : 'parents in this group') : (preview.parents === 1 ? 'parent invited' : 'parents invited')"></small></div>
+                            <div class="ap-desc"><span x-text="preview.label"></span> · <span x-show="cfg.for !== 'bill'" x-text="preview.no_phone ? preview.textable.toLocaleString() + ' can get a text, ' + preview.no_phone.toLocaleString() + ' have no number' : 'all can get a text'"></span><span x-show="cfg.for === 'bill'" x-text="preview.children.toLocaleString() + (preview.children === 1 ? ' child' : ' children') + ' to bill'"></span>
                                 <button type="button" x-show="mode === 'groups'" @click="clearAll()" class="ax-link" style="background:none;border:0;cursor:pointer;font-size:12px;margin-left:4px">Clear all</button></div>
                         </div>
                     </template>

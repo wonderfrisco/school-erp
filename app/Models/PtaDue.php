@@ -17,4 +17,20 @@ class PtaDue extends Model
     public function term(): BelongsTo { return $this->belongsTo(Term::class); }
 
     public function balance(): float { return max(0, $this->amount - $this->paid_amount); }
+
+    /** The bill's name, e.g. "Form 1 development levy"; ordinary dues have none. */
+    public const DEFAULT_LABEL = 'PTA dues';
+
+    public static function normalLabel(?string $label): ?string
+    {
+        $label = trim((string) $label);
+
+        return $label === '' || strcasecmp($label, self::DEFAULT_LABEL) === 0 ? null : $label;
+    }
+
+    /** What parents see: "Term 1", or "Term 1 · Form 1 development levy". */
+    public function name(): string
+    {
+        return trim(($this->term?->name ?? '').($this->label ? ' · '.$this->label : ''), ' ·') ?: self::DEFAULT_LABEL;
+    }
 }

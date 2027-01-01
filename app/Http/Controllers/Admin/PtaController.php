@@ -790,52 +790,63 @@ class PtaController extends Controller
     }
 
     // ── Phase 1: Bulk Dues ──────────────────────────────────────────
-    public function bulkDues(): View
+    public function bulkDues(PtaAudienceService $audience): View
     {
         $schoolId = auth()->user()->school_id;
         $term = Term::where('is_active', true)->first();
         $totalMembers = PtaMember::where('status', 'active')->count();
         $existingDues = $term ? PtaDue::where('term_id', $term->id)->count() : 0;
-        $batches = PtaDue::whereNotNull('batch_id')->select('batch_id', DB::raw('COUNT(*) as cnt'), DB::raw('SUM(amount) as total'), DB::raw('SUM(paid_amount) as paid'), DB::raw('MIN(created_at) as created'), DB::raw("SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as paid_cnt"))
+        $batches = PtaDue::whereNotNull('batch_id')->select('batch_id', DB::raw('MAX(label) as label'), DB::raw('COUNT(*) as cnt'), DB::raw('SUM(amount) as total'), DB::raw('SUM(paid_amount) as paid'), DB::raw('MIN(created_at) as created'), DB::raw("SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as paid_cnt"))
             ->groupBy('batch_id')->orderByDesc('created')->get();
 
-        // Preview: who would be billed now, and how many children they have (same rules as the service)
-        $billed = PtaDue::where('school_id', $schoolId)
-            ->when($term, fn ($q) => $q->where('term_id', $term->id), fn ($q) => $q->whereNull('term_id'))
-            ->pluck('member_id')->flip();
-        $childCounts = \App\Models\Guardian::where('guardians.school_id', $schoolId)->whereNotNull('guardians.user_id')
-            ->where('guardians.priority', 'primary')
-            ->join('students', 'students.id', '=', 'guardians.student_id')->where('students.is_active', true)
-            ->selectRaw('guardians.user_id, COUNT(DISTINCT guardians.student_id) as children')
-            ->groupBy('guardians.user_id')->pluck('children', 'guardians.user_id');
-        $toBill = PtaMember::where('status', 'active')->get(['id', 'user_id'])->reject(fn ($m) => isset($billed[$m->id]));
-        $preview = [
-            'members' => $toBill->count(),
-            'children' => (int) $toBill->sum(fn ($m) => max(1, (int) ($childCounts[$m->user_id] ?? 0))),
-            'skipped' => $totalMembers - $toBill->count(),
-        ];
+        // Preview for "all parents" and the usual bill name; the picker refreshes it live
+        $plan = $this->ptaService->billPlan($schoolId, $term?->id, null, old('label'));
+        $preview = ['members' => count($plan['bill']), 'children' => $plan['children'], 'skipped' => $plan['skipped']];
         $termStats = $term ? PtaDue::where('term_id', $term->id)->selectRaw("SUM(amount) as total, SUM(paid_amount) as paid, SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as paid_cnt")->first() : null;
+        $labels = PtaDue::whereNotNull('label')->distinct()->orderBy('label')->limit(12)->pluck('label');
+        $audienceOptions = $audience->options();
 
-        return view('admin.pta.bulk-dues', compact('term', 'totalMembers', 'existingDues', 'batches', 'preview', 'termStats'));
+        return view('admin.pta.bulk-dues', compact('term', 'totalMembers', 'existingDues', 'batches', 'preview', 'termStats', 'labels', 'audienceOptions'));
     }
 
-    public function generateBulkDues(Request $request)
+    /** Live count for the bill form: parents in the chosen groups, children, and who is skipped. */
+    public function bulkDuesPreview(Request $request, PtaAudienceService $audience)
+    {
+        $schoolId = auth()->user()->school_id;
+        $groups = $audience->normalize((array) $request->input('audience', []));
+        $plan = $this->ptaService->billPlan($schoolId, Term::where('is_active', true)->value('id'), $groups, (string) $request->query('label'));
+
+        return response()->json($audience->preview($schoolId, $groups) + ['label' => $audience->describe($groups),
+            'to_bill' => count($plan['bill']), 'children' => $plan['children'], 'skipped' => $plan['skipped']]);
+    }
+
+    public function generateBulkDues(Request $request, PtaAudienceService $audience)
     {
         $request->validate([
             'amount' => 'required|numeric|min:0.01',
+            'label' => 'nullable|string|max:80',
         ]);
         if (! Term::where('is_active', true)->exists()) {
             return back()->withInput()->with('error', 'Set an active term first. Dues are billed per term.');
         }
+        $schoolId = auth()->user()->school_id;
+        // validated() keeps only audience.mode, so read the groups from the request (normalize() cleans them)
+        $groups = $audience->normalize((array) $request->input('audience', []) ?: null);
+        if ($groups !== null && $audience->members($schoolId, $groups)->doesntExist()) {
+            return back()->withInput()->with('error', 'Nobody matches the groups you picked. Choose other groups or bill all parents.');
+        }
         @set_time_limit(120);
-        $result = $this->ptaService->bulkGenerateDues(auth()->user()->school_id, (float) $request->amount);
+        $label = PtaDue::normalLabel($request->input('label'));
+        $result = $this->ptaService->bulkGenerateDues($schoolId, (float) $request->amount, null, $groups, $label);
+        $what = '“'.($label ?? PtaDue::DEFAULT_LABEL).'”'.($groups ? ' for '.$audience->describe($groups) : '');
         if ($result['created'] === 0) {
-            return back()->with('error', $result['skipped']
-                ? "No new dues: all {$result['skipped']} active members already have a due this term."
+            return back()->withInput()->with('error', $result['skipped']
+                ? "No new bills: all {$result['skipped']} parents in this group already have {$what} this term. Give the bill a different name to charge them again."
                 : 'No active PTA members to bill. Enroll parents first.');
         }
-        return back()->with('success', 'Generated ' . number_format($result['created']) . ' dues totalling '
-            . number_format($result['total_amount'], 2) . ($result['skipped'] ? " ({$result['skipped']} members skipped — already billed this term)." : '.'));
+
+        return back()->with('success', 'Billed '.number_format($result['created']).' '.Str::plural('parent', $result['created']).' '.$what.', totalling '
+            .school_currency().' '.number_format($result['total_amount'], 2).($result['skipped'] ? " ({$result['skipped']} skipped: already billed this term)." : '.'));
     }
 
     // ── Phase 1: SMS ────────────────────────────────────────────────

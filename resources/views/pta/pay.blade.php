@@ -52,7 +52,7 @@
         <div class="card">
             <h2>What you owe</h2>
             @foreach($dues as $d)
-            <div class="owe"><span>{{ $d->term?->name ?? 'PTA dues' }}@if($d->paid_amount > 0) <span class="muted">({{ $cur }} {{ number_format($d->paid_amount, 2) }} paid)</span>@endif</span><b>{{ $cur }} {{ number_format($d->balance(), 2) }}</b></div>
+            <div class="owe"><span>{{ $d->name() }}@if($d->paid_amount > 0) <span class="muted">({{ $cur }} {{ number_format($d->paid_amount, 2) }} paid)</span>@endif</span><b>{{ $cur }} {{ number_format($d->balance(), 2) }}</b></div>
             @endforeach
             <div style="text-align:center;margin:14px 0 12px"><div class="muted">Total</div><div class="big">{{ $cur }} {{ number_format($owed, 2) }}</div></div>
             <form method="POST" action="{{ route('pta.pay.start', $token) }}" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Opening Paystack…'">@csrf
