@@ -45,7 +45,7 @@
      The dark class on <html> is rendered server-side by PHP so dark mode
      is active from the very first byte — no FOUC, no CDN timing hacks. --}}
 @vite(['resources/css/app.css', 'resources/js/app.js'])
-<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+@include('partials.alpine')
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
 

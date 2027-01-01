@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers\Student;
 
+use App\Support\PortalSession;
 use App\Http\Controllers\Controller;
 use App\Models\Student;
 use Illuminate\Http\Request;
@@ -119,9 +120,7 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
-        Auth::guard('student_portal')->logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        PortalSession::signOut($request, 'student_portal');
         return redirect()->route('student.login');
     }
 }

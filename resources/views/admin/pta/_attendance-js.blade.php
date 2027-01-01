@@ -15,6 +15,42 @@ window.ptaHttp = async (url, method = 'GET', body = null) => {
     return data;
 };
 
+/**
+ * Reads QR codes from a <video>. Uses the browser's own reader where there is one
+ * (Chrome/Edge on Android); elsewhere (iPhone, Windows, Firefox) loads jsQR once and
+ * decodes camera frames itself. Resolves to an async detect(video) → text|null.
+ */
+window.ptaQrReader = async () => {
+    if ('BarcodeDetector' in window) {
+        try {
+            const formats = await BarcodeDetector.getSupportedFormats();
+            if (formats.includes('qr_code')) {
+                const det = new BarcodeDetector({ formats: ['qr_code'] });
+                return async (video) => { const c = await det.detect(video); return c.length ? c[0].rawValue : null; };
+            }
+        } catch (e) {}
+    }
+    if (!window.jsQR) {
+        await new Promise((ok, fail) => {
+            const s = document.createElement('script');
+            s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
+            s.onload = ok; s.onerror = () => fail(new Error('Could not load the QR reader. Check the internet connection.'));
+            document.head.appendChild(s);
+        });
+    }
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    return async (video) => {
+        if (!video.videoWidth) return null;
+        const scale = Math.min(1, 640 / video.videoWidth);   // smaller frames decode fast on phones
+        canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const hit = window.jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+        return hit ? hit.data : null;
+    };
+};
+
 window.ptaAttendance = (cfg) => ({
     q: '', view: cfg.view || 'all', rsvp: '', class_id: '', level: '', house_id: '', owing: false, first_time: false,
     rows: [], page: 1, total: 0, hasMore: false, loading: false, busy: {}, stats: cfg.stats, toast: null, undo: null,

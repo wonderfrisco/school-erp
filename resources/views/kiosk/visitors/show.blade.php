@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Visitor Sign-In — {{ $school->name }}</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    @include('partials.alpine')
 </head>
 <body class="bg-gray-50 min-h-screen flex items-center justify-center p-4">
 <div class="max-w-lg w-full">

@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers\Student;
 
+use App\Support\PortalSession;
 use App\Http\Controllers\Controller;
 use App\Models\{Student, AdmissionPayment, AlumniDonation, AlumniDuePayment, FeePayment, PtaDuePayment};
 use App\Services\AlumniDonationService;
@@ -251,9 +252,7 @@ class PaymentController extends Controller
         }
 
         // Paid: send them back through login so the session picks up the new admission status.
-        Auth::guard('student_portal')->logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        PortalSession::signOut($request, 'student_portal');
 
         return redirect()->route('student.login')
             ->with('success', 'Payment of ' . school_currency() . ' ' . number_format($payment->amount, 2) . ' confirmed! Please log in again to complete your admission form.');

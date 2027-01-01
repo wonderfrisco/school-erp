@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers\Parent;
 
+use App\Support\PortalSession;
 use App\Http\Controllers\Controller;
 use App\Models\{User, Guardian};
 use Illuminate\Http\Request;
@@ -68,9 +69,7 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
-        Auth::guard('parent_portal')->logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        PortalSession::signOut($request, 'parent_portal');
         return redirect()->route('parent.login')->with('success', 'You have been signed out.');
     }
 

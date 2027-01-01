@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Alumni;
 
+use App\Support\PortalSession;
 use App\Http\Controllers\Controller;
 use App\Models\Alumni;
 use App\Models\School;
@@ -113,8 +114,7 @@ class AuthController extends Controller
 
     public function logout(Request $request, School $school): RedirectResponse
     {
-        Auth::guard('alumni_portal')->logout();
-        $request->session()->regenerateToken();
+        PortalSession::signOut($request, 'alumni_portal');
 
         return redirect()->route('alumni.login', $school->slug)->with('success', 'You have been logged out.');
     }

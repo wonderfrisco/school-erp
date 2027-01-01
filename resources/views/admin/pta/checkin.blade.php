@@ -78,13 +78,13 @@ main{max-width:900px;margin:0 auto;padding:16px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:45;padding:11px 16px;border-radius:12px;color:#fff;font-weight:600;font-size:14px;max-width:92vw}
 .toast.ok{background:#047857}.toast.warn{background:#b45309}.toast.err{background:#dc2626}
 </style>
-<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+@include('partials.alpine')
 </head>
 <body>
 <script>window.ptaCheckinCfg = @json($cfg);</script>
 @include('admin.pta._attendance-js')
 <div x-data="Object.assign(ptaAttendance(window.ptaCheckinCfg), {
-        recent: [], flash: null, scanning: false, scanErr: '', stream: null,
+        recent: [], flash: null, scanning: false, stream: null,
         lateAt: new Date(@js($lateAt->toIso8601String())), nowTs: Date.now(),
         lateText() {
             const m = Math.ceil((this.lateAt - this.nowTs) / 60000);
@@ -107,18 +107,23 @@ main{max-width:900px;margin:0 auto;padding:16px}
             if (this.rows.length === 1 && !this.rows[0].attended) this.tap(this.rows[0]);
         },
         async scan() {
-            if (!('BarcodeDetector' in window)) { this.scanErr = 'This browser can’t scan here. Use the phone’s camera app on the parent’s QR instead: it opens their pass with a “Check in” button.'; this.say(this.scanErr, 'warn'); return; }
+            if (!navigator.mediaDevices?.getUserMedia) { this.say('This browser can’t use the camera. Type the parent’s 8-letter code instead.', 'err'); return; }
             try {
                 this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-                this.scanning = true; await this.$nextTick(); this.$refs.video.srcObject = this.stream; await this.$refs.video.play();
-                const det = new BarcodeDetector({ formats: ['qr_code'] });
-                const loop = async () => {
-                    if (!this.scanning) return;
-                    try { const c = await det.detect(this.$refs.video); if (c.length) { this.stopScan(); const r = await this.byCode(c[0].rawValue); if (r) this.done(r, r.attended ? 'ok' : 'warn'); return; } } catch (e) {}
-                    requestAnimationFrame(loop);
-                };
-                loop();
-            } catch (e) { this.say('Camera not available. Allow camera access, or type the code instead.', 'err'); }
+            } catch (e) { this.say('Camera not available. Allow camera access, or type the code instead.', 'err'); return; }
+            this.scanning = true; await this.$nextTick(); this.$refs.video.srcObject = this.stream; await this.$refs.video.play().catch(() => {});
+            let read;
+            try { read = await ptaQrReader(); } catch (e) { this.stopScan(); this.say(e.message, 'err'); return; }
+            let last = 0;
+            const loop = async (t) => {
+                if (!this.scanning) return;
+                if (t - last > 150) {     // a few reads a second is plenty and saves the battery
+                    last = t;
+                    try { const text = await read(this.$refs.video); if (text) { this.stopScan(); const r = await this.byCode(text); if (r) this.done(r, r.attended ? 'ok' : 'warn'); return; } } catch (e) {}
+                }
+                requestAnimationFrame(loop);
+            };
+            requestAnimationFrame(loop);
         },
         stopScan() { this.scanning = false; this.stream?.getTracks().forEach(t => t.stop()); },
      })" x-init="$nextTick(() => $refs.q.focus()); setInterval(() => nowTs = Date.now(), 15000)">

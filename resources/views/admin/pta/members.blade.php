@@ -87,6 +87,9 @@ a.pt-co-n:hover{color:var(--ax-accent);text-decoration:underline}
         <div class="ax-head-sub"><b>{{ number_format($totalActive) }}</b> active · {{ number_format($executives) }} on the executive · {{ number_format($totalInactive) }} inactive</div>
     </div>
     <div class="ax-tools">
+        <a href="{{ route('admin.pta.follow-ups') }}" class="ax-tb" title="Parents who keep owing or keep missing meetings">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4a2 2 0 00-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z"/></svg>Follow-up
+        </a>
         <button type="button" class="ax-tb" @click="showConfirm(@js(route('admin.pta.deactivate-graduated')), 'Clean up members', 'Deactivate members whose children have all graduated or left. Executives stay active.', 'Deactivate', '', 'warning', 'POST')">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7a4 4 0 11-8 0 4 4 0 018 0zM9 14a6 6 0 00-6 6v1h12v-1a6 6 0 00-6-6zM21 12h-6"/></svg>Clean up
         </button>

@@ -30,7 +30,7 @@ html,body{margin:0;height:100%;background:#03140f;color:#ecfdf5;font-family:Inte
 .bar b{text-align:right;font-variant-numeric:tabular-nums}
 .foot{display:flex;justify-content:space-between;font-size:1.8vh;color:#6ee7b7}
 </style>
-<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+@include('partials.alpine')
 </head>
 <body>
 <div class="wrap" x-data="{ s: @js($stats), pct(a, b) { return b ? Math.min(100, Math.round(a / b * 100)) : 0 },

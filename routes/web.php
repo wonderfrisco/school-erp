@@ -1149,6 +1149,12 @@ Route::prefix('admin')
                 Route::post('/members/{member}/instalments', 'planStore')->name('instalments.store');
                 Route::delete('/instalments/{plan}', 'planCancel')->name('instalments.cancel');
             });
+            // Parents who keep owing or keep missing meetings: list, CSV, printed letters
+            Route::controller(\App\Http\Controllers\Admin\PtaFollowUpController::class)->group(function () {
+                Route::get('/follow-ups', 'index')->name('follow-ups');
+                Route::get('/follow-ups/export', 'export')->name('follow-ups.export');
+                Route::post('/follow-ups/letters', 'letters')->name('follow-ups.letters');
+            });
             // Meeting fines: charge, review and excuse, waive, cancel, report
             Route::controller(\App\Http\Controllers\Admin\PtaFinesController::class)->group(function () {
                 Route::post('/meetings/{meeting}/fines', 'charge')->name('meetings.fines');

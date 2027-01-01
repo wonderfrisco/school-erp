@@ -7,7 +7,7 @@
     <title>@yield('page_title', 'Home') — {{ $school->name }} Alumni</title>
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
     <script src="https://cdn.tailwindcss.com"></script>
-    <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    @include('partials.alpine')
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     @include('alumni._styles')
