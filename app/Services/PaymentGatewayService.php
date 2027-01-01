@@ -6,6 +6,7 @@ use App\Models\AdmissionPayment;
 use App\Models\AlumniDonation;
 use App\Models\AlumniDuePayment;
 use App\Models\FeePayment;
+use App\Models\PtaDuePayment;
 use App\Models\School;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Http;
@@ -65,9 +66,12 @@ class PaymentGatewayService
 
     // ── Which record does a reference belong to? ─────────────────
 
-    /** ADM-… → admission payment; FEE-… / PFEE-… → school fee payment; ALM-… → alumni dues; ALD-… → alumni donation. */
-    public function findPayment(string $reference): AdmissionPayment|FeePayment|AlumniDuePayment|AlumniDonation|null
+    /** ADM-… → admission payment; FEE-… / PFEE-… → school fee payment; ALM-… → alumni dues; ALD-… → alumni donation; PTA-… → PTA dues. */
+    public function findPayment(string $reference): AdmissionPayment|FeePayment|AlumniDuePayment|AlumniDonation|PtaDuePayment|null
     {
+        if (str_starts_with($reference, PtaDuesPaymentService::REFERENCE_PREFIX)) {
+            return PtaDuePayment::withoutGlobalScopes()->where('reference', $reference)->first();
+        }
         if (str_starts_with($reference, AlumniDonationService::REFERENCE_PREFIX)) {
             return AlumniDonation::where('reference', $reference)->first();
         }

@@ -187,6 +187,7 @@ return [
             'portal_replies' => true,   // parents can reply in the parent portal too
             'show_forecast' => true,    // expected turnout on the meeting page
             'text_added' => false,      // "text the newly added parents" ticked when changing a guest list
+            'online_dues' => true,      // parents can pay PTA dues online (Paystack) in the parent portal
         ],
     ],
 

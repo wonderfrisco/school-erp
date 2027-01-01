@@ -80,6 +80,19 @@ $cardColor   = $hasRejected ? 'red' : $statusColor;
             <p class="text-xs text-slate-400 mt-0.5">{{ $feeBalance > 0 ? 'Outstanding' : 'Fully paid' }}</p>
         </div>
 
+        {{-- PTA dues --}}
+        @php $ptaOwedTile = (float) $ptaDues->sum(fn ($d) => $d->amount - $d->paid_amount); @endphp
+        <a href="{{ route('parent.fees') }}#pta-dues" class="block bg-white dark:bg-slate-800/60 rounded-2xl border {{ $ptaOwedTile > 0 ? 'border-amber-200' : 'border-slate-100' }} p-4 shadow-sm hover:shadow-md transition-shadow">
+            <div class="flex items-center justify-between mb-3">
+                <p class="text-xs font-bold text-slate-400 uppercase tracking-wide">PTA Dues</p>
+                <div class="w-8 h-8 rounded-xl {{ $ptaOwedTile > 0 ? 'bg-amber-100' : 'bg-emerald-100' }} flex items-center justify-center">
+                    <svg class="w-4 h-4 {{ $ptaOwedTile > 0 ? 'text-amber-600' : 'text-emerald-600' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                </div>
+            </div>
+            <p class="text-2xl font-extrabold {{ $ptaOwedTile > 0 ? 'text-amber-600' : 'text-emerald-600' }}">{{ $currency }} {{ number_format($ptaOwedTile, 2) }}</p>
+            <p class="text-xs text-slate-400 mt-0.5">{{ $ptaOwedTile > 0 ? ($ptaCanPay ? 'Owed · Pay online' : 'Owed to the PTA') : 'All paid' }}</p>
+        </a>
+
         {{-- Discipline --}}
         <div class="bg-white dark:bg-slate-800/60 rounded-2xl border border-slate-100 p-4 shadow-sm">
             <div class="flex items-center justify-between mb-3">
@@ -92,6 +105,8 @@ $cardColor   = $hasRejected ? 'red' : $statusColor;
             <p class="text-xs text-slate-400 mt-0.5">{{ $disciplineCount === 0 ? 'Clean record' : 'Record(s)' }}</p>
         </div>
     </div>
+
+    @include('partials.pta-dues', ['ptaAudience' => 'parent', 'ptaFlash' => true])
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
 

@@ -21,6 +21,7 @@ use App\Models\HealthRecord;
 use App\Models\HealthVisit;
 use App\Models\PtaDonation;
 use App\Models\PtaDue;
+use App\Models\PtaDuePayment;
 use App\Models\PtaExpense;
 use App\Models\PtaMeeting;
 use App\Models\PtaMeetingAttendance;
@@ -32,6 +33,7 @@ use App\Models\Student;
 use App\Models\Term;
 use App\Models\VaccinationRecord;
 use App\Services\ExeatService;
+use App\Services\PtaDuesPaymentService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
@@ -166,7 +168,7 @@ class DashboardController extends Controller
             'upcomingEvents', 'notifications',
             'currency', 'totalFees', 'totalPaid', 'feeBalance',
             'disciplineCount', 'recentDiscipline'
-        ));
+        ) + $this->ptaDuesView($school));
     }
 
     // ── WARD PROFILE ──────────────────────────────────────────────────────
@@ -345,13 +347,11 @@ class DashboardController extends Controller
                 ->first()
             : null;
 
-        $ptaDues = PtaMember::where('user_id', Auth::guard('parent_portal')->id())->first()?->owedDues() ?? collect();
-
         return view('parent.fees', compact(
             'allGuardians', 'guardian', 'student', 'school',
             'terms', 'selectedTerm', 'schedules', 'payments', 'totalBilled', 'totalPaid',
-            'gateway', 'balance', 'feeBreakdown', 'activePlan', 'ptaDues'
-        ));
+            'gateway', 'balance', 'feeBreakdown', 'activePlan'
+        ) + $this->ptaDuesView($school));
     }
 
     // ── CONTACT SCHOOL ────────────────────────────────────────────────────────
@@ -468,6 +468,50 @@ class DashboardController extends Controller
         $totalExpense = (float) PtaExpense::where('school_id', $student->school_id)->where('approval_status', '!=', 'rejected')->sum('amount');
 
         return view('parent.pta', compact('allGuardians', 'guardian', 'student', 'member', 'duesBalance', 'duesPaid', 'nextMeeting', 'rsvp', 'recentMeetings', 'projects', 'totalIncome', 'totalExpense', 'totalDonations', 'myAttendance'));
+    }
+
+    /** The signed-in parent's PTA membership, if any. */
+    private function ptaMember(): ?PtaMember
+    {
+        return PtaMember::where('user_id', Auth::guard('parent_portal')->id())->first();
+    }
+
+    /** PTA dues owed and whether they can be paid online, for the dues card. */
+    private function ptaDuesView($school): array
+    {
+        return [
+            'ptaDues' => $this->ptaMember()?->owedDues() ?? collect(),
+            'ptaCanPay' => $school && app(PtaDuesPaymentService::class)->onlineEnabled($school),
+        ];
+    }
+
+    /** Start a Paystack checkout for everything the parent owes the PTA. */
+    public function ptaPay(PtaDuesPaymentService $payments)
+    {
+        $member = $this->ptaMember();
+        abort_unless($member, 403);
+        $school = \App\Models\School::find($member->school_id);
+
+        $r = $payments->start($member, $school, Auth::guard('parent_portal')->user(), route('parent.pta.pay.callback'));
+
+        return $r['url'] ? redirect()->away($r['url']) : back()->with('error', $r['error']);
+    }
+
+    /** Back from Paystack: the reference is only a hint; Paystack is asked whether it was paid. */
+    public function ptaPayCallback(Request $request, PtaDuesPaymentService $payments)
+    {
+        $member = $this->ptaMember();
+        $payment = $member ? PtaDuePayment::where('member_id', $member->id)
+            ->where('reference', (string) ($request->query('reference') ?? $request->query('trxref')))->first() : null;
+        if (! $payment) {
+            return redirect()->route('parent.fees')->with('error', 'We could not find that payment. If money left your account, please contact the school.');
+        }
+
+        return match ($payments->settle($payment)) {
+            'paid' => redirect()->route('parent.fees')->with('success', 'Thank you! Your PTA dues payment of '.school_currency().' '.number_format((float) $payment->amount, 2).' is confirmed. Receipt '.$payment->fresh()->receipt_number.'.'),
+            'pending' => redirect()->route('parent.fees')->with('info', 'We are confirming your payment with Paystack. Your PTA dues will update shortly.'),
+            default => redirect()->route('parent.fees')->with('error', 'The payment was not completed. You have not been charged; you can try again.'),
+        };
     }
 
     public function ptaRsvp(Request $request)

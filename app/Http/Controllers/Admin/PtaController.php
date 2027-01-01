@@ -503,6 +503,8 @@ class PtaController extends Controller
             'base' => $school->ptaQuorumBase(),
             'autoReminders' => $school->ptaAutoReminders(),
             'opts' => $school->ptaOptions(),
+            'subaccount' => (string) $school->getSetting('pta_paystack_subaccount', ''),
+            'paystackReady' => app(\App\Services\PaymentGatewayService::class)->paystackSecret($school) !== '',
             'upcoming' => PtaMeeting::whereIn('status', ['scheduled', 'ongoing'])->where('meeting_date', '>=', today())->count(),
             'members' => PtaMember::where('status', 'active')->count(),
         ]);
@@ -516,8 +518,10 @@ class PtaController extends Controller
             'quorum_base' => 'required|in:general_all,invited',
             'auto_reminders' => 'nullable|boolean',
             'apply_upcoming' => 'nullable|boolean',
-        ]);
+            'pta_paystack_subaccount' => ['nullable', 'string', 'max:40', 'regex:/^ACCT_[A-Za-z0-9]+$/'],
+        ], ['pta_paystack_subaccount.regex' => 'A Paystack subaccount code looks like ACCT_xxxxxxxx. Copy it from your Paystack dashboard.']);
         $school = current_school();
+        $school->setSetting('pta_paystack_subaccount', trim((string) ($data['pta_paystack_subaccount'] ?? '')));
         $school->setSetting('pta_quorum_percent', (string) $data['quorum_percent']);
         $school->setSetting('pta_quorum_base', $data['quorum_base']);
         $school->setSetting('pta_auto_reminders', $request->boolean('auto_reminders') ? '1' : '0');

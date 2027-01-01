@@ -4,18 +4,124 @@ namespace Tests\Feature;
 
 use App\Models\Guardian;
 use App\Models\PtaDue;
+use App\Models\PtaDuePayment;
 use App\Models\PtaMember;
 use App\Models\School;
 use App\Models\Student;
 use App\Models\Term;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
-/** PTA dues show on the Fees page of both the parent and the student portal. */
+/** PTA dues on the parent and student portals, and paying them online. */
 class PtaDuesPortalTest extends TestCase
 {
     use RefreshDatabase;
+
+    private const SECRET = 'sk_test_pta';
+
+    /** @return array{School, User, PtaMember, Term} */
+    private function family(): array
+    {
+        $this->artisan('db:seed', ['--class' => 'RolesPermissionsSeeder']);
+        $school = School::factory()->create(['is_active' => true, 'email' => 'office@school.test']);
+        $year = \App\Models\AcademicYear::factory()->create(['school_id' => $school->id]);
+        $t1 = Term::factory()->create(['school_id' => $school->id, 'academic_year_id' => $year->id, 'name' => 'Term 1', 'is_active' => true]);
+        $parent = User::factory()->create(['school_id' => $school->id, 'role' => 'parent', 'is_active' => true, 'email' => 'guardian-1@no-email.invalid']);
+        $student = Student::factory()->create(['school_id' => $school->id, 'admission_status' => 'admitted', 'is_active' => true]);
+        Guardian::create(['school_id' => $school->id, 'student_id' => $student->id, 'user_id' => $parent->id, 'name' => 'Test Parent',
+            'phone_number' => '0240000001', 'relationship' => 'father', 'priority' => 'primary']);
+        $member = PtaMember::create(['school_id' => $school->id, 'user_id' => $parent->id, 'status' => 'active', 'role' => 'member', 'joined_at' => now()]);
+
+        return [$school, $parent, $member, $t1];
+    }
+
+    private function fakePaystack(int $paidPesewas): void
+    {
+        Http::fake([
+            'api.paystack.co/transaction/initialize' => Http::response(['status' => true, 'data' => ['authorization_url' => 'https://checkout.paystack.com/pta']]),
+            'api.paystack.co/transaction/verify/*' => fn ($request) => Http::response(['status' => true, 'data' => [
+                'id' => 777, 'status' => 'success', 'reference' => basename(parse_url($request->url(), PHP_URL_PATH)),
+                'amount' => $paidPesewas, 'currency' => 'GHS', 'channel' => 'mobile_money',
+            ]]),
+        ]);
+    }
+
+    public function test_parents_pay_all_their_pta_dues_online_oldest_first(): void
+    {
+        [$school, $parent, $member, $t1] = $this->family();
+        $school->setSetting('paystack_secret_key', self::SECRET);
+        $t2 = Term::factory()->create(['school_id' => $school->id, 'academic_year_id' => $t1->academic_year_id, 'name' => 'Term 2']);
+        $old = PtaDue::create(['school_id' => $school->id, 'member_id' => $member->id, 'term_id' => $t1->id, 'amount' => 300, 'paid_amount' => 100, 'status' => 'partial']);
+        $new = PtaDue::create(['school_id' => $school->id, 'member_id' => $member->id, 'term_id' => $t2->id, 'amount' => 300, 'paid_amount' => 0, 'status' => 'unpaid']);
+        $this->fakePaystack(50000);
+
+        // dashboard and Fees page offer it
+        $this->actingAs($parent, 'parent_portal')->get(route('parent.dashboard'))->assertOk()
+            ->assertSee('PTA Dues')->assertSee('500.00')->assertSee('Pay GHS 500.00 online');
+        $this->get(route('parent.fees'))->assertOk()->assertSee('Pay GHS 500.00 online');
+
+        // checkout for everything owed, to the school's account (no PTA subaccount), with the school's email
+        $this->post(route('parent.pta.pay'))->assertRedirect('https://checkout.paystack.com/pta');
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'initialize') && $r['amount'] === 50000
+            && $r['email'] === 'office@school.test' && ! isset($r['subaccount']) && $r['metadata']['type'] === 'pta_dues');
+        $payment = PtaDuePayment::firstOrFail();
+        $this->assertStringStartsWith('PTA-', $payment->reference);
+
+        // back from Paystack: checked, then put on the dues oldest first
+        $this->get(route('parent.pta.pay.callback', ['reference' => $payment->reference]))->assertRedirect(route('parent.fees'));
+        $payment->refresh();
+        $this->assertSame('success', $payment->status);
+        $this->assertSame('500.00', $payment->applied_amount);
+        $this->assertStringStartsWith('PTAR-', $payment->receipt_number);
+        foreach ([$old, $new] as $d) {
+            $d->refresh();
+            $this->assertSame('paid', $d->status);
+            $this->assertEquals(300, $d->paid_amount);
+            $this->assertSame('online', $d->payment_method);
+        }
+        $this->followingRedirects()->get(route('parent.pta.pay.callback', ['reference' => $payment->reference]))
+            ->assertSee('is confirmed')->assertDontSee('Pay GHS');   // returning twice changes nothing
+
+        // nothing left to pay
+        $this->post(route('parent.pta.pay'))->assertSessionHas('error');
+    }
+
+    public function test_short_or_unconfirmed_payments_do_not_touch_dues_and_the_webhook_confirms_once(): void
+    {
+        [$school, $parent, $member, $t1] = $this->family();
+        $school->setSetting('paystack_secret_key', self::SECRET);
+        $school->setSetting('pta_paystack_subaccount', 'ACCT_pta123');
+        $due = PtaDue::create(['school_id' => $school->id, 'member_id' => $member->id, 'term_id' => $t1->id, 'amount' => 300, 'paid_amount' => 0, 'status' => 'unpaid']);
+
+        // the PTA's own subaccount takes the money and the fee
+        $this->fakePaystack(100);   // Paystack says only GHS 1 was paid
+        $this->actingAs($parent, 'parent_portal')->post(route('parent.pta.pay'));
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'initialize') && $r['subaccount'] === 'ACCT_pta123' && $r['bearer'] === 'subaccount');
+        $short = PtaDuePayment::firstOrFail();
+        $this->get(route('parent.pta.pay.callback', ['reference' => $short->reference]))->assertSessionHas('error');
+        $this->assertSame('failed', $short->fresh()->status);
+        $this->assertSame('unpaid', $due->fresh()->status);
+
+        // a signed webhook confirms exactly once
+        $hook = PtaDuePayment::create(['school_id' => $school->id, 'member_id' => $member->id, 'reference' => 'PTA-1-HOOK', 'amount' => 300, 'status' => 'pending']);
+        $body = json_encode(['event' => 'charge.success', 'data' => ['id' => 9, 'status' => 'success', 'reference' => 'PTA-1-HOOK', 'amount' => 30000, 'currency' => 'GHS']]);
+        $send = fn () => $this->call('POST', '/paystack/webhook', [], [], [], [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_X_PAYSTACK_SIGNATURE' => hash_hmac('sha512', $body, self::SECRET),
+        ], $body);
+        $send()->assertOk();
+        $send()->assertOk();
+        $this->assertSame('success', $hook->fresh()->status);
+        $this->assertEquals(300, $due->fresh()->paid_amount);
+        $this->assertSame('paid', $due->fresh()->status);
+
+        // switched off in PTA settings: no button, and a direct post is refused
+        PtaDue::create(['school_id' => $school->id, 'member_id' => $member->id, 'term_id' => $t1->id, 'amount' => 50, 'paid_amount' => 0, 'status' => 'unpaid']);
+        $school->setSetting('pta_online_dues', '0');
+        $this->get(route('parent.fees'))->assertOk()->assertSee('PTA dues')->assertDontSee('online</span>', false);
+        $this->post(route('parent.pta.pay'))->assertSessionHas('error');
+    }
 
     public function test_pta_dues_show_on_the_parent_and_student_fees_pages(): void
     {

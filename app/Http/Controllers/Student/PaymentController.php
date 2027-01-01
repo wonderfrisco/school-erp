@@ -2,10 +2,11 @@
 namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
-use App\Models\{Student, AdmissionPayment, AlumniDonation, AlumniDuePayment, FeePayment};
+use App\Models\{Student, AdmissionPayment, AlumniDonation, AlumniDuePayment, FeePayment, PtaDuePayment};
 use App\Services\AlumniDonationService;
 use App\Services\AlumniDuesService;
 use App\Services\PaymentGatewayService;
+use App\Services\PtaDuesPaymentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{Auth, DB, Http, Log};
 use Illuminate\Support\Str;
@@ -313,12 +314,13 @@ class PaymentController extends Controller
         return response('OK', 200);
     }
 
-    private function confirm(AdmissionPayment|FeePayment|AlumniDuePayment|AlumniDonation $payment, ?string $txId, ?string $channel, array $data): void
+    private function confirm(AdmissionPayment|FeePayment|AlumniDuePayment|AlumniDonation|PtaDuePayment $payment, ?string $txId, ?string $channel, array $data): void
     {
         match (true) {
             $payment instanceof FeePayment       => app(FeePaymentController::class)->confirmOnlinePayment($payment, $txId, $channel, $data),
             $payment instanceof AlumniDuePayment => app(AlumniDuesService::class)->confirm($payment, $txId, $channel, $data),
             $payment instanceof AlumniDonation   => app(AlumniDonationService::class)->confirm($payment, $txId, $channel, $data),
+            $payment instanceof PtaDuePayment    => app(PtaDuesPaymentService::class)->confirm($payment, $txId, $channel, $data),
             default                              => $this->confirmAdmissionPayment($payment, $txId, $channel, $data),
         };
     }

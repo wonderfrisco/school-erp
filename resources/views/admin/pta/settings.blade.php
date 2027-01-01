@@ -75,6 +75,20 @@
         </label>
         @endforeach
     </div>
+    <div class="ax-card-h" style="border-top:1px solid var(--ax-border-soft)"><div><div class="ax-card-t">Dues</div><div class="ax-card-s">How parents pay PTA dues</div></div></div>
+    <div class="ax-card-b pt-stack" style="padding-top:2px">
+        <label class="pt-row" style="gap:12px;cursor:pointer;align-items:flex-start">
+            <input type="hidden" name="online_dues" value="0">
+            <input type="checkbox" name="online_dues" value="1" @checked(old('online_dues', $opts['online_dues'] ? '1' : '0') === '1') style="width:17px;height:17px;margin-top:3px;accent-color:var(--ax-green);flex-shrink:0">
+            <span class="min-w-0 flex-1"><span class="pt-row-t" style="display:block">Parents can pay dues online</span><span class="pt-row-s">A “Pay online” button on the parent portal’s dashboard and Fees page (mobile money or card, through Paystack). Payments are checked with Paystack and put on the parent’s dues automatically.@unless($paystackReady) <b>Paystack is not set up for the school yet, so the button stays hidden.</b>@endunless</span></span>
+        </label>
+        <div>
+            <label class="pt-f" for="pta-acct">PTA Paystack subaccount <small>optional</small></label>
+            <input id="pta-acct" type="text" name="pta_paystack_subaccount" value="{{ old('pta_paystack_subaccount', $subaccount) }}" maxlength="40" placeholder="ACCT_xxxxxxxx" class="pt-fi" style="max-width:280px;font-family:ui-monospace,monospace">
+            @error('pta_paystack_subaccount')<div class="pt-help" style="color:#dc2626">{{ $message }}</div>@enderror
+            <div class="pt-help">With a subaccount, online dues go straight to the PTA’s bank account and the PTA bears the Paystack fee. Empty: they go to the school’s Paystack account, like payments at the office.</div>
+        </div>
+    </div>
     <div class="pt-dlg-f" style="border-top:1px solid var(--ax-border-soft)">
         @can('manage_pta')
         <button type="submit" class="ax-tb ax-tb-primary">Save settings</button>

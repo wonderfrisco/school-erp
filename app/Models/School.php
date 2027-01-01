@@ -142,7 +142,7 @@ class School extends Model
     }
 
     /** PTA invitation and reply options; see config school-erp.pta.options for the keys. */
-    public const PTA_OPTIONS = ['show_agenda', 'allow_maybe', 'show_pass', 'portal_replies', 'show_forecast', 'text_added'];
+    public const PTA_OPTIONS = ['show_agenda', 'allow_maybe', 'show_pass', 'portal_replies', 'show_forecast', 'text_added', 'online_dues'];
 
     public function ptaOption(string $key): bool
     {

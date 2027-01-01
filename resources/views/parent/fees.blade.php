@@ -60,7 +60,7 @@
     </div>
     @endif
 
-    @include('partials.pta-dues', ['ptaAudience' => 'parent'])
+    @include('partials.pta-dues', ['ptaAudience' => 'parent', 'ptaFlash' => true])
 
     {{-- Payment Plan Timeline --}}
     @if(isset($activePlan) && $activePlan)

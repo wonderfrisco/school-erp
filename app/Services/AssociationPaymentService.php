@@ -10,9 +10,10 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Online payments that belong to the alumni association (dues, donations).
- * They use the school's Paystack keys, but the whole amount is split into
- * the association's own subaccount, which also bears the Paystack fee.
+ * Online payments that belong to an association (alumni dues and donations,
+ * PTA dues). They use the school's Paystack keys; when the association has a
+ * Paystack subaccount the whole amount is split into it, and it also bears
+ * the Paystack fee. Without one the money stays in the school's account.
  *
  * Works on any payment model with: reference, amount, status, transaction_id,
  * channel, gateway_data, receipt_number, paid_at, school_id.
@@ -39,12 +40,15 @@ class AssociationPaymentService
 
     /**
      * Start a Paystack checkout for a pending payment record. On failure the
-     * record is marked failed.
+     * record is marked failed. $subaccount: null = the alumni association's,
+     * '' = no split (the school's own account).
      *
      * @return array{url: ?string, error: ?string}
      */
-    public function initialize(School $school, Model $payment, ?string $email, string $callbackUrl, array $metadata): array
+    public function initialize(School $school, Model $payment, ?string $email, string $callbackUrl, array $metadata, ?string $subaccount = null): array
     {
+        $subaccount ??= $this->subaccount($school);
+
         if (! $email) {
             $payment->update(['status' => 'failed']);
 
@@ -60,11 +64,8 @@ class AssociationPaymentService
                     'reference'          => $payment->reference,
                     'currency'           => 'GHS',
                     'callback_url'       => $callbackUrl,
-                    'subaccount'         => $this->subaccount($school),
-                    'transaction_charge' => 0,
-                    'bearer'             => 'subaccount',
                     'metadata'           => $metadata + ['school_id' => $school->id],
-                ]);
+                ] + ($subaccount !== '' ? ['subaccount' => $subaccount, 'transaction_charge' => 0, 'bearer' => 'subaccount'] : []));
         } catch (\Throwable $e) {
             Log::error('Association Paystack error', ['error' => $e->getMessage(), 'reference' => $payment->reference]);
             $payment->update(['status' => 'failed']);
@@ -84,9 +85,10 @@ class AssociationPaymentService
 
     /**
      * Ask Paystack about a returning payer. Returns 'paid', 'pending'
-     * (no answer — nothing changed) or 'failed'.
+     * (no answer — nothing changed) or 'failed'. $confirm replaces the plain
+     * confirm() when a payment must do more once paid (e.g. settle PTA dues).
      */
-    public function settle(Model $payment, string $receiptPrefix): string
+    public function settle(Model $payment, string $receiptPrefix, ?callable $confirm = null): string
     {
         if ($payment->status === 'success') {
             return 'paid';
@@ -104,7 +106,9 @@ class AssociationPaymentService
             return 'failed';
         }
 
-        $this->confirm($payment, $result->transactionId, $result->channel, $result->data, $receiptPrefix);
+        $confirm
+            ? $confirm($payment, $result->transactionId, $result->channel, $result->data)
+            : $this->confirm($payment, $result->transactionId, $result->channel, $result->data, $receiptPrefix);
 
         return 'paid';
     }

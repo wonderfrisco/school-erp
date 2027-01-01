@@ -1731,6 +1731,8 @@ Route::prefix('parent-portal')->name('parent.')->group(function () {
         Route::post('/switch-child', [App\Http\Controllers\Parent\DashboardController::class, 'switchChild'])->name('switch-child');
         Route::get('/pta', [App\Http\Controllers\Parent\DashboardController::class, 'pta'])->name('pta');
         Route::post('/pta/rsvp', [App\Http\Controllers\Parent\DashboardController::class, 'ptaRsvp'])->name('pta.rsvp');
+        Route::post('/pta/pay', [App\Http\Controllers\Parent\DashboardController::class, 'ptaPay'])->name('pta.pay')->middleware('throttle:10,1');
+        Route::get('/pta/pay/callback', [App\Http\Controllers\Parent\DashboardController::class, 'ptaPayCallback'])->name('pta.pay.callback');
         // Library
         Route::get('/library', [App\Http\Controllers\Parent\DashboardController::class, 'library'])->name('library');
         // Exeat
