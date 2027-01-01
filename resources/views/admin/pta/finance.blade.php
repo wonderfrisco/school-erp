@@ -13,7 +13,7 @@
     $pct      = $totalTarget > 0 ? (int) round($totalIncome / $totalTarget * 100) : 0;
     $cnt      = fn ($s) => (int) ($byStatus[$s]->c ?? 0);
     $allCnt   = $cnt('unpaid') + $cnt('partial') + $cnt('paid');
-    $stUrl    = fn ($s) => route('admin.pta.finance', array_filter(['status' => $s, 'q' => $q]));
+    $stUrl    = fn ($s) => route('admin.pta.finance', array_filter(['status' => $s, 'q' => $q, 'bill' => $bill, 'meeting' => $fineMeeting?->id]));
     $peak     = max($trend->max('in'), $trend->max('out'), 1);
     $catMax   = max($byCategory->max() ?? 0, 1);
     $duePill  = ['paid' => 'p-active', 'partial' => 'p-never', 'unpaid' => 'p-red'];
@@ -116,12 +116,19 @@
     </div>
     <form method="GET" action="{{ route('admin.pta.finance') }}" class="ax-bar" style="border-top:1px solid var(--ax-border)">
         @if($status)<input type="hidden" name="status" value="{{ $status }}">@endif
+        @if($fineMeeting)<input type="hidden" name="meeting" value="{{ $fineMeeting->id }}">@endif
         <label class="ax-in">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z"/></svg>
             <input type="search" name="q" value="{{ $q }}" placeholder="Search member name or phone" aria-label="Search dues">
         </label>
+        <select name="bill" class="ax-sel {{ $bill ? 'on' : '' }}" aria-label="Kind of bill" onchange="this.form.submit()">
+            <option value="">Dues and fines</option>
+            <option value="dues" @selected($bill === 'dues')>Dues only</option>
+            <option value="fines" @selected($bill === 'fines')>Meeting fines only</option>
+        </select>
         <button type="submit" class="ax-tb">Search</button>
-        @if($q !== '')<a href="{{ route('admin.pta.finance', array_filter(['status' => $status])) }}" class="ax-link" style="font-size:12.5px">Clear</a>@endif
+        @if($q !== '' || $bill)<a href="{{ route('admin.pta.finance', array_filter(['status' => $status])) }}" class="ax-link" style="font-size:12.5px">Clear</a>@endif
+        @if($fineMeeting)<div class="pt-help" style="flex-basis:100%;margin:0">Fines for <b>{{ $fineMeeting->title }}</b>, {{ $fineMeeting->meeting_date->format('j M Y') }}. <a href="{{ route('admin.pta.finance', ['bill' => 'fines']) }}" class="ax-link">All fines</a></div>@endif
     </form>
 
     @if($dues->isEmpty())
@@ -152,6 +159,14 @@
             <td class="c-act" @click.stop>
                 @if($bal > 0)
                 <button type="button" class="ax-tb ax-tb-sm" @click="pay = @js(['url' => route('admin.pta.dues.pay', $d), 'name' => $name, 'bal' => round($bal, 2)])">Record</button>
+                @endif
+                @if($d->fine && $d->paid_amount <= 0)
+                @can('manage_pta')
+                <form method="POST" action="{{ route('admin.pta.dues.waive', $d) }}" style="display:inline" onsubmit="return confirm(@js('Waive this '.strtolower(\App\Services\PtaFineService::KINDS[$d->fine] ?? '').' fine for '.$name.'?'))">
+                    @csrf @method('DELETE')
+                    <button type="submit" class="ax-tb ax-tb-sm" title="Remove this fine">Waive</button>
+                </form>
+                @endcan
                 @endif
             </td>
         </tr>

@@ -58,6 +58,15 @@ class PtaMeeting extends Model
         return $this->meeting_date->copy()->setTimeFromTimeString((string) $this->start_time);
     }
 
+    /** When a parent who checks in counts as late (PTA → Settings → Meeting fines). */
+    public function lateAt(): \Illuminate\Support\Carbon
+    {
+        $school = current_school();
+        $school = $school && $school->id === $this->school_id ? $school : School::find($this->school_id);
+
+        return $this->startsAt()->addMinutes($school?->ptaLateAfter() ?? self::LATE_AFTER_MINUTES);
+    }
+
     public function endsAt(): \Illuminate\Support\Carbon
     {
         return $this->end_time

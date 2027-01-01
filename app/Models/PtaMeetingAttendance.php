@@ -47,9 +47,7 @@ class PtaMeetingAttendance extends Model
         if (! $this->checked_in_at || ! $this->meeting) {
             return false;
         }
-        $start = $this->meeting->startsAt();
-
-        return $this->checked_in_at->gt($start->copy()->addMinutes(PtaMeeting::LATE_AFTER_MINUTES));
+        return $this->checked_in_at->gt($this->meeting->lateAt());
     }
 
     public function inviteUrl(): string

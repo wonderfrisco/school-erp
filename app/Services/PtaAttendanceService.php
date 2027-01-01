@@ -256,7 +256,7 @@ class PtaAttendanceService
         $userIds = $items->pluck('member.user_id')->filter()->unique()->values();
         $children = $this->children($userIds);
         $history = $this->history($meeting, $items->pluck('member_id')->all());
-        $start = $meeting->startsAt()->addMinutes(PtaMeeting::LATE_AFTER_MINUTES);
+        $start = $meeting->lateAt();
 
         return $items->map(function (PtaMeetingAttendance $a) use ($children, $history, $start) {
             $user = $a->member?->user;
@@ -383,7 +383,7 @@ class PtaAttendanceService
         $active = $qb['count'];
         $needed = (int) ceil($active * $meeting->quorum_percentage / 100);
         $present = (int) $rows->present;
-        $late = $meeting->startsAt()->addMinutes(PtaMeeting::LATE_AFTER_MINUTES);
+        $late = $meeting->lateAt();
 
         $base = [
             'present' => $present,

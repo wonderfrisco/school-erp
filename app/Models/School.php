@@ -144,6 +144,30 @@ class School extends Model
     /** PTA invitation and reply options; see config school-erp.pta.options for the keys. */
     public const PTA_OPTIONS = ['show_agenda', 'allow_maybe', 'show_pass', 'portal_replies', 'show_forecast', 'text_added', 'online_dues'];
 
+    /**
+     * Meeting fines (PTA → Settings): amounts for absent and late parents
+     * (0 = none), minutes after the start that count as late, the meeting
+     * types that are fined and whether a "can't come" reply excuses a parent.
+     */
+    public function ptaFines(): array
+    {
+        $types = array_values(array_intersect(array_keys(PtaMeeting::TYPES), explode(',', (string) $this->getSetting('pta_fine_types', 'general'))));
+
+        return [
+            'absent' => max(0, (float) $this->getSetting('pta_fine_absent', 0)),
+            'late' => max(0, (float) $this->getSetting('pta_fine_late', 0)),
+            'late_after' => $this->ptaLateAfter(),
+            'types' => $types,
+            'excuse_apologies' => (bool) $this->getSetting('pta_fine_excuse', '0'),
+        ];
+    }
+
+    /** Minutes after a PTA meeting starts when a parent counts as late. */
+    public function ptaLateAfter(): int
+    {
+        return max(1, (int) $this->getSetting('pta_late_after', PtaMeeting::LATE_AFTER_MINUTES));
+    }
+
     public function ptaOption(string $key): bool
     {
         return (bool) $this->getSetting('pta_'.$key, config('school-erp.pta.options.'.$key, true));

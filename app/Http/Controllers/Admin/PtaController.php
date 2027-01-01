@@ -542,6 +542,7 @@ class PtaController extends Controller
             'autoReminders' => $school->ptaAutoReminders(),
             'opts' => $school->ptaOptions(),
             'subaccount' => (string) $school->getSetting('pta_paystack_subaccount', ''),
+            'fines' => $school->ptaFines(),
             'paystackReady' => app(\App\Services\PaymentGatewayService::class)->paystackSecret($school) !== '',
             'upcoming' => PtaMeeting::whereIn('status', ['scheduled', 'ongoing'])->where('meeting_date', '>=', today())->count(),
             'members' => PtaMember::where('status', 'active')->count(),
@@ -557,12 +558,24 @@ class PtaController extends Controller
             'auto_reminders' => 'nullable|boolean',
             'apply_upcoming' => 'nullable|boolean',
             'pta_paystack_subaccount' => ['nullable', 'string', 'max:40', 'regex:/^ACCT_[A-Za-z0-9]+$/'],
+            'fine_absent' => 'nullable|numeric|min:0|max:100000',
+            'fine_late' => 'nullable|numeric|min:0|max:100000',
+            'late_after' => 'nullable|integer|min:1|max:600',
+            'fine_types' => 'nullable|array',
+            'fine_types.*' => 'in:'.implode(',', array_keys(PtaMeeting::TYPES)),
         ], ['pta_paystack_subaccount.regex' => 'A Paystack subaccount code looks like ACCT_xxxxxxxx. Copy it from your Paystack dashboard.']);
         $school = current_school();
         $school->setSetting('pta_paystack_subaccount', trim((string) ($data['pta_paystack_subaccount'] ?? '')));
         $school->setSetting('pta_quorum_percent', (string) $data['quorum_percent']);
         $school->setSetting('pta_quorum_base', $data['quorum_base']);
         $school->setSetting('pta_auto_reminders', $request->boolean('auto_reminders') ? '1' : '0');
+        $school->setSetting('pta_fine_absent', (string) round((float) ($data['fine_absent'] ?? 0), 2));
+        $school->setSetting('pta_fine_late', (string) round((float) ($data['fine_late'] ?? 0), 2));
+        if (! empty($data['late_after'])) {
+            $school->setSetting('pta_late_after', (string) $data['late_after']);
+        }
+        $school->setSetting('pta_fine_types', implode(',', $data['fine_types'] ?? []));
+        $school->setSetting('pta_fine_excuse', $request->boolean('fine_excuse') ? '1' : '0');
         foreach (\App\Models\School::PTA_OPTIONS as $key) {
             $school->setSetting('pta_'.$key, $request->boolean($key) ? '1' : '0');
         }
@@ -611,8 +624,49 @@ class PtaController extends Controller
         $audienceLabel = $audience->describe($meeting->audience, $audienceOptions);
         $namedMembers = $audience->namedMembers($meeting->audience);
         $followUpDraft = $this->ptaService->absenteeDraft($meeting);
+        $fines = app(\App\Services\PtaFineService::class)->plan($meeting);
 
-        return view('admin.pta.meeting-detail', compact('meeting', 'stats', 'live', 'options', 'followUpDraft', 'audienceOptions', 'audienceLabel', 'namedMembers'));
+        return view('admin.pta.meeting-detail', compact('meeting', 'stats', 'live', 'options', 'followUpDraft', 'audienceOptions', 'audienceLabel', 'namedMembers', 'fines'));
+    }
+
+    /** Charge the meeting fines (absent / late) set under PTA → Settings as PTA dues. */
+    public function chargeFines(PtaMeeting $meeting, \App\Services\PtaFineService $fines)
+    {
+        abort_unless(auth()->user()->can('manage_pta'), 403);
+        $plan = $fines->plan($meeting);
+        if (! $plan['applies']) {
+            return back()->with('error', $plan['reason']);
+        }
+        if (! $plan['absent'] && ! $plan['late']) {
+            return back()->with('error', 'There is nobody left to fine for this meeting.');
+        }
+        $done = \Illuminate\Support\Facades\Cache::lock('pta-fines-'.$meeting->id, 60)->get(fn () => $fines->charge($meeting));
+        if (! $done) {
+            return back()->with('error', 'Fines for this meeting are already being charged. Refresh in a moment.');
+        }
+        $parts = array_filter([
+            $done['absent'] ? number_format($done['absent']).' absent' : null,
+            $done['late'] ? number_format($done['late']).' late' : null,
+        ]);
+
+        return back()->with('success', 'Fined '.implode(' and ', $parts).' '.Str::plural('parent', $done['absent'] + $done['late']).', '
+            .school_currency().' '.number_format($done['total'], 2).' in all. The fines are on their PTA dues and show in the parent portal.');
+    }
+
+    /** Remove a meeting fine nobody has paid yet, e.g. a parent who had leave or was checked in late by mistake. */
+    public function waiveFine(PtaDue $due)
+    {
+        abort_unless(auth()->user()->can('manage_pta'), 403);
+        if (! $due->fine) {
+            return back()->with('error', 'Only meeting fines can be waived here.');
+        }
+        if ($due->paid_amount > 0) {
+            return back()->with('error', 'This fine has a payment on it, so it can’t be waived.');
+        }
+        $who = $due->member?->user?->name ?? 'the parent';
+        $due->delete();
+
+        return back()->with('success', 'Fine waived for '.$who.'.');
     }
 
     public function updateMeeting(Request $request, PtaMeeting $meeting)
@@ -651,9 +705,14 @@ class PtaController extends Controller
         $term = Term::where('is_active', true)->first();
         $status = in_array($request->query('status'), ['unpaid', 'partial', 'paid'], true) ? $request->query('status') : null;
         $q = trim((string) $request->query('q', ''));
+        $bill = in_array($request->query('bill'), ['dues', 'fines'], true) ? $request->query('bill') : null;
+        $fineMeeting = $bill === 'fines' && $request->integer('meeting') ? PtaMeeting::find($request->integer('meeting')) : null;
 
         $dues = PtaDue::with(['member.user:id,name,phone', 'term:id,name'])->where('school_id', $schoolId)
             ->when($status, fn ($w) => $w->where('status', $status))
+            ->when($bill === 'dues', fn ($w) => $w->whereNull('fine'))
+            ->when($bill === 'fines', fn ($w) => $w->whereNotNull('fine'))
+            ->when($fineMeeting, fn ($w) => $w->where('meeting_id', $fineMeeting->id))
             ->when($q !== '', fn ($w) => $w->whereHas('member.user', fn ($u) => $u->where(fn ($x) => $x->where('name', 'like', "%{$q}%")->orWhere('phone', 'like', "%{$q}%"))))
             ->orderByRaw("CASE status WHEN 'unpaid' THEN 0 WHEN 'partial' THEN 1 ELSE 2 END")
             ->orderByDesc('created_at')->paginate(25)->withQueryString();
@@ -685,7 +744,7 @@ class PtaController extends Controller
         $payQr = $payUrl ? (string) \SimpleSoftwareIO\QrCode\Facades\QrCode::format('svg')->size(150)->margin(0)->errorCorrection('M')->generate($payUrl) : null;
 
         return view('admin.pta.finance', compact('dues', 'totalIncome', 'totalTarget', 'totalExpense', 'balance', 'expenses', 'budgets', 'term',
-            'status', 'q', 'byStatus', 'donationsTotal', 'byCategory', 'pendingExpenses', 'projects', 'trend', 'onlinePayments', 'online', 'payUrl', 'payQr'));
+            'status', 'q', 'byStatus', 'donationsTotal', 'byCategory', 'pendingExpenses', 'projects', 'trend', 'onlinePayments', 'online', 'payUrl', 'payQr', 'bill', 'fineMeeting'));
     }
 
     /** A printable poster with the pay-by-QR code, for meetings and notice boards. */
@@ -833,15 +892,15 @@ class PtaController extends Controller
         $schoolId = auth()->user()->school_id;
         $term = Term::where('is_active', true)->first();
         $totalMembers = PtaMember::where('status', 'active')->count();
-        $existingDues = $term ? PtaDue::where('term_id', $term->id)->count() : 0;
+        $existingDues = $term ? PtaDue::where('term_id', $term->id)->whereNull('fine')->count() : 0;
         $batches = PtaDue::whereNotNull('batch_id')->select('batch_id', DB::raw('MAX(label) as label'), DB::raw('COUNT(*) as cnt'), DB::raw('SUM(amount) as total'), DB::raw('SUM(paid_amount) as paid'), DB::raw('MIN(created_at) as created'), DB::raw("SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as paid_cnt"))
             ->groupBy('batch_id')->orderByDesc('created')->get();
 
         // Preview for "all parents" and the usual bill name; the picker refreshes it live
         $plan = $this->ptaService->billPlan($schoolId, $term?->id, null, old('label'));
         $preview = ['members' => count($plan['bill']), 'children' => $plan['children'], 'skipped' => $plan['skipped']];
-        $termStats = $term ? PtaDue::where('term_id', $term->id)->selectRaw("SUM(amount) as total, SUM(paid_amount) as paid, SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as paid_cnt")->first() : null;
-        $labels = PtaDue::whereNotNull('label')->distinct()->orderBy('label')->limit(12)->pluck('label');
+        $termStats = $term ? PtaDue::where('term_id', $term->id)->whereNull('fine')->selectRaw("SUM(amount) as total, SUM(paid_amount) as paid, SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as paid_cnt")->first() : null;
+        $labels = PtaDue::whereNotNull('label')->whereNull('fine')->distinct()->orderBy('label')->limit(12)->pluck('label');
         $audienceOptions = $audience->options();
 
         return view('admin.pta.bulk-dues', compact('term', 'totalMembers', 'existingDues', 'batches', 'preview', 'termStats', 'labels', 'audienceOptions'));

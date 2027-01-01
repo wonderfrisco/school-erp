@@ -6,6 +6,7 @@
 
 @php
     $types      = \App\Models\PtaMeeting::TYPES;
+    $money      = fn ($v) => school_currency().' '.number_format((float) $v, (float) $v == floor((float) $v) ? 0 : 2);
     $statusPill = ['scheduled' => 'p-idle', 'ongoing' => 'p-never', 'completed' => 'p-active', 'cancelled' => 'p-none'];
     $resPill    = ['passed' => 'p-active', 'rejected' => 'p-red', 'tabled' => 'p-never', 'pending' => 'p-none'];
     $workPill   = ['pending' => 'p-none', 'in_progress' => 'p-idle', 'completed' => 'p-active', 'overdue' => 'p-red'];
@@ -485,6 +486,34 @@
         </form>
     </section>
     @endif
+    @if(($fines['enabled'] && $meeting->status !== 'cancelled') || $fines['charged']['count'])
+    <section class="ax-card" id="fines">
+        <div class="ax-card-h"><div><div class="ax-card-t">Meeting fines</div><div class="ax-card-s">Absent {{ $fines['amounts']['absent'] > 0 ? $money($fines['amounts']['absent']) : 'not fined' }} · late after {{ $meeting->lateAt()->format('H:i') }} {{ $fines['amounts']['late'] > 0 ? $money($fines['amounts']['late']) : 'not fined' }}</div></div></div>
+        <div class="ax-card-b pt-stack" style="padding-top:2px;gap:10px">
+            @if($fines['charged']['count'])
+            <div class="pt-row" style="padding:0;border:0"><div class="min-w-0 flex-1"><div class="pt-row-t">{{ number_format($fines['charged']['count']) }} {{ Str::plural('parent', $fines['charged']['count']) }} fined · {{ $money($fines['charged']['total']) }}</div><div class="pt-row-s">{{ $money($fines['charged']['paid']) }} paid so far</div></div>
+                <a href="{{ route('admin.pta.finance', ['bill' => 'fines', 'meeting' => $meeting->id]) }}" class="ax-link" style="font-size:12.5px">See fines</a></div>
+            @endif
+            @if($fines['applies'] && (count($fines['absent']) || count($fines['late'])))
+            <div style="font-size:13px;line-height:1.55">
+                @if(count($fines['absent']))<div><b>{{ number_format(count($fines['absent'])) }}</b> absent × {{ $money($fines['amounts']['absent']) }}</div>@endif
+                @if(count($fines['late']))<div><b>{{ number_format(count($fines['late'])) }}</b> late × {{ $money($fines['amounts']['late']) }}</div>@endif
+                @if($fines['excused'])<div class="pt-row-s">{{ number_format($fines['excused']) }} sent apologies and {{ $fines['excused'] === 1 ? 'is' : 'are' }} not fined</div>@endif
+            </div>
+            @can('manage_pta')
+            <button type="button" class="ax-tb ax-tb-primary" style="justify-content:center"
+                @click="showConfirm(@js(route('admin.pta.meetings.fines', $meeting)), 'Charge meeting fines', @js('Add a fine to the PTA dues of <b>'.number_format(count($fines['absent']) + count($fines['late'])).'</b> parents, <b>'.$money($fines['total']).'</b> in all. They will see it in the parent portal and can pay online. No SMS is sent.<br><br>Check the attendance is complete first: a parent who came but was not checked in will be fined as absent.'), 'Charge fines', '', 'action', 'POST')">
+                Charge fines · {{ $money($fines['total']) }}
+            </button>
+            @endcan
+            @elseif($fines['reason'])
+            <div class="pt-help" style="margin:0">{{ $fines['reason'] }}</div>
+            @elseif(! $fines['charged']['count'])
+            <div class="pt-help" style="margin:0">Everyone came on time. Nobody to fine.</div>
+            @endif
+        </div>
+    </section>
+    @endif
     <section class="ax-card">
         <div class="ax-card-h"><div><div class="ax-card-t">Details</div></div></div>
         <div class="ax-card-b" style="padding-top:2px">
@@ -494,7 +523,7 @@
             <div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">Quorum</div><div class="pt-row-t">{{ $meeting->quorum_percentage }}% of {{ number_format($live['active']) }} {{ $live['quorum_of'] }} = {{ number_format($live['quorum_needed']) }}</div></div></div>
             <div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">When</div><div class="pt-row-t">{{ $meeting->meeting_date->format('D j M Y') }}, {{ $meeting->timeRange() }}</div></div></div>
             <div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">Venue</div><div class="pt-row-t">{{ $meeting->venue ?: 'Not set' }}</div></div></div>
-            <div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">Late after</div><div class="pt-row-t">{{ $meeting->startsAt()->addMinutes(\App\Models\PtaMeeting::LATE_AFTER_MINUTES)->format('H:i') }}</div></div></div>
+            <div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">Late after</div><div class="pt-row-t">{{ $meeting->lateAt()->format('H:i') }}</div></div></div>
             @if($meeting->creator)<div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">Scheduled by</div><div class="pt-row-t">{{ $meeting->creator->name }}</div></div></div>@endif
             @if($meeting->edit_log)
             <details class="pt-row" style="display:block">

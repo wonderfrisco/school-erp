@@ -5,13 +5,13 @@
 @include('admin.pta._styles')
 
 @section('content')
-<div class="ax" x-data="{ pct: {{ (int) old('quorum_percent', $quorum) }}, base: @js(old('quorum_base', $base)) }">
+<div class="ax" x-data="{ pct: {{ (int) old('quorum_percent', $quorum) }}, base: @js(old('quorum_base', $base)), lateAfter: {{ (int) old('late_after', $fines['late_after']) }}, fAbsent: @js((string) old('fine_absent', $fines['absent'] ?: '')), fLate: @js((string) old('fine_late', $fines['late'] ?: '')) }">
 
 <div class="ax-head">
     <div>
         <div class="ax-eyebrow">PTA</div>
         <h1 class="ax-title">Settings</h1>
-        <div class="ax-head-sub">Quorum, reminders, invitations and replies for PTA meetings</div>
+        <div class="ax-head-sub">Quorum, reminders, invitations, meeting fines and dues</div>
     </div>
 </div>
 
@@ -74,6 +74,41 @@
             <span class="min-w-0 flex-1"><span class="pt-row-t" style="display:block">{{ $title }}</span><span class="pt-row-s">{{ $help }}</span></span>
         </label>
         @endforeach
+    </div>
+    <div class="ax-card-h" style="border-top:1px solid var(--ax-border-soft)"><div><div class="ax-card-t">Meeting fines</div><div class="ax-card-s">Charge parents who miss a meeting or come late</div></div></div>
+    <div class="ax-card-b pt-stack" style="padding-top:2px">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px">
+            <div>
+                <label class="pt-f" for="f-abs">Fine for being absent <small>{{ school_currency() }}</small></label>
+                <input id="f-abs" type="number" name="fine_absent" min="0" step="0.01" x-model="fAbsent" placeholder="0 = no fine" class="pt-fi">
+            </div>
+            <div>
+                <label class="pt-f" for="f-late">Fine for coming late <small>{{ school_currency() }}</small></label>
+                <input id="f-late" type="number" name="fine_late" min="0" step="0.01" x-model="fLate" placeholder="0 = no fine" class="pt-fi">
+            </div>
+        </div>
+        <div>
+            <label class="pt-f" for="f-after">Late after <small>minutes after the meeting starts</small></label>
+            <input id="f-after" type="number" name="late_after" min="1" max="600" required x-model.number="lateAfter" class="pt-fi" style="width:110px">
+            <div class="pt-quick">
+                @foreach([15 => '15 min', 30 => '30 min', 60 => '1 hour', 90 => '1½ hours', 120 => '2 hours'] as $m => $l)<button type="button" @click="lateAfter = {{ $m }}" :class="lateAfter === {{ $m }} && 'on'">{{ $l }}</button>@endforeach
+            </div>
+            <div class="pt-help">A meeting starting at 10:00 counts parents who check in after <b x-text="(() => { const t = 600 + (lateAfter || 0); return String(Math.floor(t / 60) % 24).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); })()"></b> as late. This is also the “late” shown on meeting pages.</div>
+        </div>
+        <div>
+            <span class="pt-f">Fine at these meetings</span>
+            <div style="display:flex;flex-wrap:wrap;gap:8px 18px">
+                @foreach(\App\Models\PtaMeeting::TYPES as $k => $l)
+                <label style="display:flex;gap:7px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" name="fine_types[]" value="{{ $k }}" @checked(in_array($k, old('fine_types', $fines['types']), true)) style="width:16px;height:16px;accent-color:var(--ax-green)">{{ $l }}</label>
+                @endforeach
+            </div>
+        </div>
+        <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
+            <input type="hidden" name="fine_excuse" value="0">
+            <input type="checkbox" name="fine_excuse" value="1" @checked(old('fine_excuse', $fines['excuse_apologies'] ? '1' : '0') === '1') style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
+            <span>Don’t fine parents who sent apologies<span class="pt-help" style="display:block;margin:2px 0 0">Parents who replied “Can’t come” to the invitation are not fined for being absent.</span></span>
+        </label>
+        <div class="pt-help" style="margin:0">Fines are never charged by themselves. When a meeting is marked completed, its page shows who would be fined and a <b>Charge fines</b> button. Fines become PTA dues: parents see them in the portal and can pay online. A fine nobody has paid can be waived under Finance.</div>
     </div>
     <div class="ax-card-h" style="border-top:1px solid var(--ax-border-soft)"><div><div class="ax-card-t">Dues</div><div class="ax-card-s">How parents pay PTA dues</div></div></div>
     <div class="ax-card-b pt-stack" style="padding-top:2px">
