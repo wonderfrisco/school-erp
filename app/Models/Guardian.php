@@ -25,6 +25,35 @@ class Guardian extends Model
                 $g->user_id = null;
             }
         });
+
+        // The parent's account carries the number PTA texts and code sign-in use.
+        static::saved(fn (Guardian $g) => $g->syncAccountPhone());
+    }
+
+    /**
+     * Keep the linked parent account's phone in step with this record: a new
+     * number here replaces the account's, and a newly linked account with no
+     * number takes this one. The parent's other children's records that still
+     * hold the old number change too. Staff accounts keep their own number.
+     */
+    public function syncAccountPhone(): void
+    {
+        $phone = trim((string) $this->phone_number);
+        $changed = $this->wasChanged('phone_number') || $this->wasRecentlyCreated;
+        if (! $this->user_id || $phone === '' || ! ($changed || $this->wasChanged('user_id'))) {
+            return;
+        }
+        $user = User::find($this->user_id);
+        if (! $user || $user->role !== 'parent' || $user->phone === $phone || (! $changed && filled($user->phone))) {
+            return;
+        }
+
+        $old = (string) $user->phone;
+        $user->forceFill(['phone' => $phone])->saveQuietly();
+        if ($old !== '') {
+            static::withoutGlobalScopes()->where('user_id', $this->user_id)->where('id', '!=', $this->id)
+                ->where('phone_number', $old)->update(['phone_number' => $phone]);
+        }
     }
 
     public function student(): BelongsTo { return $this->belongsTo(Student::class); }
