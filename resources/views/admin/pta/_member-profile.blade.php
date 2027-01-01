@@ -102,6 +102,29 @@
         @endforelse
     </section>
 
+    {{-- Payments --}}
+    @if($payments->isNotEmpty())
+    <section class="pt-pf-s">
+        <div class="pt-pf-st">Payments <b>{{ $payments->count() }}</b></div>
+        @foreach($payments as $p)
+        <div class="pt-row" style="padding:7px 0;{{ $p->isReversed() ? 'opacity:.6' : '' }}">
+            <div class="min-w-0 flex-1">
+                <div class="pt-row-t" style="font-size:12.8px">@canany(['manage_pta', 'collect_pta_dues'])<a href="{{ route('admin.pta.payments.receipt', $p) }}" target="_blank" class="ax-link">{{ $p->receipt_number }}</a>@else{{ $p->receipt_number }}@endcanany</div>
+                <div class="pt-row-s">{{ $p->paid_at?->format('j M Y') }} · {{ $p->methodLabel() }}@if($p->recorder) · by {{ $p->recorder->name }}@endif @if($p->isReversed())· <b style="color:var(--ax-red)">Reversed</b>@endif</div>
+            </div>
+            <span class="pt-amt" style="{{ $p->isReversed() ? 'text-decoration:line-through' : '' }}">{{ $money($p->amount) }}</span>
+        </div>
+        @endforeach
+    </section>
+    @endif
+
+    {{-- Instalment plan --}}
+    @if($plan || ($owed > 0 && auth()->user()->canAny(['manage_pta', 'collect_pta_dues'])))
+    <section class="pt-pf-s" id="instalments">
+        @include('admin.pta._instalment-plan', ['plan' => $plan, 'progress' => $planProgress, 'member' => $member, 'owed' => $owed, 'money' => $money])
+    </section>
+    @endif
+
     {{-- Attendance --}}
     <section class="pt-pf-s">
         <div class="pt-pf-st">Meetings <b>{{ $came }} of {{ $attendance->count() }}</b></div>

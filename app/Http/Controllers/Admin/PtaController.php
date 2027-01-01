@@ -256,7 +256,11 @@ class PtaController extends Controller
         $gifts = PtaDonation::where('member_id', $member->id)->orderByDesc('donation_date')->get();
         $guardian = DB::table('guardians')->where('user_id', $member->user_id)->whereNotNull('occupation')->value('occupation');
 
-        return view('admin.pta._member-profile', compact('member', 'kids', 'others', 'dues', 'attendance', 'gifts', 'guardian'));
+        $plan = app(\App\Services\PtaInstalmentService::class)->active($member);
+        $planProgress = $plan ? app(\App\Services\PtaInstalmentService::class)->progress($plan) : null;
+        $payments = app(\App\Services\PtaPaymentLedger::class)->history($member)->take(6);
+
+        return view('admin.pta._member-profile', compact('member', 'kids', 'others', 'dues', 'attendance', 'gifts', 'guardian', 'plan', 'planProgress', 'payments'));
     }
 
     public function searchMembers(Request $request)

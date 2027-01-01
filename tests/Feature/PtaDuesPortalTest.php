@@ -161,7 +161,7 @@ class PtaDuesPortalTest extends TestCase
         $due = PtaDue::create(['school_id' => $school->id, 'member_id' => $member->id, 'term_id' => $t1->id, 'amount' => 300, 'paid_amount' => 0, 'status' => 'unpaid']);
         $this->fakePaystack(30000);
 
-        $this->actingAs($admin)->get(route('admin.pta.finance'))->assertOk()->assertSee('No online payments yet');
+        $this->actingAs($admin)->get(route('admin.pta.finance'))->assertOk()->assertSee('No payments yet');
 
         // the parent paid but never came back to the site: it waits, and staff can ask Paystack
         $pending = PtaDuePayment::create(['school_id' => $school->id, 'member_id' => $member->id, 'user_id' => $parent->id,
@@ -172,7 +172,7 @@ class PtaDuesPortalTest extends TestCase
 
         $receipt = $pending->fresh()->receipt_number;
         $this->get(route('admin.pta.finance'))->assertOk()
-            ->assertSee('1 payment')->assertSee($receipt)->assertSee('Mobile money')->assertSee('GHS 300 online')
+            ->assertSee('came in online')->assertSee($receipt)->assertSee('Mobile money')->assertSee('GHS 300 online')
             ->assertDontSee('Waiting for Paystack');
     }
 

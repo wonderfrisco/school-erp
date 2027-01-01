@@ -28,7 +28,7 @@ h2{font-size:13px;margin:20px 0 4px}
 </style>
 </head>
 <body>
-<div class="bar"><a href="{{ url()->previous() }}">← Back</a><button type="button" onclick="window.print()">Print</button></div>
+<div class="bar"><a href="{{ $back ?? url()->previous() }}">← Back</a><button type="button" onclick="window.print()">Print</button></div>
 <div class="page">
     <div class="top">
         <div><h1>{{ $school->name }} PTA</h1><div class="muted">Statement of PTA dues</div></div>
@@ -51,7 +51,7 @@ h2{font-size:13px;margin:20px 0 4px}
         <tr>
             <td>{{ $d->created_at?->format('j M Y') }}</td>
             <td>{{ $d->name() }}@if($d->isArrears($activeTerm))<span class="tag">Arrears</span>@endif @if($d->isWaived())<span class="tag g">Waived {{ $money($d->waived_amount) }}{{ $d->waive_reason ? ': '.$d->waive_reason : '' }}</span>@endif
-                @if($d->payment_reference)<div class="muted">Receipt {{ $d->payment_reference }}{{ $d->payment_date ? ', '.$d->payment_date->format('j M Y') : '' }}</div>@elseif($d->payment_date)<div class="muted">Last paid {{ $d->payment_date->format('j M Y') }}</div>@endif</td>
+                @if($d->payment_date)<div class="muted">Last paid {{ $d->payment_date->format('j M Y') }}{{ $d->payment_reference ? ', receipt '.$d->payment_reference : '' }}</div>@endif</td>
             <td class="n">{{ $money($d->amount + (float) $d->waived_amount) }}</td>
             <td class="n">{{ $money($d->paid_amount) }}</td>
             <td class="n" style="{{ $d->balance() > 0 ? 'color:#b91c1c;font-weight:700' : '' }}">{{ $money($d->balance()) }}</td>
@@ -62,13 +62,19 @@ h2{font-size:13px;margin:20px 0 4px}
         </tbody>
     </table>
 
-    @if($online->isNotEmpty())
-    <h2>Online payments</h2>
+    @if($payments->isNotEmpty())
+    <h2>Payments</h2>
     <table>
-        <thead><tr><th>Date</th><th>Receipt</th><th>Paid by</th><th class="n">Amount</th></tr></thead>
+        <thead><tr><th>Date</th><th>Receipt</th><th>How</th><th class="n">Amount</th></tr></thead>
         <tbody>
-        @foreach($online as $p)
-        <tr><td>{{ $p->paid_at?->format('j M Y, H:i') }}</td><td>{{ $p->receipt_number }}</td><td>{{ ucfirst(str_replace('_', ' ', (string) $p->channel)) ?: 'Paystack' }}</td><td class="n">{{ $money($p->applied_amount ?: $p->amount) }}</td></tr>
+        @foreach($payments as $p)
+        <tr style="{{ $p->isReversed() ? 'color:#94a3b8' : '' }}">
+            <td>{{ $p->paid_at?->format('j M Y, H:i') }}</td>
+            <td>@if(! $p->isReversed() && $receiptUrl)<a href="{{ $receiptUrl($p) }}" style="color:inherit">{{ $p->receipt_number }}</a>@else{{ $p->receipt_number }}@endif
+                @if($p->isReversed())<span class="tag g">Reversed{{ $p->reverse_reason ? ': '.$p->reverse_reason : '' }}</span>@endif</td>
+            <td>{{ $p->methodLabel() }}</td>
+            <td class="n" style="{{ $p->isReversed() ? 'text-decoration:line-through' : '' }}">{{ $money($p->amount) }}</td>
+        </tr>
         @endforeach
         </tbody>
     </table>

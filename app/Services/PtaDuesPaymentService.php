@@ -14,7 +14,7 @@ use Illuminate\Support\Str;
 /**
  * Parents paying PTA dues online (Paystack). A payment covers everything the
  * member owes; once Paystack confirms it, the amount goes onto their dues,
- * oldest first. The money goes to the PTA's Paystack subaccount when one is
+ * oldest first (PtaPaymentLedger). The money goes to the PTA's Paystack subaccount when one is
  * set in PTA settings, otherwise to the school's account.
  */
 class PtaDuesPaymentService
@@ -126,26 +126,13 @@ class PtaDuesPaymentService
                 return false;
             }
 
-            $left = (float) $payment->amount;
-            $dues = PtaDue::withoutGlobalScopes()->where('member_id', $payment->member_id)
-                ->owing()->orderBy('id')->lockForUpdate()->get();
-            foreach ($dues as $due) {
-                $put = round(min($left, $due->balance()), 2);
-                if ($put <= 0) {
-                    continue;
-                }
-                $due->paid_amount = round((float) $due->paid_amount + $put, 2);
-                $due->status = $due->paid_amount >= $due->amount ? 'paid' : 'partial';
-                $due->payment_date = now();
-                $due->payment_method = 'online';
-                $due->payment_reference = $payment->receipt_number;
-                $due->save();
-                $left = round($left - $put, 2);
-            }
-
-            $payment->update(['applied_amount' => round((float) $payment->amount - $left, 2)]);
+            $ledger = app(PtaPaymentLedger::class);
+            $payment->update(['method' => 'online']);
+            $left = $ledger->allocate($payment);
+            \App\Models\PtaMoneyLog::record($payment->school_id, 'payment_online', 'Paid online, receipt '.$payment->receipt_number,
+                (float) $payment->amount, $payment->member_id, ['payment_id' => $payment->id, 'channel' => $channel], null);
             // the SMS receipt goes out once this transaction commits
-            app(PtaBillingService::class)->sendReceipt($payment->member_id, (float) $payment->amount, $payment->receipt_number);
+            $ledger->sendReceipt($payment);
             if ($left > 0) {
                 // the dues changed between checkout and payment (e.g. paid at the office meanwhile)
                 Log::warning('PTA online payment larger than dues owed', ['reference' => $payment->reference, 'unapplied' => $left]);

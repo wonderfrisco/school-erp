@@ -19,12 +19,14 @@
     $duePill  = ['paid' => 'p-active', 'partial' => 'p-never', 'unpaid' => 'p-red'];
     $expPill  = ['approved' => 'p-active', 'pending' => 'p-never', 'rejected' => 'p-red'];
     $budPill  = ['approved' => 'p-active', 'proposed' => 'p-never', 'rejected' => 'p-red'];
+    $canCollect = auth()->user()->canAny(['manage_pta', 'collect_pta_dues']);
+    $ledger   = app(\App\Services\PtaPaymentLedger::class);
     $categories = $expenses->pluck('category')->merge($budgets->pluck('category'))->merge(['Stationery', 'Repairs', 'Construction', 'Transport', 'Refreshments', 'Welfare'])->filter()->unique()->take(10)->values();
 @endphp
 
 @section('content')
-<div class="ax" x-data="{ showDue: false, showExpense: false, showBudget: false, pay: null, reject: null }"
-     @keydown.escape.window="showDue = false; showExpense = false; showBudget = false; pay = null; reject = null">
+<div class="ax" x-data="{ showDue: false, showExpense: false, showBudget: false, pay: null, reject: null, rev: null }"
+     @keydown.escape.window="showDue = false; showExpense = false; showBudget = false; pay = null; reject = null; rev = null">
 
 <div class="ax-head">
     <div>
@@ -39,6 +41,11 @@
         <button type="button" class="ax-tb" @click="showExpense = true">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4"/></svg>Record expense
         </button>
+        @if($canCollect)
+        <a href="{{ route('admin.pta.money-log') }}" class="ax-tb">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>Money log
+        </a>
+        @endif
         <a href="{{ route('admin.pta.collections') }}" class="ax-tb">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>Who owes, by group
         </a>
@@ -55,6 +62,13 @@
 </div>
 
 @include('admin.pta._nav')
+
+@if(session('pta_receipt'))
+<div class="ax-card" style="margin-bottom:14px;padding:12px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-color:color-mix(in srgb,var(--ax-green) 40%,var(--ax-border))">
+    <span style="font-size:13px;font-weight:600;flex:1">Payment saved. Print a receipt for the parent?</span>
+    <a href="{{ session('pta_receipt') }}" target="_blank" class="ax-tb ax-tb-primary ax-tb-sm">Print receipt</a>
+</div>
+@endif
 
 <div class="ax-kpis">
     <div class="ax-kpi">
@@ -113,7 +127,7 @@
 
 <div class="ax-grid ax-g-main">
 <section class="ax-card" style="overflow:hidden">
-    <div class="ax-card-h"><div><div class="ax-card-t">Dues</div><div class="ax-card-s">Unpaid bills first. Click a bill to record a payment.</div></div></div>
+    <div class="ax-card-h"><div><div class="ax-card-t">Dues</div><div class="ax-card-s">Unpaid bills first.{{ $canCollect ? ' Click a bill to record a payment.' : '' }}</div></div></div>
     <div class="ax-views" style="padding:0 14px;margin-bottom:10px">
         <a href="{{ $stUrl(null) }}" class="ax-view {{ ! $status ? 'on' : '' }}">All <b>{{ number_format($allCnt) }}</b></a>
         <a href="{{ $stUrl('unpaid') }}" class="ax-view {{ $status === 'unpaid' ? 'on' : ($cnt('unpaid') ? 'warn' : '') }}">Unpaid <b>{{ number_format($cnt('unpaid')) }}</b></a>
@@ -150,7 +164,7 @@
         <tbody>
         @foreach($dues as $d)
         @php $name = $d->member?->user?->name ?? 'Unknown member'; $bal = $d->balance(); $p = $d->amount > 0 ? min(100, $d->paid_amount / $d->amount * 100) : 100; @endphp
-        <tr @if($bal > 0) @click="pay = @js(['url' => route('admin.pta.dues.pay', $d), 'name' => $name, 'bal' => round($bal, 2)])" @else style="cursor:default" @endif>
+        <tr @if($bal > 0 && $canCollect) @click="pay = @js(['url' => route('admin.pta.dues.pay', $d), 'name' => $name, 'bal' => round($bal, 2), 'owed' => round((float) ($owedBy[$d->member_id] ?? $bal), 2)])" @else style="cursor:default" @endif>
             <td>
                 <div class="ax-person">
                     <span class="ax-av" style="--h: {{ $hue($name) }};width:32px;height:32px;font-size:11.5px;border-radius:9px">{{ $initials($name) }}</span>
@@ -164,8 +178,8 @@
             <td><span class="pt-amt" style="{{ $bal > 0 ? 'color:var(--ax-red)' : 'color:var(--ax-faint)' }}">{{ $bal > 0 ? $money($bal) : '—' }}</span></td>
             <td class="h-lg">@if($d->isWaived())<span class="ax-pill p-none" title="{{ $d->waive_reason ? 'Waived: '.$d->waive_reason : 'Waived' }}{{ $d->waived_at ? ', '.$d->waived_at->format('j M') : '' }}"><i></i>Waived {{ $money($d->waived_amount) }}</span>@else<span class="ax-pill {{ $duePill[$d->status] ?? 'p-none' }}"><i></i>{{ $d->status === 'partial' ? 'Part paid' : ucfirst($d->status) }}</span>@endif</td>
             <td class="c-act" @click.stop>
-                @if($bal > 0)
-                <button type="button" class="ax-tb ax-tb-sm" @click="pay = @js(['url' => route('admin.pta.dues.pay', $d), 'name' => $name, 'bal' => round($bal, 2)])">Record</button>
+                @if($bal > 0 && $canCollect)
+                <button type="button" class="ax-tb ax-tb-sm" @click="pay = @js(['url' => route('admin.pta.dues.pay', $d), 'name' => $name, 'bal' => round($bal, 2), 'owed' => round((float) ($owedBy[$d->member_id] ?? $bal), 2)])">Record</button>
                 @endif
                 @can('manage_pta')
                 @if($d->paid_amount <= 0 && ! $d->isWaived())
@@ -213,44 +227,66 @@
     </section>
     @endif
 
-    <section class="ax-card" id="online-payments">
+    @if($plans['count'])
+    <section class="ax-card" id="instalments">
         <div class="ax-card-h">
-            <div><div class="ax-card-t">Online payments</div><div class="ax-card-s">
-                @if($online->n){{ number_format($online->n) }} {{ Str::plural('payment', $online->n) }} · {{ $money($online->total) }} from the parent portal @else Parents paying through the parent portal @endif
-            </div></div>
+            <div><div class="ax-card-t">Instalment plans</div><div class="ax-card-s">{{ number_format($plans['count']) }} active @if($plans['overdue'])· <b style="color:var(--ax-red)">{{ $plans['overdue'] }} behind</b>@endif</div></div>
         </div>
         <div class="ax-card-b" style="padding-top:0">
-            @forelse($onlinePayments as $op)
-            @php
-                $who = $op->member?->user?->name ?? 'A parent';
-                $how = ['mobile_money' => 'Mobile money', 'card' => 'Card', 'bank' => 'Bank', 'bank_transfer' => 'Bank transfer', 'ussd' => 'USSD'][$op->channel] ?? ($op->channel ? ucfirst(str_replace('_', ' ', $op->channel)) : null);
-            @endphp
+            @foreach($plans['rows'] as $row)
+            @php $pp = $row['progress']; $who = $row['plan']->member?->user?->name ?? 'A parent'; @endphp
             <div class="pt-row">
                 <span class="ax-av" style="--h: {{ $hue($who) }}">{{ $initials($who) }}</span>
                 <div class="min-w-0 flex-1">
                     <div class="pt-row-t" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ $who }}</div>
+                    <div class="pt-row-s">@if($pp['overdue'] > 0)<b style="color:var(--ax-red)">{{ $money($pp['overdue']) }} overdue</b>@elseif($pp['next'])Next {{ $money($pp['next']['short']) }} on {{ $pp['next']['date']->format('j M') }}@endif · {{ $pp['pct'] }}% paid</div>
+                </div>
+                <span class="pt-amt">{{ $money($pp['left']) }}</span>
+            </div>
+            @endforeach
+        </div>
+    </section>
+    @endif
+
+    <section class="ax-card" id="online-payments">
+        <div class="ax-card-h">
+            <div><div class="ax-card-t">Latest payments</div><div class="ax-card-s">
+                At the office and online @if($online->n) · {{ $money($online->total) }} came in online @endif
+            </div></div>
+            @if($canCollect)<a href="{{ route('admin.pta.payments') }}" class="ax-link">All payments</a>@endif
+        </div>
+        <div class="ax-card-b" style="padding-top:0">
+            @forelse($latestPayments as $op)
+            @php
+                $who = $op->member?->user?->name ?? 'A parent';
+                $how = $op->isOnline() ? (['mobile_money' => 'Mobile money', 'card' => 'Card', 'bank' => 'Bank', 'bank_transfer' => 'Bank transfer', 'ussd' => 'USSD'][$op->channel] ?? 'Online') : $op->methodLabel();
+            @endphp
+            <div class="pt-row" style="{{ $op->isReversed() ? 'opacity:.6' : '' }}">
+                <span class="ax-av" style="--h: {{ $hue($who) }}">{{ $initials($who) }}</span>
+                <div class="min-w-0 flex-1">
+                    <div class="pt-row-t" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ $who }}</div>
                     <div class="pt-row-s">
-                        @if($op->status === 'success')
-                        {{ $op->receipt_number }}@if($how) · {{ $how }}@endif · {{ $op->paid_at?->format('j M, g:ia') }}
-                        @if((float) $op->applied_amount < (float) $op->amount)<span style="color:var(--ax-red)"> · {{ $money($op->amount - $op->applied_amount) }} more than owed</span>@endif
-                        @else
+                        @if($op->status === 'pending')
                         Waiting for Paystack · started {{ $op->created_at->diffForHumans() }}
+                        @else
+                        @if($canCollect)<a href="{{ route('admin.pta.payments.receipt', $op) }}" target="_blank" class="ax-link">{{ $op->receipt_number }}</a>@else{{ $op->receipt_number }}@endif · {{ $how }} · {{ $op->paid_at?->format('j M, g:ia') }}
+                        @if($op->isReversed())· <b style="color:var(--ax-red)">Reversed</b>@elseif((float) $op->applied_amount < (float) $op->amount)<span style="color:var(--ax-red)"> · {{ $money($op->amount - $op->applied_amount) }} more than owed</span>@endif
                         @endif
                     </div>
                 </div>
-                @if($op->status === 'success')
-                <span class="pt-amt" style="color:var(--ax-green)">{{ $money($op->amount) }}</span>
-                @else
-                <span class="pt-amt" style="color:var(--ax-faint)">{{ $money($op->amount) }}</span>
+                <span class="pt-amt" style="color:{{ $op->status === 'success' ? 'var(--ax-green)' : 'var(--ax-faint)' }};{{ $op->isReversed() ? 'text-decoration:line-through' : '' }}">{{ $money($op->amount) }}</span>
+                @if($op->status === 'pending')
                 @can('manage_pta')
                 <form method="POST" action="{{ route('admin.pta.online-payments.check', $op) }}">@csrf
                     <button type="submit" class="ax-tb ax-tb-sm" title="Ask Paystack whether this was paid">Check</button>
                 </form>
                 @endcan
+                @elseif($ledger->canReverse(auth()->user(), $op))
+                <button type="button" class="ax-ib" title="Reverse this payment" aria-label="Reverse this payment" @click="rev = @js(['url' => route('admin.pta.payments.reverse', $op), 'receipt' => $op->receipt_number, 'name' => $who, 'amount' => $money($op->amount), 'online' => $op->isOnline()])"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg></button>
                 @endif
             </div>
             @empty
-            <div class="pt-help" style="padding:10px 0 4px">No online payments yet. Parents see a “Pay online” button on their dashboard and Fees page while they owe dues.</div>
+            <div class="pt-help" style="padding:10px 0 4px">No payments yet. Record one by clicking a bill, or parents pay online from the parent portal.</div>
             @endforelse
         </div>
     </section>
@@ -371,16 +407,28 @@
                 <button type="button" @click="amt = pay.bal">Full balance</button>
                 <button type="button" @click="amt = Math.round(pay.bal / 2 * 100) / 100">Half</button>
             </div>
-            <div class="pt-help" x-show="amt > pay.bal" style="color:var(--ax-amber)">This is more than the balance. The bill will show as paid.</div>
+            <div class="pt-help" x-show="amt > pay.bal && amt <= pay.owed" style="color:var(--ax-amber)">More than this bill: the rest goes on the parent’s other bills, oldest first.</div>
+            <div class="pt-help" x-show="amt > pay.owed" style="color:var(--ax-red)">More than the parent owes in total ({{ $cur }} <span x-text="Number(pay.owed).toLocaleString()"></span>).</div>
             <div class="pt-help" x-show="amt > 0 && amt < pay.bal">A balance of {{ $cur }} <span x-text="(Math.round((pay.bal - amt) * 100) / 100).toLocaleString()"></span> will remain.</div>
+            <div class="pt-f" style="margin-top:12px">Paid by</div>
+            <div class="pt-quick" style="margin-top:4px">
+                @foreach(\App\Services\PtaPaymentLedger::OFFICE_METHODS as $k => $v)
+                <label style="display:inline-flex;gap:5px;align-items:center;font-size:12.5px;margin-right:10px"><input type="radio" name="method" value="{{ $k }}" @checked($loop->first)> {{ $v }}</label>
+                @endforeach
+            </div>
+            <label class="pt-f" for="pay-note" style="margin-top:12px">Note <small>optional</small></label>
+            <input id="pay-note" type="text" name="note" maxlength="150" class="pt-fi" placeholder="e.g. MoMo ref 1234, or paid by the mother">
+            <div class="pt-help">A numbered receipt is made{{ current_school()->ptaOption('text_receipts') ? ' and texted to the parent' : '' }}.</div>
         </div>
         <div class="pt-dlg-f">
             <button type="button" class="ax-tb" @click="pay = null">Cancel</button>
-            <button type="submit" class="ax-tb ax-tb-primary">Record payment</button>
+            <button type="submit" class="ax-tb ax-tb-primary" :disabled="amt > pay.owed">Record payment</button>
         </div>
     </form>
     </template>
 </div>
+
+@include('admin.pta._reverse-dialog')
 
 {{-- Reject an expense --}}
 <div x-show="reject" x-cloak class="pt-dlg" x-transition.opacity>

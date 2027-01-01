@@ -46,13 +46,16 @@ class PtaDue extends Model
      */
     public function waive(?int $by, ?string $reason): void
     {
-        $this->waived_amount = round((float) $this->waived_amount + $this->balance(), 2);
+        $waived = $this->balance();
+        $this->waived_amount = round((float) $this->waived_amount + $waived, 2);
         $this->amount = $this->paid_amount;
         $this->status = 'paid';
         $this->waived_at = now();
         $this->waived_by = $by;
         $this->waive_reason = $reason !== null && trim($reason) !== '' ? mb_substr(trim($reason), 0, 150) : null;
         $this->save();
+        PtaMoneyLog::record($this->school_id, 'waived', $this->name().' waived for '.($this->member?->user?->name ?? 'a parent').($this->waive_reason ? ': '.$this->waive_reason : ''),
+            $waived, $this->member_id, ['due_id' => $this->id], $by);
     }
 
     /** The bill's name, e.g. "Form 1 development levy"; ordinary dues have none. */

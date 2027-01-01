@@ -123,7 +123,10 @@
             {{-- Dues --}}
             @if($member)
             <section class="{{ $card }} p-5">
-                <h2 class="text-base font-bold text-gray-900 dark:text-white mb-4">My dues</h2>
+                <div class="flex items-center justify-between gap-3 mb-4">
+                    <h2 class="text-base font-bold text-gray-900 dark:text-white">My dues</h2>
+                    <a href="{{ route('parent.pta.statement') }}" target="_blank" class="text-xs font-semibold text-[var(--primary,#059669)] hover:underline">Statement</a>
+                </div>
                 @forelse($duesBalance as $d)
                 @php $p = $d->amount > 0 ? min(100, $d->paid_amount / $d->amount * 100) : 0; @endphp
                 <div class="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/60 dark:bg-amber-900/10 p-4 {{ $loop->first ? '' : 'mt-2' }}">
@@ -143,6 +146,30 @@
                 </div>
                 @endforelse
                 @if($owed > 0)<p class="text-xs text-gray-500 dark:text-slate-400 mt-3">Pay at the school office or to the PTA treasurer and ask for a receipt.</p>@endif
+
+                @if($plan && $planProgress)
+                <div class="mt-5 pt-4 border-t border-gray-100 dark:border-slate-700/60">
+                    <h3 class="text-sm font-bold text-gray-900 dark:text-white mb-2">My instalment plan</h3>
+                    <div class="text-gray-700 dark:text-slate-300">@include('pta._plan-schedule', ['progress' => $planProgress, 'money' => $money])</div>
+                    <p class="text-xs text-gray-500 dark:text-slate-400 mt-2">Any payment, at the office or online, counts towards the next part.</p>
+                </div>
+                @endif
+            </section>
+
+            <section class="{{ $card }} p-5" id="pta-payments">
+                <h2 class="text-base font-bold text-gray-900 dark:text-white mb-3">My payments</h2>
+                @forelse($payments as $p)
+                <div class="flex items-center gap-3 py-2.5 {{ $loop->first ? '' : 'border-t border-gray-100 dark:border-slate-700/60' }} {{ $p->isReversed() ? 'opacity-60' : '' }}">
+                    <div class="min-w-0 flex-1">
+                        <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ $p->paid_at?->format('j M Y') }} · {{ $p->methodLabel() }}</p>
+                        <p class="text-xs text-gray-500 dark:text-slate-400">Receipt {{ $p->receipt_number }}@if($p->isReversed()) · cancelled by the school @endif</p>
+                    </div>
+                    <p class="text-sm font-extrabold tabular-nums text-gray-900 dark:text-white {{ $p->isReversed() ? 'line-through' : '' }}">{{ $money($p->amount) }}</p>
+                    @unless($p->isReversed())<a href="{{ route('parent.pta.receipt', $p) }}" target="_blank" class="text-xs font-semibold text-[var(--primary,#059669)] hover:underline">Receipt</a>@endunless
+                </div>
+                @empty
+                <p class="text-sm text-gray-500 dark:text-slate-400">No payments yet. Receipts for what you pay, at the office or online, appear here.</p>
+                @endforelse
             </section>
             @endif
 

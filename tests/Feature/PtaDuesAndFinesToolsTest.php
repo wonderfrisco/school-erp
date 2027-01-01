@@ -157,7 +157,7 @@ class PtaDuesAndFinesToolsTest extends TestCase
         $this->post(route('admin.pta.dues.pay', $due), ['amount' => 100])->assertSessionHas('success', fn ($m) => str_contains($m, 'receipt'));
         $this->assertCount(1, $this->sms);
         $this->assertSame('0240000021', $this->sms[0][0]);
-        $this->assertStringContainsString('Test SHS PTA: GHS 100.00 received from Ama Payer. Balance GHS 200.00.', $this->sms[0][1]);
+        $this->assertMatchesRegularExpression('/^Test SHS PTA: GHS 100\.00 received from Ama Payer, receipt PTAR-\d{4}-\d{6}\. Balance GHS 200\.00\./', $this->sms[0][1]);
 
         $this->fines(['text_receipts' => '0']);
         $this->post(route('admin.pta.dues.pay', $due), ['amount' => 50]);

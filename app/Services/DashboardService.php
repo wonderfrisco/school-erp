@@ -72,7 +72,7 @@ class DashboardService
                 'storekeeper' => 'storekeeper', 'house_master' => 'house_master',
                 'house_mistress' => 'house_master', 'senior_house_master' => 'senior_house',
                 'senior_house_mistress' => 'senior_house', 'subject_coordinator' => 'coordinator',
-                'health_clinic' => 'health', 'pta' => 'pta',
+                'health_clinic' => 'health', 'pta' => 'pta', 'pta_treasurer' => 'pta',
             ];
             if (isset($roleMap[$spatie])) {
                 return $roleMap[$spatie];

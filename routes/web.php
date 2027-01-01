@@ -1124,7 +1124,6 @@ Route::prefix('admin')
             Route::controller(\App\Http\Controllers\Admin\PtaDuesController::class)->group(function () {
                 Route::get('/finance', 'finance')->name('finance');
                 Route::post('/dues', 'store')->name('dues.store');
-                Route::post('/dues/{due}/pay', 'recordPayment')->name('dues.pay');
                 Route::delete('/dues/{due}', 'cancel')->name('dues.cancel');
                 Route::get('/bulk-dues', 'bulk')->name('bulk-dues');
                 Route::post('/bulk-dues', 'bulkGenerate')->name('bulk-dues.generate');
@@ -1137,6 +1136,18 @@ Route::prefix('admin')
                 Route::get('/collections', 'collections')->name('collections');
                 Route::get('/collections/export', 'collectionsExport')->name('collections.export');
                 Route::get('/members/{member}/statement', 'statement')->name('members.statement');
+            });
+            // Payments at the office, receipts and reversals, instalment plans, the money log (managers and treasurers)
+            Route::controller(\App\Http\Controllers\Admin\PtaPaymentsController::class)->group(function () {
+                Route::post('/dues/{due}/pay', 'store')->name('dues.pay');
+                Route::get('/payments', 'index')->name('payments');
+                Route::get('/payments/export', 'export')->name('payments.export');
+                Route::get('/payments/{payment}/receipt', 'receipt')->name('payments.receipt');
+                Route::post('/payments/{payment}/reverse', 'reverse')->name('payments.reverse');
+                Route::get('/money-log', 'log')->name('money-log');
+                Route::get('/money-log/export', 'logExport')->name('money-log.export');
+                Route::post('/members/{member}/instalments', 'planStore')->name('instalments.store');
+                Route::delete('/instalments/{plan}', 'planCancel')->name('instalments.cancel');
             });
             // Meeting fines: charge, review and excuse, waive, cancel, report
             Route::controller(\App\Http\Controllers\Admin\PtaFinesController::class)->group(function () {
@@ -1764,6 +1775,8 @@ Route::prefix('parent-portal')->name('parent.')->group(function () {
         Route::post('/switch-child', [App\Http\Controllers\Parent\DashboardController::class, 'switchChild'])->name('switch-child');
         Route::get('/pta', [App\Http\Controllers\Parent\DashboardController::class, 'pta'])->name('pta');
         Route::post('/pta/rsvp', [App\Http\Controllers\Parent\DashboardController::class, 'ptaRsvp'])->name('pta.rsvp');
+        Route::get('/pta/statement', [App\Http\Controllers\Parent\DashboardController::class, 'ptaStatement'])->name('pta.statement');
+        Route::get('/pta/receipts/{payment}', [App\Http\Controllers\Parent\DashboardController::class, 'ptaReceipt'])->name('pta.receipt');
         Route::post('/pta/pay', [App\Http\Controllers\Parent\DashboardController::class, 'ptaPay'])->name('pta.pay')->middleware('throttle:10,1');
         Route::get('/pta/pay/callback', [App\Http\Controllers\Parent\DashboardController::class, 'ptaPayCallback'])->name('pta.pay.callback');
         // Library

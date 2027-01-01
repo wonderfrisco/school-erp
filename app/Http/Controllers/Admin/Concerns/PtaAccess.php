@@ -23,6 +23,12 @@ trait PtaAccess
         abort_unless(auth()->user()->can('manage_pta'), 403);
     }
 
+    /** Taking payments, receipts, the money log and instalment plans: managers and treasurers. */
+    protected function requireCollectPta(): void
+    {
+        abort_unless(auth()->user()->canAny(['manage_pta', 'collect_pta_dues']), 403);
+    }
+
     /** Stops a double click from texting every parent twice. */
     protected function smsLock(string $key): bool
     {

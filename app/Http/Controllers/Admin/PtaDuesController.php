@@ -11,12 +11,15 @@ use App\Models\PtaDuePayment;
 use App\Models\PtaExpense;
 use App\Models\PtaMeeting;
 use App\Models\PtaMember;
+use App\Models\PtaMoneyLog;
 use App\Models\PtaProject;
 use App\Models\Term;
 use App\Services\CsvExportService;
 use App\Services\PtaAudienceService;
 use App\Services\PtaBillingService;
 use App\Services\PtaDuesPaymentService;
+use App\Services\PtaInstalmentService;
+use App\Services\PtaPaymentLedger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -38,7 +41,7 @@ class PtaDuesController extends Controller
 
     // ── Finance ─────────────────────────────────────────────────────────────
 
-    public function finance(Request $request, PtaDuesPaymentService $duesPay): View
+    public function finance(Request $request, PtaDuesPaymentService $duesPay, PtaInstalmentService $instalments): View
     {
         $schoolId = auth()->user()->school_id;
         $term = Term::where('is_active', true)->first();
@@ -72,45 +75,44 @@ class PtaDuesController extends Controller
         $projects = PtaProject::whereIn('status', ['proposed', 'approved', 'active'])->orderBy('name')->get(['id', 'name']);
         $trend = $this->billing->moneyTrend();
 
-        // Online payments from the parent portal: the latest ones, and what came in that way
-        $onlinePayments = PtaDuePayment::with('member.user:id,name,phone')->where('school_id', $schoolId)
-            ->whereIn('status', ['success', 'pending'])->latest()->limit(10)->get();
-        $online = PtaDuePayment::where('school_id', $schoolId)->where('status', 'success')
+        // The latest payments (office and online), and what came in online
+        $latestPayments = PtaDuePayment::with('member.user:id,name,phone')->where('school_id', $schoolId)
+            ->whereIn('status', ['success', 'pending', 'reversed'])->latest('id')->limit(10)->get();
+        $online = PtaDuePayment::where('school_id', $schoolId)->where('status', 'success')->where('gateway', '!=', 'office')
             ->selectRaw('COUNT(*) as n, COALESCE(SUM(applied_amount), 0) as total')->first();
+        // what each parent on this page owes in total, so a payment can cover their other bills too
+        $owedBy = PtaDue::whereIn('member_id', $dues->pluck('member_id')->unique())->owing()
+            ->groupBy('member_id')->selectRaw('member_id, SUM(amount - paid_amount) as owed')->pluck('owed', 'member_id');
+        $plans = $instalments->overview($schoolId);
 
         $payUrl = $duesPay->onlineEnabled(current_school()) ? route('pta.pay', $duesPay->payToken(current_school())) : null;
         $payQr = $payUrl ? (string) QrCode::format('svg')->size(150)->margin(0)->errorCorrection('M')->generate($payUrl) : null;
 
         return view('admin.pta.finance', compact('dues', 'totalIncome', 'totalTarget', 'totalExpense', 'balance', 'expenses', 'budgets', 'term',
-            'status', 'q', 'byStatus', 'donationsTotal', 'byCategory', 'pendingExpenses', 'projects', 'trend', 'onlinePayments', 'online', 'payUrl', 'payQr', 'bill', 'fineMeeting'));
+            'status', 'q', 'byStatus', 'donationsTotal', 'byCategory', 'pendingExpenses', 'projects', 'trend', 'latestPayments', 'online', 'payUrl', 'payQr', 'bill', 'fineMeeting', 'owedBy', 'plans'));
     }
 
-    /** A single bill for one member, e.g. a parent who joined after the term's dues went out. */
-    public function store(Request $request)
+    /** A single bill for one member, e.g. a parent who joined after the term's dues went out; money already paid gets a receipt. */
+    public function store(Request $request, PtaPaymentLedger $ledger)
     {
+        $this->requireManagePta();
         $data = $request->validate([
             'member_id' => 'required|exists:pta_members,id',
             'amount' => 'required|numeric|min:0',
-            'paid_amount' => 'nullable|numeric|min:0',
+            'paid_amount' => 'nullable|numeric|min:0|lte:amount',
         ]);
-        $data['school_id'] = auth()->user()->school_id;
-        $data['term_id'] = Term::where('is_active', true)->value('id');
-        $data['paid_amount'] = $data['paid_amount'] ?? 0;
-        $data['status'] = $data['paid_amount'] >= $data['amount'] ? 'paid' : ($data['paid_amount'] > 0 ? 'partial' : 'unpaid');
-        if ($data['paid_amount'] > 0) {
-            $data['payment_date'] = now();
+        $member = PtaMember::with('user:id,name,phone')->findOrFail($data['member_id']);
+        $due = PtaDue::create(['school_id' => $member->school_id, 'member_id' => $member->id, 'term_id' => Term::where('is_active', true)->value('id'),
+            'amount' => $data['amount'], 'paid_amount' => 0, 'status' => (float) $data['amount'] > 0 ? 'unpaid' : 'paid']);
+        PtaMoneyLog::record($member->school_id, 'bill_single', $due->name().' billed to '.($member->user?->name ?? 'a parent'), (float) $due->amount, $member->id, ['due_id' => $due->id]);
+        $paid = (float) ($data['paid_amount'] ?? 0);
+        if ($paid > 0) {
+            $payment = $ledger->takeOffice($member, $paid, 'cash', null, $due);
+
+            return back()->with('success', 'Due recorded with a payment, receipt '.$payment->receipt_number.'.')->with('pta_receipt', route('admin.pta.payments.receipt', $payment));
         }
-        PtaDue::create($data);
 
         return back()->with('success', 'Due recorded.');
-    }
-
-    public function recordPayment(Request $request, PtaDue $due)
-    {
-        $data = $request->validate(['amount' => 'required|numeric|min:0.01']);
-        $this->billing->recordPayment($due, (float) $data['amount']);
-
-        return back()->with('success', 'Payment recorded.'.(current_school()->ptaOption('text_receipts') && $due->member?->user?->phone ? ' A receipt is on its way to the parent by SMS.' : ''));
     }
 
     /** Remove one bill nothing has been paid on (a mistake, or a parent who should not have been billed). */
@@ -275,12 +277,8 @@ class PtaDuesController extends Controller
     /** A parent's statement: every bill, payment and waiver, ready to print. */
     public function statement(PtaMember $member): View
     {
-        $member->load('user:id,name,phone,email');
-
-        return view('admin.pta.statement', ['member' => $member, 'school' => current_school(),
-            'children' => DB::table('guardians as g')->join('students as s', 's.id', '=', 'g.student_id')->leftJoin('classes as c', 'c.id', '=', 's.class_id')
-                ->where('g.user_id', $member->user_id)->where('s.is_active', true)->distinct()->get(['s.full_name', 'c.name as class_name']),
-            'activeTerm' => (int) Term::where('is_active', true)->value('id'),
-        ] + $this->billing->statement($member));
+        return view('pta.statement', $this->billing->statement($member) + [
+            'receiptUrl' => auth()->user()->canAny(['manage_pta', 'collect_pta_dues']) ? fn ($p) => route('admin.pta.payments.receipt', $p) : null,
+        ]);
     }
 }

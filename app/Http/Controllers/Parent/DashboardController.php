@@ -467,7 +467,30 @@ class DashboardController extends Controller
         // Rejected expenses were never spent
         $totalExpense = (float) PtaExpense::where('school_id', $student->school_id)->where('approval_status', '!=', 'rejected')->sum('amount');
 
-        return view('parent.pta', compact('allGuardians', 'guardian', 'student', 'member', 'duesBalance', 'duesPaid', 'nextMeeting', 'rsvp', 'recentMeetings', 'projects', 'totalIncome', 'totalExpense', 'totalDonations', 'myAttendance'));
+        // Payments with receipts, and an instalment plan if the school set one up
+        $payments = $member ? app(\App\Services\PtaPaymentLedger::class)->history($member)->take(10) : collect();
+        $plan = $member ? app(\App\Services\PtaInstalmentService::class)->active($member) : null;
+        $planProgress = $plan ? app(\App\Services\PtaInstalmentService::class)->progress($plan) : null;
+
+        return view('parent.pta', compact('allGuardians', 'guardian', 'student', 'member', 'duesBalance', 'duesPaid', 'nextMeeting', 'rsvp', 'recentMeetings', 'projects', 'totalIncome', 'totalExpense', 'totalDonations', 'myAttendance', 'payments', 'plan', 'planProgress'));
+    }
+
+    /** A receipt for one of the parent's own PTA payments. */
+    public function ptaReceipt(PtaDuePayment $payment, \App\Services\PtaBillingService $billing)
+    {
+        $member = $this->ptaMember();
+        abort_unless($member && (int) $payment->member_id === (int) $member->id && $payment->status !== 'pending' && $payment->status !== 'failed', 404);
+
+        return view('pta.receipt', $billing->receipt($payment) + ['back' => route('parent.pta')]);
+    }
+
+    /** The parent's PTA statement: bills, payments and waivers. */
+    public function ptaStatement(\App\Services\PtaBillingService $billing)
+    {
+        $member = $this->ptaMember();
+        abort_unless($member, 404);
+
+        return view('pta.statement', $billing->statement($member) + ['back' => route('parent.pta'), 'receiptUrl' => fn ($p) => route('parent.pta.receipt', $p)]);
     }
 
     /** The signed-in parent's PTA membership, if any. */

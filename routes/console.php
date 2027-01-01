@@ -100,3 +100,8 @@ Schedule::command('sms:sync-delivery')
 Schedule::command('pta:meeting-reminders')
     ->hourly()
     ->withoutOverlapping();
+
+// PTA instalment plans: a text two days before each part is due — daily at 9am
+Schedule::command('pta:instalment-reminders')
+    ->dailyAt('09:00')
+    ->withoutOverlapping();

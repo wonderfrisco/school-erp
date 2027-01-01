@@ -93,7 +93,7 @@ class RolesPermissionsSeeder extends Seeder
             // LMS
             'manage_lms', 'view_lms', 'create_courses', 'manage_lms_settings',
             // PTA
-            'manage_pta', 'view_pta',
+            'manage_pta', 'view_pta', 'collect_pta_dues',
             // Exeat
             'view_exeat', 'manage_exeat', 'approve_exeat',
             // Visitors
@@ -151,7 +151,7 @@ class RolesPermissionsSeeder extends Seeder
                 'manage_books', 'issue_books', 'manage_fines',
                 'void_payments', 'record_payments',
                 'manage_lms', 'view_lms', 'create_courses', 'manage_lms_settings',
-                'manage_pta', 'view_pta',
+                'manage_pta', 'view_pta', 'collect_pta_dues',
                 'view_exeat', 'manage_exeat', 'approve_exeat',
                 'view_visitors', 'manage_visitors',
                 'manage_calendar',
@@ -189,7 +189,7 @@ class RolesPermissionsSeeder extends Seeder
                 'view_teaching_load', 'manage_exam_timetable',
                 'void_payments',
                 'manage_lms', 'view_lms', 'create_courses', 'manage_lms_settings',
-                'manage_pta', 'view_pta',
+                'manage_pta', 'view_pta', 'collect_pta_dues',
                 'view_exeat', 'manage_exeat', 'approve_exeat',
                 'view_visitors', 'manage_visitors',
                 'manage_calendar',
@@ -294,8 +294,13 @@ class RolesPermissionsSeeder extends Seeder
             ],
 
             'pta' => [
-                'manage_pta', 'view_pta',
+                'manage_pta', 'view_pta', 'collect_pta_dues',
                 'view_events',
+            ],
+
+            // takes PTA payments and sees Finance, without managing the PTA
+            'pta_treasurer' => [
+                'view_pta', 'collect_pta_dues',
             ],
 
             'storekeeper' => [

@@ -7,6 +7,7 @@ use App\Models\PtaDue;
 use App\Models\PtaDuePayment;
 use App\Models\PtaExpense;
 use App\Models\PtaMember;
+use App\Models\PtaMoneyLog;
 use App\Models\School;
 use App\Models\Term;
 use Illuminate\Support\Collection;
@@ -15,9 +16,10 @@ use Illuminate\Support\Str;
 
 /**
  * PTA dues: billing parents (all or chosen groups), cancelling a bill,
- * recording payments with an SMS receipt, reminders, and the figures for
- * Finance (who owes by group, a parent's statement, money in and out).
- * Meeting fines live in PtaFineService; online payments in PtaDuesPaymentService.
+ * reminders, and the figures for Finance (who owes by group, a parent's
+ * statement, money in and out). Payments and receipts live in
+ * PtaPaymentLedger, meeting fines in PtaFineService, online checkout in
+ * PtaDuesPaymentService. Each action goes in the money log.
  */
 class PtaBillingService
 {
@@ -64,6 +66,11 @@ class PtaBillingService
             $created += count($rows);
         }
 
+        if ($created) {
+            PtaMoneyLog::record($schoolId, 'bill', ($label ?? PtaDue::DEFAULT_LABEL).' billed to '.number_format($created).' '.Str::plural('parent', $created)
+                .' at '.school_currency().' '.number_format($amount, 2).' a child', round($total, 2), null, ['batch_id' => $batchId, 'term_id' => $termId]);
+        }
+
         return ['created' => $created, 'skipped' => $plan['skipped'], 'batch_id' => $batchId, 'total_amount' => round($total, 2)];
     }
 
@@ -102,7 +109,14 @@ class PtaBillingService
     {
         $rows = PtaDue::where('batch_id', $batchId);
         $kept = (clone $rows)->where(fn ($w) => $w->where('paid_amount', '>', 0)->orWhereNotNull('waived_at'))->count();
-        $cancelled = (clone $rows)->where('paid_amount', 0)->whereNull('waived_at')->delete();
+        $gone = (clone $rows)->where('paid_amount', 0)->whereNull('waived_at');
+        $first = (clone $gone)->first();
+        $sum = (float) (clone $gone)->sum('amount');
+        $cancelled = $gone->delete();
+        if ($cancelled && $first) {
+            PtaMoneyLog::record($first->school_id, 'bill_cancelled', $first->name().': '.number_format($cancelled).' unpaid '.Str::plural('bill', $cancelled).' cancelled',
+                $sum, null, ['batch_id' => $batchId]);
+        }
 
         return ['cancelled' => $cancelled, 'kept' => $kept];
     }
@@ -114,42 +128,13 @@ class PtaBillingService
             return false;
         }
 
+        PtaMoneyLog::record($due->school_id, 'bill_cancelled', $due->name().' cancelled for '.($due->member?->user?->name ?? 'a parent'),
+            (float) $due->amount, $due->member_id, ['due_id' => $due->id]);
+
         return (bool) $due->delete();
     }
 
-    // ── Payments ────────────────────────────────────────────────────────────
-
-    /** A payment taken at the office. The parent gets an SMS receipt when that's switched on. */
-    public function recordPayment(PtaDue $due, float $amount): void
-    {
-        $due->paid_amount = round((float) $due->paid_amount + $amount, 2);
-        $due->status = $due->paid_amount >= $due->amount ? 'paid' : 'partial';
-        $due->payment_date = now();
-        $due->payment_method ??= 'cash';
-        $due->save();
-        $this->sendReceipt($due->member_id, $amount);
-    }
-
-    /**
-     * "Labone SHS PTA: GHS 300.00 received from Ama Mensah, receipt PTAR-12. Balance GHS 0.00. Thank you."
-     * Sent in the background after the payment is saved. Returns whether a text was queued.
-     */
-    public function sendReceipt(int $memberId, float $amount, ?string $receipt = null): bool
-    {
-        $member = PtaMember::withoutGlobalScopes()->with('user:id,name,phone')->find($memberId);
-        $school = $member ? School::find($member->school_id) : null;
-        $phone = $member?->user?->phone;
-        if (! $school || ! $phone || ! $school->ptaOption('text_receipts')) {
-            return false;
-        }
-        $cur = $school->currency();
-        $balance = (float) PtaDue::withoutGlobalScopes()->where('member_id', $memberId)->owing()->sum(DB::raw('amount - paid_amount'));
-        $this->sms->one($school->id, $phone, Str::limit($school->name, 40, '').' PTA: '.$cur.' '.number_format($amount, 2).' received'
-            .($member->user->name ? ' from '.Str::limit($member->user->name, 30, '') : '').($receipt ? ', receipt '.$receipt : '')
-            .'. Balance '.$cur.' '.number_format($balance, 2).'. Thank you.');
-
-        return true;
-    }
+    // ── Reminders ───────────────────────────────────────────────────────────
 
     /**
      * One reminder per parent who owes and hasn't had one for these bills:
@@ -276,22 +261,40 @@ class PtaBillingService
     }
 
     /**
-     * Everything a parent has been billed and paid, oldest first, for a printed statement.
+     * Everything a parent has been billed and has paid, for the printed
+     * statement (the same page for the office and the parent portal).
      *
-     * @return array{dues: Collection, online: Collection, billed: float, paid: float, waived: float, owed: float}
+     * @return array<string, mixed>
      */
     public function statement(PtaMember $member): array
     {
-        $dues = $member->dues()->with(['term:id,name', 'meeting:id,title,meeting_date'])->orderBy('created_at')->orderBy('id')->get();
-        $online = PtaDuePayment::where('member_id', $member->id)->where('status', 'success')->orderBy('paid_at')->get();
+        $member->loadMissing('user:id,name,phone,email');
+        $dues = $member->dues()->withoutGlobalScopes()->with(['term:id,name', 'meeting:id,title,meeting_date'])->orderBy('created_at')->orderBy('id')->get();
 
         return [
+            'member' => $member,
+            'school' => School::find($member->school_id),
             'dues' => $dues,
-            'online' => $online,
+            'payments' => app(PtaPaymentLedger::class)->history($member)->sortBy('paid_at')->values(),
+            'children' => DB::table('guardians as g')->join('students as s', 's.id', '=', 'g.student_id')->leftJoin('classes as c', 'c.id', '=', 's.class_id')
+                ->where('g.user_id', $member->user_id)->where('s.is_active', true)->distinct()->get(['s.full_name', 'c.name as class_name']),
+            'activeTerm' => (int) Term::withoutGlobalScopes()->where('school_id', $member->school_id)->where('is_active', true)->value('id'),
             'billed' => (float) $dues->sum(fn ($d) => $d->amount + (float) $d->waived_amount),
             'paid' => (float) $dues->sum('paid_amount'),
             'waived' => (float) $dues->sum('waived_amount'),
             'owed' => (float) $dues->sum(fn ($d) => $d->balance()),
+        ];
+    }
+
+    /** What a receipt page shows: the payment with its bills, and the parent's balance now. */
+    public function receipt(PtaDuePayment $payment): array
+    {
+        $payment->loadMissing(['member' => fn ($q) => $q->withoutGlobalScopes(), 'member.user:id,name,phone', 'recorder:id,name', 'allocations.due' => fn ($q) => $q->withoutGlobalScopes()]);
+
+        return [
+            'payment' => $payment,
+            'school' => School::find($payment->school_id),
+            'balance' => (float) PtaDue::withoutGlobalScopes()->where('member_id', $payment->member_id)->owing()->sum(DB::raw('amount - paid_amount')),
         ];
     }
 

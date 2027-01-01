@@ -100,6 +100,12 @@ class PtaFineService
             }
         }
 
+        $n = count($plan['absent']) + count($plan['late']);
+        if ($n) {
+            \App\Models\PtaMoneyLog::record($meeting->school_id, 'fines_charged', 'Fines for '.$meeting->title.': '.count($plan['absent']).' absent, '.count($plan['late']).' late',
+                (float) $plan['total'], null, ['meeting_id' => $meeting->id]);
+        }
+
         return ['absent' => count($plan['absent']), 'late' => count($plan['late']), 'total' => $plan['total']];
     }
 
@@ -156,8 +162,14 @@ class PtaFineService
     /** Remove this meeting's fines that nobody has paid or waived. Returns how many. */
     public function cancelUnpaid(PtaMeeting $meeting): int
     {
-        return PtaDue::withoutGlobalScopes()->where('meeting_id', $meeting->id)
-            ->where('paid_amount', 0)->whereNull('waived_at')->delete();
+        $q = PtaDue::withoutGlobalScopes()->where('meeting_id', $meeting->id)->where('paid_amount', 0)->whereNull('waived_at');
+        $sum = (float) (clone $q)->sum('amount');
+        $n = $q->delete();
+        if ($n) {
+            \App\Models\PtaMoneyLog::record($meeting->school_id, 'fines_cancelled', 'Fines for '.$meeting->title.': '.$n.' unpaid cancelled', $sum, null, ['meeting_id' => $meeting->id]);
+        }
+
+        return $n;
     }
 
     /**
