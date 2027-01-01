@@ -11,13 +11,19 @@
     $hue      = fn ($n) => 'hsl('.(crc32((string) $n) % 360).' 62% 42%)';
     $roles    = \App\Models\PtaMember::ROLES;
     $enrollStatus = \Illuminate\Support\Facades\Cache::get(\App\Jobs\AutoEnrollPtaParentsJob::statusKey(auth()->user()->school_id));
-    $filtered = request('search') || request('role') || request('status');
-    $viewUrl  = fn ($v) => route('admin.pta.members', array_filter(['view' => $v, 'search' => request('search'), 'role' => request('role'), 'status' => request('status')]));
+    $filterKeys = ['search', 'role', 'status', ...\App\Http\Controllers\Admin\PtaController::MEMBER_FILTERS];
+    $picked   = array_filter(request()->only($filterKeys), fn ($v) => $v !== null && $v !== '');
+    $filtered = (bool) $picked;
+    $viewUrl  = fn ($v) => route('admin.pta.members', array_filter(['view' => $v] + $picked));
+    $fo       = $filterOptions;
+    $n        = fn ($o) => $o['n'] ? ' ('.number_format($o['n']).')' : '';
+    $sel      = fn ($k) => 'ax-sel'.(request($k) ? ' on' : '');
     $enrollMsg = 'The <b>first guardian</b> of every current student becomes a PTA member. One account per family: second guardians do not get an account.<br><br>First guardians without a parent account get one, and can sign in to the parent portal with their phone number and an SMS code.'
         .($guardiansWithoutAccount > 0 ? '<br><br><b>'.number_format($guardiansWithoutAccount).'</b> guardians do not have an account yet.' : '');
 @endphp
 
 @push('styles')
+<style>.pta-filters{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px}.pta-filters .ax-sel{max-width:230px}</style>
 <style>
 .pt-kid-l{font-size:12.5px;line-height:1.35;display:flex;gap:6px;align-items:baseline;max-width:260px}
 .pt-kid-l span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -84,7 +90,7 @@ a.pt-co-n:hover{color:var(--ax-accent);text-decoration:underline}
         <button type="button" class="ax-tb" @click="showConfirm(@js(route('admin.pta.deactivate-graduated')), 'Clean up members', 'Deactivate members whose children have all graduated or left. Executives stay active.', 'Deactivate', '', 'warning', 'POST')">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7a4 4 0 11-8 0 4 4 0 018 0zM9 14a6 6 0 00-6 6v1h12v-1a6 6 0 00-6-6zM21 12h-6"/></svg>Clean up
         </button>
-        <a href="{{ route('admin.pta.members.export') }}" class="ax-tb">
+        <a href="{{ route('admin.pta.members.export', array_filter(['view' => $view] + $picked)) }}" class="ax-tb" id="pta-export" data-base="{{ route('admin.pta.members.export') }}">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>Export
         </a>
         <button type="button" class="ax-tb" @click="showConfirm(@js(route('admin.pta.auto-enroll')), 'Enrol first guardians', @js($enrollMsg), 'Enrol all', '', 'action', 'POST')">
@@ -126,16 +132,62 @@ a.pt-co-n:hover{color:var(--ax-accent);text-decoration:underline}
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z"/></svg>
             <input type="search" name="search" value="{{ request('search') }}" placeholder="Search by parent name, phone or child's name" aria-label="Search members" autocomplete="off">
         </label>
-        <select name="role" class="ax-sel {{ request('role') ? 'on' : '' }}" aria-label="Role">
-            <option value="">Any role</option>
-            @foreach($roles as $k => $v)<option value="{{ $k }}" @selected(request('role') === $k)>{{ $v }}</option>@endforeach
-        </select>
-        <select name="status" class="ax-sel {{ request('status') ? 'on' : '' }}" aria-label="Status">
-            <option value="">Any status</option>
-            @foreach(['active' => 'Active', 'inactive' => 'Inactive', 'suspended' => 'Suspended'] as $k => $v)<option value="{{ $k }}" @selected(request('status') === $k)>{{ $v }}</option>@endforeach
-        </select>
         <button type="submit" class="ax-tb">Search</button>
-        <span id="pta-clear">@if($filtered)<a href="{{ route('admin.pta.members', array_filter(['view' => $view])) }}" class="ax-link" style="font-size:12.5px">Clear</a>@endif</span>
+        <span id="pta-clear">@if($filtered)<a href="{{ route('admin.pta.members', array_filter(['view' => $view])) }}" class="ax-link" style="font-size:12.5px">Clear filters</a>@endif</span>
+        <div class="pta-filters" role="group" aria-label="Filter members">
+            @if(count($fo['levels']) > 1)
+            <select name="form" class="{{ $sel('form') }}" aria-label="Form">
+                <option value="">All forms</option>
+                @foreach($fo['levels'] as $o)<option value="{{ $o['id'] }}" @selected(request('form') == $o['id'])>{{ $o['name'] }}{{ $n($o) }}</option>@endforeach
+            </select>
+            @endif
+            <select name="class" class="{{ $sel('class') }}" aria-label="Class">
+                <option value="">All classes</option>
+                @foreach(collect($fo['classes'])->groupBy('group') as $g => $cs)
+                <optgroup label="{{ $g }}">@foreach($cs as $o)<option value="{{ $o['id'] }}" @selected(request('class') == $o['id'])>{{ $o['name'] }}{{ $n($o) }}</option>@endforeach</optgroup>
+                @endforeach
+            </select>
+            <select name="board" class="{{ $sel('board') }}" aria-label="Day or boarding">
+                <option value="">Day &amp; boarding</option>
+                @foreach($fo['statuses'] as $o)<option value="{{ $o['id'] }}" @selected(request('board') === $o['id'])>{{ $o['name'] }}{{ $n($o) }}</option>@endforeach
+            </select>
+            @if($fo['houses'])
+            <select name="house" class="{{ $sel('house') }}" aria-label="House">
+                <option value="">All houses</option>
+                @foreach($fo['houses'] as $o)<option value="{{ $o['id'] }}" @selected(request('house') == $o['id'])>{{ $o['name'] }}{{ $n($o) }}</option>@endforeach
+            </select>
+            @endif
+            @if($fo['programs'])
+            <select name="programme" class="{{ $sel('programme') }}" aria-label="Programme">
+                <option value="">All programmes</option>
+                @foreach($fo['programs'] as $o)<option value="{{ $o['id'] }}" @selected(request('programme') == $o['id'])>{{ $o['name'] }}{{ $n($o) }}</option>@endforeach
+            </select>
+            @endif
+            <select name="kids" class="{{ $sel('kids') }}" aria-label="Children in school">
+                <option value="">Any number of children</option>
+                <option value="1" @selected(request('kids') === '1')>One child</option>
+                <option value="2" @selected(request('kids') === '2')>Two or more children</option>
+            </select>
+            <select name="dues" class="{{ $sel('dues') }}" aria-label="Dues">
+                <option value="">Any dues</option>
+                <option value="owing" @selected(request('dues') === 'owing')>Owing dues</option>
+                <option value="paid" @selected(request('dues') === 'paid')>Paid up</option>
+                <option value="unbilled" @selected(request('dues') === 'unbilled')>Not billed this term</option>
+            </select>
+            <select name="came" class="{{ $sel('came') }}" aria-label="Meeting attendance">
+                <option value="">Any attendance</option>
+                <option value="yes" @selected(request('came') === 'yes')>Came to a meeting</option>
+                <option value="never" @selected(request('came') === 'never')>Never came</option>
+            </select>
+            <select name="role" class="{{ $sel('role') }}" aria-label="Role">
+                <option value="">Any role</option>
+                @foreach($roles as $k => $v)<option value="{{ $k }}" @selected(request('role') === $k)>{{ $v }}</option>@endforeach
+            </select>
+            <select name="status" class="{{ $sel('status') }}" aria-label="Status">
+                <option value="">Any status</option>
+                @foreach(['active' => 'Active', 'inactive' => 'Inactive', 'suspended' => 'Suspended'] as $k => $v)<option value="{{ $k }}" @selected(request('status') === $k)>{{ $v }}</option>@endforeach
+            </select>
+        </div>
     </form>
 
     <div id="pta-results" aria-live="polite">
@@ -358,6 +410,9 @@ a.pt-co-n:hover{color:var(--ax-accent);text-decoration:underline}
                 if (fresh && old) old.innerHTML = fresh.innerHTML;
             }
             history.replaceState(null, '', url);
+            const exp = document.getElementById('pta-export');   // Export gives the filtered list
+            if (exp) exp.href = exp.dataset.base + (new URL(url, location.href)).search;
+            form.querySelectorAll('select').forEach((sel) => sel.classList.toggle('on', sel.value !== ''));
         } catch (e) {
             if (e.name !== 'AbortError') location.href = url;   // fall back to a normal page load
         } finally {
@@ -377,7 +432,7 @@ a.pt-co-n:hover{color:var(--ax-accent);text-decoration:underline}
         const a = e.target.closest('#pta-results .ax-pager a, #pta-clear a');
         if (!a || e.ctrlKey || e.metaKey) return;
         e.preventDefault();
-        if (a.closest('#pta-clear')) ['search', 'role', 'status'].forEach((n) => { form.elements[n].value = ''; });
+        if (a.closest('#pta-clear')) { form.elements.search.value = ''; form.querySelectorAll('select').forEach((sel) => { sel.value = ''; }); }
         refresh(a.href);
     });
 })();

@@ -373,4 +373,35 @@ class PtaMeetingAudienceTest extends TestCase
         $this->get(route('admin.pta.bulk-dues'))->assertSee('Boarding welfare')->assertSee('Form 1 levy');
         $this->actingAs(User::find($both->user_id), 'parent_portal')->get(route('parent.pta'))->assertOk()->assertSee('Term 1 · Form 1 levy');
     }
+
+    public function test_members_page_filters_by_form_boarding_children_dues_and_export_follows(): void
+    {
+        $dayF1 = $this->parent('Day Fone', $this->f1, 'Day');
+        $boardF1 = $this->parent('Board Fone', $this->f1, 'Boarding');
+        $dayF2 = $this->parent('Day Ftwo', $this->f2, 'Day');
+        $kid2 = Student::factory()->create(['school_id' => $this->school->id, 'is_active' => true, 'class_id' => $this->f2->id, 'status' => 'Boarding']);
+        Guardian::create(['school_id' => $this->school->id, 'student_id' => $kid2->id, 'user_id' => $dayF2->user_id, 'name' => 'Day Ftwo',
+            'phone_number' => '0244000098', 'relationship' => 'father', 'priority' => 'primary']);
+        \App\Models\PtaDue::create(['school_id' => $this->school->id, 'member_id' => $boardF1->id, 'amount' => 100, 'paid_amount' => 100, 'status' => 'paid']);
+        \App\Models\PtaDue::create(['school_id' => $this->school->id, 'member_id' => $dayF2->id, 'amount' => 100, 'paid_amount' => 0, 'status' => 'unpaid']);
+        $this->actingAs($this->admin);
+        $names = fn (array $q) => collect($this->get(route('admin.pta.members', $q))->assertOk()->viewData('members')->items())
+            ->map(fn ($m) => $m->user->name)->sort()->values()->all();
+
+        $this->get(route('admin.pta.members'))->assertSee('All forms')->assertSee('Day &amp; boarding', false)->assertSee('Never came');
+        $this->assertSame(['Board Fone', 'Day Fone'], $names(['form' => 1]));
+        $this->assertSame(['Day Fone'], $names(['form' => 1, 'board' => 'Day']));
+        $this->assertSame(['Board Fone', 'Day Ftwo'], $names(['board' => 'Boarding']));
+        $this->assertSame(['Day Ftwo'], $names(['class' => $this->f2->id]));
+        $this->assertSame(['Day Ftwo'], $names(['kids' => '2']));
+        $this->assertSame(['Day Ftwo'], $names(['dues' => 'owing']));
+        $this->assertSame(['Board Fone'], $names(['dues' => 'paid']));
+        $this->assertSame(['Day Fone'], $names(['dues' => 'unbilled']));
+        $this->assertCount(3, $names(['came' => 'never']));
+        $this->assertSame([], $names(['came' => 'yes']));
+
+        $csv = $this->get(route('admin.pta.members.export', ['form' => 1, 'board' => 'Day']))->assertOk()->streamedContent();
+        $this->assertStringContainsString('Day Fone', $csv);
+        $this->assertStringNotContainsString('Board Fone', $csv);
+    }
 }

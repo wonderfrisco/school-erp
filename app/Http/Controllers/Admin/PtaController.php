@@ -140,13 +140,32 @@ class PtaController extends Controller
     }
 
     // ── Members ─────────────────────────────────────────────────────
-    public function members(Request $request): View
-    {
-        $schoolId = auth()->user()->school_id;
-        $view = in_array($request->query('view'), ['exec', 'owing', 'nophone'], true) ? $request->query('view') : null;
-        $noPhone = fn ($u) => $u->where(fn ($w) => $w->whereNull('phone')->orWhere('phone', ''));
+    /** Filters on the Members page (and its export) beyond search, role and status. */
+    public const MEMBER_FILTERS = ['form', 'class', 'board', 'house', 'programme', 'kids', 'dues', 'came'];
 
-        $members = PtaMember::with('user:id,name,phone,email')
+    /**
+     * The member list for the Members page and its export: search, role,
+     * status, the quick views and the child / dues / attendance filters.
+     */
+    private function memberQuery(Request $request, PtaAudienceService $audience, ?string $view, int $schoolId)
+    {
+        $noPhone = fn ($u) => $u->where(fn ($w) => $w->whereNull('phone')->orWhere('phone', ''));
+        $owing = fn ($d) => $d->whereIn('status', ['unpaid', 'partial']);
+        $term = \App\Models\Term::where('is_active', true)->value('id');
+        $came = fn ($a) => $a->where('attended', true)->whereHas('meeting', fn ($m) => $m->where('status', 'completed'));
+        $child = array_filter([
+            'levels' => $request->integer('form') ? [$request->integer('form')] : null,
+            'classes' => $request->integer('class') ? [$request->integer('class')] : null,
+            'status' => isset(PtaAudienceService::STATUSES[$request->query('board')]) ? [$request->query('board')] : null,
+            'houses' => $request->integer('house') ? [$request->integer('house')] : null,
+            'programs' => $request->integer('programme') ? [$request->integer('programme')] : null,
+        ]);
+        // current children per parent account
+        $kids = DB::table('guardians as g')->join('students as s', 's.id', '=', 'g.student_id')
+            ->whereColumn('g.user_id', 'pta_members.user_id')->where('s.is_active', true)->whereNull('s.deleted_at')
+            ->selectRaw('COUNT(DISTINCT s.id)');
+
+        return PtaMember::with('user:id,name,phone,email')
             ->when($request->role, fn($q, $r) => $q->where('role', $r))
             ->when($request->status, fn($q, $s) => $q->where('status', $s))
             // Search matches the parent's name or phone, or the name of one of their children
@@ -156,9 +175,27 @@ class PtaController extends Controller
                     ->where('guardians.school_id', $schoolId)->whereNotNull('guardians.user_id')
                     ->where('students.full_name', 'like', "%{$s}%")->select('guardians.user_id'))))
             ->when($view === 'exec', fn ($q) => $q->where('role', '!=', 'member'))
-            ->when($view === 'owing', fn ($q) => $q->whereHas('dues', fn ($d) => $d->whereIn('status', ['unpaid', 'partial'])))
+            ->when($view === 'owing', fn ($q) => $q->whereHas('dues', $owing))
             ->when($view === 'nophone', fn ($q) => $q->whereHas('user', $noPhone))
-            ->orderByRaw("FIELD(role, 'chairman','vice_chairman','secretary','treasurer','financial_secretary','organizer','member')")
+            ->when($child, fn ($q) => $audience->whereChild($q, $child))
+            ->when($request->query('kids') === '1', fn ($q) => $q->where($kids, '=', 1))
+            ->when($request->query('kids') === '2', fn ($q) => $q->where($kids, '>=', 2))
+            ->when($request->query('dues') === 'owing', fn ($q) => $q->whereHas('dues', $owing))
+            ->when($request->query('dues') === 'paid', fn ($q) => $q->whereHas('dues')->whereDoesntHave('dues', $owing))
+            ->when($request->query('dues') === 'unbilled', fn ($q) => $q->whereDoesntHave('dues', fn ($d) => $d->when($term, fn ($x) => $x->where('term_id', $term))))
+            ->when($request->query('came') === 'yes', fn ($q) => $q->whereHas('attendances', $came))
+            ->when($request->query('came') === 'never', fn ($q) => $q->whereDoesntHave('attendances', $came));
+    }
+
+    public function members(Request $request, PtaAudienceService $audience): View
+    {
+        $schoolId = auth()->user()->school_id;
+        $view = in_array($request->query('view'), ['exec', 'owing', 'nophone'], true) ? $request->query('view') : null;
+        $noPhone = fn ($u) => $u->where(fn ($w) => $w->whereNull('phone')->orWhere('phone', ''));
+
+        $members = $this->memberQuery($request, $audience, $view, $schoolId)
+            // officers first, in rank order (CASE works on MySQL and SQLite alike)
+            ->orderByRaw("CASE role WHEN 'chairman' THEN 1 WHEN 'vice_chairman' THEN 2 WHEN 'secretary' THEN 3 WHEN 'treasurer' THEN 4 WHEN 'financial_secretary' THEN 5 WHEN 'organizer' THEN 6 ELSE 7 END")
             ->paginate(30)
             ->withQueryString();
 
@@ -206,7 +243,8 @@ class PtaController extends Controller
         $notEnrolled = $this->guardiansNotEnrolled($schoolId);
 
         return view('admin.pta.members', compact('members', 'parents', 'totalActive', 'totalInactive', 'executives', 'guardiansWithoutAccount', 'guardianData',
-            'owing', 'attendance', 'children', 'owingMembers', 'noPhoneCount', 'notEnrolled', 'view'));
+            'owing', 'attendance', 'children', 'owingMembers', 'noPhoneCount', 'notEnrolled', 'view')
+            + ['filterOptions' => $audience->options()]);
     }
 
     /** Profile panel for one member: children (with the other parents), dues, attendance and gifts. */
@@ -1122,9 +1160,12 @@ class PtaController extends Controller
         return back()->with('success', "{$updated} executive roles updated from election results.");
     }
 
-    public function exportMembers()
+    public function exportMembers(Request $request, PtaAudienceService $audience)
     {
-        $members = PtaMember::with('user:id,name,phone,email')->where('status', 'active')->orderBy('role')->get();
+        // the list on screen: same search, views and filters; active members unless a status is picked
+        $view = in_array($request->query('view'), ['exec', 'owing', 'nophone'], true) ? $request->query('view') : null;
+        $members = $this->memberQuery($request, $audience, $view, auth()->user()->school_id)
+            ->when(! $request->status, fn ($q) => $q->where('status', 'active'))->orderBy('role')->get();
 
         // Children per parent account, from the guardians table (active students only)
         $wards = DB::table('guardians')

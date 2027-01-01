@@ -200,15 +200,7 @@ class PtaAudienceService
 
     private function applyRule($w, array $a, int $schoolId): void
     {
-        $child = array_intersect_key($a, array_flip(self::CHILD_GROUPS));
-        if ($child) {
-            $w->whereExists(function ($s) use ($child) {
-                $s->from('guardians as g')->join('students as s', 's.id', '=', 'g.student_id')
-                    ->whereColumn('g.user_id', 'pta_members.user_id')
-                    ->where('s.is_active', true)->whereNull('s.deleted_at');
-                $this->childFilter($s, $child);
-            });
-        }
+        $this->whereChild($w, $a);
         if (! empty($a['officers'])) {
             $w->where('pta_members.role', '!=', 'member');
         }
@@ -216,6 +208,23 @@ class PtaAudienceService
             $term = Term::withoutGlobalScopes()->where('school_id', $schoolId)->where('is_active', true)->value('id');
             $w->whereExists(fn ($s) => $s->from('pta_dues as d')->whereColumn('d.member_id', 'pta_members.id')
                 ->whereIn('d.status', ['unpaid', 'partial'])->when($term, fn ($x) => $x->where('d.term_id', $term)));
+        }
+    }
+
+    /**
+     * Limit a member query to parents with a current child in every chosen
+     * child group (form, day/boarding, house, class, programme), the same child.
+     */
+    public function whereChild($q, array $groups): void
+    {
+        $child = array_intersect_key($groups, array_flip(self::CHILD_GROUPS));
+        if ($child) {
+            $q->whereExists(function ($s) use ($child) {
+                $s->from('guardians as g')->join('students as s', 's.id', '=', 'g.student_id')
+                    ->whereColumn('g.user_id', 'pta_members.user_id')
+                    ->where('s.is_active', true)->whereNull('s.deleted_at');
+                $this->childFilter($s, $child);
+            });
         }
     }
 
