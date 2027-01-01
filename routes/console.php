@@ -16,6 +16,9 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 // Auto-close overdue elections and send 24h deadline reminders — runs every 30 minutes
+// Scheduled jobs that text or email parents run only when SCHEDULED_PARENT_MESSAGES=true
+$messageParents = fn (): bool => (bool) config('school-erp.scheduler.message_parents');
+
 Schedule::command('elections:close')
     ->everyThirtyMinutes()
     ->withoutOverlapping()
@@ -23,12 +26,14 @@ Schedule::command('elections:close')
 
 // Send low-attendance alerts to guardians — runs weekly on Monday morning
 Schedule::command('attendance:alerts')
+    ->when($messageParents)
     ->weeklyOn(1, '07:00')
     ->withoutOverlapping()
     ->runInBackground();
 
 // Send weekly attendance digest emails to guardians — runs Friday afternoon
 Schedule::job(new SendWeeklyAttendanceDigestJob)
+    ->when($messageParents)
     ->weeklyOn(5, '15:00')
     ->withoutOverlapping();
 
@@ -51,6 +56,7 @@ Schedule::command('documents:clean --years='.config('school-erp.cleanup.document
 
 // Send overdue library book reminders at each school's configured day-offsets — runs daily
 Schedule::command('library:send-overdue-reminders')
+    ->when($messageParents)
     ->dailyAt('08:00')
     ->withoutOverlapping()
     ->runInBackground();
@@ -79,15 +85,18 @@ Schedule::job(new CheckLetterSlaJob)
 
 // Mark overdue fee payment plan tranches + send upcoming payment reminders
 Schedule::job(new MarkOverdueTranchesJob)
+    ->when($messageParents)
     ->dailyAt('06:00')
     ->withoutOverlapping();
 
 Schedule::job(new SendFeeReminderJob)
+    ->when($messageParents)
     ->dailyAt('08:00')
     ->withoutOverlapping();
 
 // Send birthday messages to students/parents via SMS and/or WhatsApp — runs daily at 07:00
 Schedule::job(new SendBirthdayMessagesJob)
+    ->when($messageParents)
     ->dailyAt('07:00')
     ->withoutOverlapping();
 
@@ -98,10 +107,12 @@ Schedule::command('sms:sync-delivery')
 
 // PTA meeting reminders (a week, two days and the morning before) — hourly
 Schedule::command('pta:meeting-reminders')
+    ->when($messageParents)
     ->hourly()
     ->withoutOverlapping();
 
 // PTA instalment plans: a text two days before each part is due — daily at 9am
 Schedule::command('pta:instalment-reminders')
+    ->when($messageParents)
     ->dailyAt('09:00')
     ->withoutOverlapping();

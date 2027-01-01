@@ -71,7 +71,8 @@ class CloseElections extends Command
     {
         $query = match($vote->eligible_voters) {
             'student' => \App\Models\User::whereHas('student', fn($q) => $q->where('is_active', true)->admitted()),
-            'parent'  => \App\Models\User::where('role', 'parent'),
+            // scheduled messages to parents are off unless the school turns them on
+            'parent'  => config('school-erp.scheduler.message_parents') ? \App\Models\User::where('role', 'parent') : \App\Models\User::whereRaw('1=0'),
             'staff'   => \App\Models\User::where('role', 'staff'),
             'alumni'  => \App\Models\User::where('role', 'alumni'),
             default   => \App\Models\User::whereRaw('1=0'),

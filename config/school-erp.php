@@ -43,6 +43,16 @@ return [
     | How many years before stored PDF files are deleted.
     | DB records are always preserved — only files are removed.
     */
+    /*
+    | Scheduled messages to parents and guardians (attendance alerts and
+    | digests, library and fee reminders, birthdays, PTA meeting and
+    | instalment reminders, election reminders). Off unless
+    | SCHEDULED_PARENT_MESSAGES=true; staff can still send messages by hand.
+    */
+    'scheduler' => [
+        'message_parents' => (bool) env('SCHEDULED_PARENT_MESSAGES', false),
+    ],
+
     'cleanup' => [
         'report_cards_years' => (int) env('CLEANUP_REPORT_CARDS_YEARS', 2),
         'documents_years'    => (int) env('CLEANUP_DOCUMENTS_YEARS',    1),

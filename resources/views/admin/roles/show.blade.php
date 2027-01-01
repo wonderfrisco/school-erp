@@ -74,7 +74,7 @@ $modules = [
         'perms' => ['manage_timetable','view_timetable','generate_timetable','manage_timetable_rooms','manage_timetable_requirements','manage_substitutions','manage_exam_timetable','manage_timetable_periods']],
     'pta'           => ['label' => 'PTA',                 'color' => '#F97316', 'bg' => 'bg-orange-500/10',  'text' => 'text-orange-600 dark:text-orange-400',
         'icon' => 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z',
-        'perms' => ['manage_pta','view_pta']],
+        'perms' => ['manage_pta','view_pta','collect_pta_dues']],
     'lms'           => ['label' => 'LMS / Online Learning','color' => '#6366F1', 'bg' => 'bg-indigo-500/10',  'text' => 'text-indigo-600 dark:text-indigo-400',
         'icon' => 'M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253',
         'perms' => ['manage_lms','view_lms','create_courses','manage_lms_settings']],

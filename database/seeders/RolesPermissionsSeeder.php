@@ -325,7 +325,7 @@ class RolesPermissionsSeeder extends Seeder
                 'view_events',
                 'vote_in_elections', 'view_election_results',
                 'submit_letters',
-                'view_pta',
+                // not view_pta: that opens the staff PTA pages; parents use the parent portal
             ],
 
             'alumni' => [
