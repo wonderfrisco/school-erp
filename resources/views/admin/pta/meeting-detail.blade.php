@@ -14,7 +14,8 @@
     $rate       = $stats['total'] ? (int) round($stats['attended'] / $stats['total'] * 100) : 0;
     $quorumPct  = $stats['quorum_needed'] ? min(100, (int) round($stats['attended'] / $stats['quorum_needed'] * 100)) : 0;
     $noReply    = max(0, $stats['total'] - $stats['rsvp_yes'] - $stats['rsvp_no'] - $stats['rsvp_maybe']);
-    $tab        = $errors->any() ? 'resolutions' : (request('tab') && in_array(request('tab'), ['attendance', 'insights', 'resolutions', 'minutes'], true) ? request('tab') : ($meeting->status === 'completed' && ! $meeting->minutes ? 'minutes' : 'attendance'));
+    $resErr     = $errors->any() && ! old('_edit');   // the edit form reports its own errors
+    $tab        = $resErr ? 'resolutions' : (request('tab') && in_array(request('tab'), ['attendance', 'insights', 'resolutions', 'minutes'], true) ? request('tab') : ($meeting->status === 'completed' && ! $meeting->minutes ? 'minutes' : 'attendance'));
     $isLive     = $meeting->meeting_date->isToday() && ! in_array($meeting->status, ['completed', 'cancelled'], true);
     $aiOn       = \App\Services\SmsWriterService::enabled();
     $pta        = current_school()?->ptaOptions() ?? array_fill_keys(\App\Models\School::PTA_OPTIONS, true);
@@ -98,7 +99,7 @@
 @endpush
 
 @section('content')
-<div class="ax" x-data="{ tab: '{{ $tab }}', showResolution: {{ $errors->any() ? 'true' : 'false' }}, editMinutes: {{ $meeting->minutes ? 'false' : 'true' }}, followUp: false, editAudience: false,
+<div class="ax" x-data="{ tab: '{{ $tab }}', showResolution: {{ $resErr ? 'true' : 'false' }}, editMinutes: {{ $meeting->minutes ? 'false' : 'true' }}, followUp: false, editAudience: false, editMeeting: {{ $errors->any() && old('_edit') ? 'true' : 'false' }},
     confirmModal: false, confirmAction: '', confirmTitle: '', confirmMsg: '', confirmBtnText: 'Confirm', confirmBtnClass: '', confirmIcon: 'action', confirmFormMethod: 'POST',
     showConfirm(a,t,m,btn,cls,icon,method) { this.confirmAction=a; this.confirmTitle=t; this.confirmMsg=m; this.confirmBtnText=btn||'Confirm'; this.confirmBtnClass=cls||''; this.confirmIcon=icon||'action'; this.confirmFormMethod=method||'POST'; this.confirmModal=true; } }"
     @keydown.escape.window="showResolution = false">
@@ -115,6 +116,13 @@
         </div>
     </div>
     <div class="ax-tools">
+        @if($meeting->isEditable())
+        @can('manage_pta')
+        <button type="button" class="ax-tb" @click="editMeeting = true" title="Change the title, date, time, venue, agenda, guest list or quorum">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>Edit
+        </button>
+        @endcan
+        @endif
         @if(! in_array($meeting->status, ['completed', 'cancelled'], true))
         <a href="{{ route('admin.pta.meetings.checkin', $meeting) }}" class="ax-tb ax-tb-primary" title="Full-screen check-in for the gate">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>Check-in mode
@@ -488,6 +496,14 @@
             <div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">Venue</div><div class="pt-row-t">{{ $meeting->venue ?: 'Not set' }}</div></div></div>
             <div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">Late after</div><div class="pt-row-t">{{ $meeting->startsAt()->addMinutes(\App\Models\PtaMeeting::LATE_AFTER_MINUTES)->format('H:i') }}</div></div></div>
             @if($meeting->creator)<div class="pt-row"><div class="min-w-0 flex-1"><div class="pt-row-s">Scheduled by</div><div class="pt-row-t">{{ $meeting->creator->name }}</div></div></div>@endif
+            @if($meeting->edit_log)
+            <details class="pt-row" style="display:block">
+                <summary class="pt-row-s" style="cursor:pointer">Changes ({{ count($meeting->edit_log) }})</summary>
+                @foreach(array_reverse($meeting->edit_log) as $e)
+                <div style="margin-top:8px;font-size:12.5px;line-height:1.45"><b>{{ $e['by'] ?? 'Someone' }}</b>, {{ \Carbon\Carbon::parse($e['at'])->format('j M, H:i') }}<br><span style="color:var(--ax-muted)">{{ implode('; ', $e['changes'] ?? []) }}</span></div>
+                @endforeach
+            </details>
+            @endif
         </div>
     </section>
 </aside>
@@ -506,7 +522,7 @@
             <button type="button" class="pt-dlg-x" @click="showResolution = false" aria-label="Close"><svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
         </div>
         <div class="pt-dlg-b pt-stack">
-            @if($errors->any())<div class="pt-banner red" style="margin:0">{{ $errors->first() }}</div>@endif
+            @if($resErr)<div class="pt-banner red" style="margin:0">{{ $errors->first() }}</div>@endif
             <div>
                 <label class="pt-f" for="rs-desc">What was decided</label>
                 <textarea id="rs-desc" name="description" required rows="3" class="pt-fi" placeholder="e.g. Each family pays GHS 50 towards the new library roof">{{ old('description') }}</textarea>
@@ -531,6 +547,52 @@
         </div>
     </form>
 </div>
+
+{{-- Edit the meeting --}}
+@if($meeting->isEditable())
+@can('manage_pta')
+@php
+    $orig = ['date' => $meeting->meeting_date->toDateString(), 'start' => substr((string) $meeting->start_time, 0, 5), 'end' => $meeting->end_time ? substr($meeting->end_time, 0, 5) : '', 'venue' => (string) $meeting->venue];
+    $cur = old('_edit') ? ['date' => old('meeting_date'), 'start' => old('start_time'), 'end' => old('end_time', ''), 'venue' => old('venue', '')] : $orig;
+@endphp
+<div x-show="editMeeting" x-cloak class="pt-dlg" x-transition.opacity @keydown.escape.window="editMeeting = false">
+    <div class="pt-dlg-bg" @click="editMeeting = false"></div>
+    <form method="POST" action="{{ route('admin.pta.meetings.details', $meeting) }}" class="pt-dlg-box lg" @click.stop role="dialog" aria-modal="true"
+          x-data="{ type: @js(old('type', $meeting->type)), f: @js($cur), orig: @js($orig),
+                    get moved() { return this.f.date !== this.orig.date || this.f.start !== this.orig.start || (this.f.end || '') !== this.orig.end },
+                    get changed() { return this.moved || (this.f.venue || '').trim() !== this.orig.venue } }">
+        @csrf @method('PUT')
+        <input type="hidden" name="_edit" value="1">
+        <div class="pt-dlg-h">
+            <div class="pt-dlg-i"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg></div>
+            <div><div class="pt-dlg-t">Edit meeting</div><div class="pt-dlg-s">Replies, invitation codes and check-ins are kept.</div></div>
+            <button type="button" class="pt-dlg-x" @click="editMeeting = false" aria-label="Close"><svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+        </div>
+        <div class="pt-dlg-b pt-stack">
+            @include('admin.pta._meeting-fields', ['meeting' => $meeting, 'audienceOptions' => $audienceOptions, 'named' => $namedMembers, 'defaults' => []])
+
+            <div x-show="changed" x-cloak class="pt-banner amber" style="margin:0;display:block">
+                <b x-text="moved ? 'The meeting is moving.' : 'The venue is changing.'"></b>
+                <span x-show="moved"> Automatic reminders start again for the new date.</span>
+                <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer;margin-top:10px">
+                    <input type="checkbox" name="notify" value="1" @checked(old('notify', '1') === '1') style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
+                    <span>Text the {{ number_format($live['total']) }} parents on the list about the change
+                        <span class="pt-help" style="display:block;margin:2px 0 0;font-family:ui-monospace,monospace;white-space:pre-line" x-text="'PTA MEETING CHANGED\n' + @js($meeting->title) + '\nNow: ' + (f.date ? new Date(f.date + 'T00:00').toDateString() : '') + ', ' + f.start + (f.end ? '-' + f.end : '') + (f.venue ? ' at ' + f.venue : '') + '\nReply: (their own link)'"></span></span>
+                </label>
+                <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer;margin-top:8px">
+                    <input type="checkbox" name="reset_yes" value="1" @checked(old('reset_yes') === '1') style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
+                    <span>Ask parents who said Yes or Maybe to reply again<span class="pt-help" style="display:block;margin:2px 0 0">{{ number_format($live['rsvp']['yes'] + $live['rsvp']['maybe']) }} replies go back to “no reply”. Useful when the new date may not suit them.</span></span>
+                </label>
+            </div>
+        </div>
+        <div class="pt-dlg-f">
+            <button type="button" class="ax-tb" @click="editMeeting = false">Cancel</button>
+            <button type="submit" class="ax-tb ax-tb-primary">Save changes</button>
+        </div>
+    </form>
+</div>
+@endcan
+@endif
 
 {{-- Change who's invited --}}
 @if(! in_array($meeting->status, ['completed', 'cancelled'], true))

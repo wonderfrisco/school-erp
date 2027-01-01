@@ -100,11 +100,12 @@
 @endpush
 <script>
 window.ptaAudiencePicker = (init, cfg) => ({
-    ...init, o: cfg.opts, preview: null, loading: false, q: '', results: [], open: null, find: '', _t: null, _s: null,
+    ...init, o: cfg.opts, cfg, suggest: null, preview: null, loading: false, q: '', results: [], open: null, find: '', _t: null, _s: null,
     init() {
         ['mode', 'levels', 'status', 'houses', 'classes', 'programs', 'officers', 'owing', 'members']
             .forEach(k => this.$watch(k, () => this.refresh()));
-        if (cfg.followType && typeof this.type !== 'undefined') this.$watch('type', t => this.presetFor(t));
+        // a new meeting follows its type; an existing one only offers the type's usual guest list
+        if (cfg.followType && typeof this.type !== 'undefined') this.$watch('type', t => cfg.followType === 'suggest' ? (this.suggest = t) : this.presetFor(t));
         this.refresh();
     },
     presetFor(t) {
@@ -193,6 +194,12 @@ window.ptaAudiencePicker = (init, cfg) => ({
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/></svg>
             <span><b>Choose groups</b><small>Form, day or boarding, house…</small></span>
         </button>
+    </div>
+
+    <div x-show="suggest" x-cloak class="ap-sum" style="padding:10px 14px;font-size:12.5px">
+        <span class="min-w-0 flex-1">Use the usual guest list for this type (<span x-text="{ all: 'all parents', officers: 'PTA officers only', members: 'named parents' }[cfg.typeDefaults[suggest] || 'all']"></span>)?</span>
+        <button type="button" class="ax-tb ax-tb-sm ax-tb-primary" @click="presetFor(suggest); suggest = null">Use it</button>
+        <button type="button" class="ax-tb ax-tb-sm" @click="suggest = null">Keep current</button>
     </div>
 
     <div x-show="mode === 'groups'" x-cloak class="ap-box" @click.outside="open = null">

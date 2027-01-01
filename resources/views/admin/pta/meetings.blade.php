@@ -141,7 +141,7 @@
 {{-- Schedule a meeting --}}
 <div x-show="showAdd" x-cloak class="pt-dlg" x-transition.opacity>
     <div class="pt-dlg-bg" @click="showAdd = false"></div>
-    <form method="POST" action="{{ route('admin.pta.meetings.store') }}" class="pt-dlg-box lg" @click.stop role="dialog" aria-modal="true" x-data="{ type: '{{ old('type', 'general') }}' }">
+    <form method="POST" action="{{ route('admin.pta.meetings.store') }}" class="pt-dlg-box lg" @click.stop role="dialog" aria-modal="true" x-data="{ type: @js(old('type', 'general')), f: { date: @js(old('meeting_date', '')), start: @js(old('start_time', '14:00')), end: @js(old('end_time', '16:00')), venue: @js(old('venue', '')) } }">
         @csrf
         <div class="pt-dlg-h">
             <div class="pt-dlg-i"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg></div>
@@ -149,55 +149,7 @@
             <button type="button" class="pt-dlg-x" @click="showAdd = false" aria-label="Close"><svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
         </div>
         <div class="pt-dlg-b pt-stack">
-            @if($errors->any())<div class="pt-banner red" style="margin:0">{{ $errors->first() }}</div>@endif
-            <div>
-                <label class="pt-f" for="mt-title">Title</label>
-                <input id="mt-title" type="text" name="title" required maxlength="150" class="pt-fi" value="{{ old('title') }}" placeholder="e.g. Second term general meeting">
-            </div>
-            <div>
-                <span class="pt-f">Type</span>
-                <div class="pt-opts">
-                    @foreach($types as $k => $v)
-                    <label class="pt-opt"><input type="radio" name="type" value="{{ $k }}" x-model="type"><span>{{ $v }}<small>{{ ['general' => 'All members', 'emergency' => 'Urgent matter', 'executive' => 'Officers only', 'committee' => 'A committee'][$k] ?? '' }}</small></span></label>
-                    @endforeach
-                </div>
-            </div>
-            <div>
-                <span class="pt-f">Who’s invited</span>
-                @php
-                    $oldAudience = old('audience') ? app(\App\Services\PtaAudienceService::class)->normalize(old('audience')) : null;
-                @endphp
-                @include('admin.pta._audience-picker', [
-                    'value' => $oldAudience,
-                    'options' => $audienceOptions,
-                    'named' => app(\App\Services\PtaAudienceService::class)->namedMembers($oldAudience),
-                    'followType' => true,
-                ])
-                <div class="pt-help" style="margin:6px 0 0">Quorum: {{ $defaults['quorum'] }}% of @if($defaults['base'] === 'general_all')<span x-text="type === 'general' ? 'all PTA members' : 'the parents invited'"></span>@else the parents invited @endif · <a href="{{ route('admin.pta.settings') }}" class="ax-link">change in PTA settings</a></div>
-            </div>
-            <div class="pt-g3">
-                <div><label class="pt-f" for="mt-date">Date</label><input id="mt-date" type="date" name="meeting_date" required class="pt-fi" min="{{ today()->toDateString() }}" value="{{ old('meeting_date') }}"></div>
-                <div><label class="pt-f" for="mt-start">Starts</label><input id="mt-start" type="time" name="start_time" required class="pt-fi" value="{{ old('start_time', '14:00') }}"></div>
-                <div><label class="pt-f" for="mt-end">Ends <small>optional</small></label><input id="mt-end" type="time" name="end_time" class="pt-fi" value="{{ old('end_time', '16:00') }}"></div>
-            </div>
-            <div>
-                <label class="pt-f" for="mt-venue">Venue <small>optional</small></label>
-                <input id="mt-venue" type="text" name="venue" maxlength="150" class="pt-fi" value="{{ old('venue') }}" placeholder="e.g. Assembly hall" x-ref="venue">
-                <div class="pt-quick">
-                    @foreach(['Assembly hall', 'School auditorium', 'Dining hall', 'Online'] as $v)
-                    <button type="button" @click="$refs.venue.value = @js($v)">{{ $v }}</button>
-                    @endforeach
-                </div>
-            </div>
-            <div>
-                <label class="pt-f" for="mt-agenda">Agenda <small>optional · one item per line · parents see it on their invitation</small></label>
-                <textarea id="mt-agenda" name="agenda" rows="4" class="pt-fi" placeholder="Opening prayer&#10;Headmaster's report&#10;Any other business">{{ old('agenda') }}</textarea>
-            </div>
-            <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer">
-                <input type="hidden" name="auto_reminders" value="0">
-                <input type="checkbox" name="auto_reminders" value="1" @checked(old('auto_reminders', $defaults['auto_reminders'] ? '1' : '0') === '1') style="width:17px;height:17px;margin-top:2px;accent-color:var(--ax-green)">
-                <span>Text reminders automatically<span class="pt-help" style="display:block;margin:2px 0 0">A week, two days and the morning before, each with the parent’s own RSVP link{{ current_school()?->ptaOption('show_pass') ? ' and QR entry pass' : '' }}.</span></span>
-            </label>
+            @include('admin.pta._meeting-fields', ['meeting' => null, 'audienceOptions' => $audienceOptions, 'defaults' => $defaults])
         </div>
         <div class="pt-dlg-f">
             <button type="button" class="ax-tb" @click="showAdd = false">Cancel</button>

@@ -252,4 +252,81 @@ class PtaMeetingAudienceTest extends TestCase
         app(\App\Services\PtaService::class)->sendMeetingReminder($m->fresh(), $this->school->fresh());
         Bus::assertDispatched(SendPtaSmsBatchJob::class, fn ($job) => str_contains($job->items[0][1], 'Details: ') && ! str_contains($job->items[0][1], 'entry pass'));
     }
+
+    private function edit(PtaMeeting $m, array $changes = [])
+    {
+        return $this->actingAs($this->admin)->put(route('admin.pta.meetings.details', $m), $changes + [
+            'title' => $m->title, 'type' => $m->type, 'meeting_date' => $m->meeting_date->toDateString(),
+            'start_time' => substr($m->start_time, 0, 5), 'end_time' => $m->end_time ? substr($m->end_time, 0, 5) : null,
+            'venue' => $m->venue, 'agenda' => implode("\n", $m->agendaItems()), 'quorum_percentage' => $m->quorum_percentage,
+            'auto_reminders' => (int) $m->auto_reminders,
+            'audience' => $m->audience === null ? ['mode' => 'all'] : ['mode' => 'groups'] + $m->audience,
+        ]);
+    }
+
+    public function test_a_scheduled_meeting_can_be_edited_and_keeps_replies_and_codes(): void
+    {
+        Bus::fake([SendPtaSmsBatchJob::class]);
+        $a = $this->parent('Said yes', $this->f1);
+        $b = $this->parent('Said maybe', $this->f1);
+        $c = $this->parent('Form 2', $this->f2);
+        $m = $this->schedule(['mode' => 'groups', 'levels' => [1]], ['venue' => 'Assembly hall']);
+        PtaMeetingAttendance::ensureTokens($m->id);
+        PtaMeetingAttendance::where('meeting_id', $m->id)->where('member_id', $a->id)->update(['rsvp_status' => 'yes']);
+        PtaMeetingAttendance::where('meeting_id', $m->id)->where('member_id', $b->id)->update(['rsvp_status' => 'maybe']);
+        $m->update(['reminders_sent' => ['7d']]);
+        $tokens = PtaMeetingAttendance::where('meeting_id', $m->id)->pluck('token', 'member_id')->all();
+
+        // nothing changed → nothing logged
+        $this->edit($m->fresh())->assertSessionHas('success', 'Nothing was changed.');
+        $this->assertNull($m->fresh()->edit_log);
+
+        // the title alone: no text, replies kept
+        $this->edit($m->fresh(), ['title' => 'Form 1 day parents meeting'])->assertSessionHas('success');
+        Bus::assertNotDispatched(SendPtaSmsBatchJob::class);
+        $this->assertSame(['7d'], $m->fresh()->reminders_sent);
+
+        // a new date and venue: reminders restart and the list is texted
+        $newDate = today()->addDays(5);
+        $this->edit($m->fresh(), ['meeting_date' => $newDate->toDateString(), 'venue' => 'Dining hall', 'notify' => 1])
+            ->assertSessionHas('success');
+        $fresh = $m->fresh();
+        $this->assertSame('Dining hall', $fresh->venue);
+        $this->assertSame([], $fresh->reminders_sent);
+        $this->assertSame($tokens, PtaMeetingAttendance::where('meeting_id', $m->id)->pluck('token', 'member_id')->all());
+        $this->assertSame('yes', PtaMeetingAttendance::where('meeting_id', $m->id)->where('member_id', $a->id)->value('rsvp_status'));
+        Bus::assertDispatched(SendPtaSmsBatchJob::class, fn ($job) => count($job->items) === 2
+            && str_starts_with($job->items[0][1], "PTA MEETING CHANGED\nForm 1 day parents meeting\nNow: ".$newDate->format('D d M Y'))
+            && str_contains($job->items[0][1], 'at Dining hall'));
+
+        // asking again: yes and maybe go back to "no reply"
+        $this->edit($fresh, ['start_time' => '15:00', 'end_time' => '17:00', 'reset_yes' => 1])->assertSessionHas('success');
+        $this->assertSame(['pending', 'pending'], PtaMeetingAttendance::where('meeting_id', $m->id)->orderBy('member_id')->pluck('rsvp_status')->all());
+
+        // the guest list changes through the same form
+        $this->edit($m->fresh(), ['audience' => ['mode' => 'groups', 'levels' => [1, 2]], 'quorum_percentage' => 60])->assertSessionHas('success');
+        $this->assertSame([$a->id, $b->id, $c->id], $this->invited($m));
+        $this->assertSame(60, $m->fresh()->quorum_percentage);
+
+        // every change is in the history on the meeting page
+        $log = $m->fresh()->edit_log;
+        $this->assertCount(4, $log);
+        $this->assertContains('venue “Assembly hall” → “Dining hall”', $log[1]['changes']);
+        $this->assertContains('2 replies set back to “no reply”', $log[2]['changes']);
+        $this->get(route('admin.pta.meetings.show', $m))->assertOk()->assertSee('Changes (4)')->assertSee('Edit');
+
+        // bad input is refused: a date in the past, an end before the start
+        $this->edit($m->fresh(), ['meeting_date' => today()->subDay()->toDateString()])->assertSessionHasErrors('meeting_date');
+        $this->edit($m->fresh(), ['start_time' => '16:00', 'end_time' => '15:00'])->assertSessionHasErrors('end_time');
+    }
+
+    public function test_a_completed_or_cancelled_meeting_cannot_be_edited(): void
+    {
+        $this->parent('Someone', $this->f1);
+        $m = $this->schedule(['mode' => 'all']);
+        $m->update(['status' => 'completed']);
+        $this->edit($m->fresh(), ['title' => 'Changed'])->assertSessionHas('error');
+        $this->assertNotSame('Changed', $m->fresh()->title);
+        $this->get(route('admin.pta.meetings.show', $m))->assertOk()->assertDontSee('editMeeting = true', false);
+    }
 }

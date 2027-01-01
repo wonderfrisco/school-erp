@@ -113,6 +113,31 @@ class PtaService
     }
 
     /**
+     * Tell everyone on a meeting's list that its date, time or venue changed,
+     * each with their own link. Returns how many were queued.
+     */
+    public function sendMeetingChange(PtaMeeting $meeting, ?School $school = null): int
+    {
+        \App\Models\PtaMeetingAttendance::ensureTokens($meeting->id);
+        $head = "PTA MEETING CHANGED\n" . $meeting->title . "\n"
+            . 'Now: ' . $meeting->meeting_date->format('D d M Y') . ', ' . $meeting->timeRange()
+            . ($meeting->venue ? " at {$meeting->venue}" : '') . "\n";
+        $pass = ($school ?? School::find($meeting->school_id))?->ptaOption('show_pass') ?? true;
+
+        $query = DB::table('pta_members')
+            ->join('users', 'users.id', '=', 'pta_members.user_id')
+            ->join('pta_meeting_attendance as a', fn ($j) => $j->on('a.member_id', '=', 'pta_members.id')->where('a.meeting_id', '=', $meeting->id))
+            ->where('pta_members.school_id', $meeting->school_id)
+            ->where('pta_members.status', 'active')
+            ->whereNotNull('users.phone')->where('users.phone', '!=', '')
+            ->select(['pta_members.id', 'users.phone', 'a.token']);
+
+        return $this->queueSms($meeting->school_id, $query, fn ($r) => [
+            $r->phone, $head . ($pass ? 'Reply & entry pass: ' : 'Please reply: ') . route('pta.invite', $r->token), null,
+        ], null);
+    }
+
+    /**
      * Text the members who didn't come: a short summary plus their personal
      * link to the minutes and resolutions. Returns how many were queued.
      */

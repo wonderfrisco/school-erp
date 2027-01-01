@@ -367,6 +367,132 @@ class PtaController extends Controller
             .($texted ? ' '.number_format($texted).' new parents are being texted their invitation.' : ''));
     }
 
+    /**
+     * Edit an upcoming meeting: details, guest list and quorum. Replies, codes
+     * and check-ins are kept. Moving the date, time or venue can text everyone
+     * on the list and ask parents who said yes to confirm again; a new date
+     * starts the automatic reminders again.
+     */
+    public function updateDetails(Request $request, PtaMeeting $meeting, PtaAudienceService $audience, PtaAttendanceService $attendance, PtaService $pta)
+    {
+        abort_unless(auth()->user()->can('manage_pta'), 403);
+        if (! $meeting->isEditable()) {
+            return back()->with('error', 'This meeting is '.$meeting->status.'. Only its minutes, resolutions and status can change now.');
+        }
+        $data = $request->validate([   // stricter date and time rules than the schedule form, so they go first
+            'meeting_date' => 'required|date|after_or_equal:today', 'end_time' => 'nullable|date_format:H:i|after:start_time',
+            'quorum_percentage' => 'required|integer|min:1|max:100', 'notify' => 'nullable|boolean', 'reset_yes' => 'nullable|boolean',
+        ] + $this->meetingRules());
+        $groups = $this->pickedGroups($request, $audience, $meeting->school_id);
+        $oldGroups = $audience->normalize($meeting->audience === null ? null : ['mode' => 'groups'] + $meeting->audience);
+        $oldList = $audience->describe($meeting->audience);
+
+        $before = $this->snapshot($meeting);
+        $meeting->fill([
+            'title' => $data['title'], 'type' => $data['type'], 'meeting_date' => $data['meeting_date'],
+            'start_time' => $data['start_time'], 'end_time' => $data['end_time'] ?? null, 'venue' => $data['venue'] ?? null,
+            'agenda' => $this->agendaLines($data['agenda'] ?? null), 'quorum_percentage' => $data['quorum_percentage'],
+            'auto_reminders' => $request->boolean('auto_reminders'),
+        ]);
+        $after = $this->snapshot($meeting);
+        $changes = $this->changeList($before, $after);
+
+        $moved = array_intersect_key($before, array_flip(['date', 'start', 'end'])) !== array_intersect_key($after, array_flip(['date', 'start', 'end']));
+        $whereChanged = $moved || $before['venue'] !== $after['venue'];
+        if ($moved) {
+            $meeting->reminders_sent = [];   // the reminders start again for the new date
+        }
+
+        $audienceChanged = $groups !== $oldGroups;
+        $diff = DB::transaction(function () use ($meeting, $groups, $audienceChanged, $attendance) {
+            $meeting->save();
+
+            return $audienceChanged ? $attendance->changeAudience($meeting, $groups) : null;
+        });
+        if ($diff) {
+            $changes[] = 'guest list '.$oldList.' → '.$audience->describe($groups).' (+'.count($diff['added']).', −'.$diff['removed'].')';
+        }
+
+        if ($whereChanged && $request->boolean('reset_yes')) {
+            $asked = PtaMeetingAttendance::where('meeting_id', $meeting->id)->where('attended', false)
+                ->whereIn('rsvp_status', ['yes', 'maybe'])->update(['rsvp_status' => 'pending', 'rsvp_responded_at' => null]);
+            $changes[] = number_format($asked).' '.Str::plural('reply', $asked).' set back to “no reply”';
+        }
+        if ($whereChanged && $request->boolean('notify') && ($texted = $pta->sendMeetingChange($meeting->fresh(), current_school()))) {
+            $changes[] = number_format($texted).' '.Str::plural('parent', $texted).' texted the change';
+        }
+
+        if (! $changes) {
+            return back()->with('success', 'Nothing was changed.');
+        }
+        $meeting->update(['edit_log' => [...(array) $meeting->edit_log, ['at' => now()->toIso8601String(), 'by' => auth()->user()->name, 'changes' => $changes]]]);
+
+        return back()->with('success', 'Meeting updated: '.implode('; ', $changes).'.');
+    }
+
+    /** Rules shared by the schedule and edit forms. */
+    private function meetingRules(): array
+    {
+        return [
+            'title' => 'required|string|max:150', 'type' => 'required|in:'.implode(',', array_keys(PtaMeeting::TYPES)),
+            'meeting_date' => 'required|date', 'start_time' => 'required|date_format:H:i',
+            'end_time' => 'nullable|date_format:H:i', 'venue' => 'nullable|string|max:150',
+            'agenda' => 'nullable|string|max:5000', 'auto_reminders' => 'nullable|boolean',
+            'audience' => 'nullable|array', 'audience.mode' => 'nullable|in:all,groups',
+        ];
+    }
+
+    /**
+     * The guest list picked on the form (null = all parents). validated() keeps only
+     * audience.mode, so the groups are read from the request; normalize() cleans them.
+     */
+    private function pickedGroups(Request $request, PtaAudienceService $audience, int $schoolId): ?array
+    {
+        $groups = $audience->normalize((array) $request->input('audience', []) ?: null);
+        if ($groups !== null && $audience->members($schoolId, $groups)->doesntExist()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['audience' => 'Nobody matches the groups you picked. Choose other groups or invite all parents.']);
+        }
+
+        return $groups;
+    }
+
+    /** One agenda item per line; null when there are none. */
+    private function agendaLines(?string $text): ?array
+    {
+        return array_values(array_filter(array_map('trim', preg_split('/\R/', (string) $text)))) ?: null;
+    }
+
+    /** The details a parent would notice, in comparable form. */
+    private function snapshot(PtaMeeting $m): array
+    {
+        $hm = fn (?string $t) => $t ? substr($t, 0, 5) : null;
+
+        return [
+            'title' => $m->title, 'type' => $m->type, 'date' => $m->meeting_date->toDateString(),
+            'start' => $hm($m->start_time), 'end' => $hm($m->end_time), 'venue' => (string) $m->venue,
+            'agenda' => $m->agendaItems(), 'quorum' => (int) $m->quorum_percentage, 'auto' => (bool) $m->auto_reminders,
+        ];
+    }
+
+    /** Plain-words list of what changed between two snapshots, for the flash and the history. */
+    private function changeList(array $b, array $a): array
+    {
+        $say = fn ($v) => $v === '' || $v === null ? 'none' : '“'.$v.'”';
+        $type = fn ($t) => PtaMeeting::TYPES[$t] ?? $t;
+        $time = fn ($s) => trim($s['start'].'-'.$s['end'], '-');
+
+        return array_values(array_filter([
+            $b['title'] !== $a['title'] ? 'title '.$say($b['title']).' → '.$say($a['title']) : null,
+            $b['type'] !== $a['type'] ? 'type '.$type($b['type']).' → '.$type($a['type']) : null,
+            $b['date'] !== $a['date'] ? 'date '.\Carbon\Carbon::parse($b['date'])->format('j M').' → '.\Carbon\Carbon::parse($a['date'])->format('j M') : null,
+            $time($b) !== $time($a) ? 'time '.$time($b).' → '.$time($a) : null,
+            $b['venue'] !== $a['venue'] ? 'venue '.$say($b['venue']).' → '.$say($a['venue']) : null,
+            $b['agenda'] !== $a['agenda'] ? 'agenda updated' : null,
+            $b['quorum'] !== $a['quorum'] ? 'quorum '.$b['quorum'].'% → '.$a['quorum'].'%' : null,
+            $b['auto'] !== $a['auto'] ? 'automatic reminders '.($a['auto'] ? 'on' : 'off') : null,
+        ]));
+    }
+
     /** PTA → Settings: quorum and reminder defaults. */
     public function settings(): View
     {
@@ -408,22 +534,10 @@ class PtaController extends Controller
 
     public function storeMeeting(Request $request, PtaAudienceService $audience, PtaAttendanceService $attendance)
     {
-        $data = $request->validate([
-            'title' => 'required|string|max:150', 'type' => 'required|in:general,emergency,executive,committee',
-            'meeting_date' => 'required|date', 'start_time' => 'required|date_format:H:i',
-            'end_time' => 'nullable|date_format:H:i', 'venue' => 'nullable|string|max:150',
-            'agenda' => 'nullable|string|max:5000', 'auto_reminders' => 'nullable|boolean',
-            'audience' => 'nullable|array', 'audience.mode' => 'nullable|in:all,groups',
-        ]);
+        $data = $request->validate($this->meetingRules());
         $school = current_school();
-        // validated() keeps only audience.mode, so read the groups from the request (normalize() cleans them)
-        $groups = $audience->normalize((array) $request->input('audience', []) ?: null);
-        if ($groups !== null && $audience->members($school->id, $groups)->doesntExist()) {
-            return back()->withInput()->withErrors(['audience' => 'Nobody matches the groups you picked. Choose other groups or invite all parents.']);
-        }
-        unset($data['audience']);
-        $data['audience'] = $groups;
-        $data['agenda'] = isset($data['agenda']) ? array_values(array_filter(array_map('trim', preg_split('/\R/', $data['agenda'])))) : null;
+        $data['audience'] = $groups = $this->pickedGroups($request, $audience, $school->id);
+        $data['agenda'] = $this->agendaLines($data['agenda'] ?? null);
         $data['auto_reminders'] = $request->boolean('auto_reminders', $school->ptaAutoReminders());
         $data['quorum_percentage'] = $school->ptaQuorumPercent();
         $data['school_id'] = auth()->user()->school_id;

@@ -11,7 +11,7 @@ class PtaMeeting extends Model
     use HasSchoolTenant;
 
     protected $guarded = ['id'];
-    protected $casts = ['meeting_date' => 'date', 'agenda' => 'array', 'quorum_met' => 'boolean', 'auto_reminders' => 'boolean', 'reminders_sent' => 'array', 'audience' => 'array'];
+    protected $casts = ['meeting_date' => 'date', 'agenda' => 'array', 'quorum_met' => 'boolean', 'auto_reminders' => 'boolean', 'reminders_sent' => 'array', 'audience' => 'array', 'edit_log' => 'array'];
 
     /** Arriving this many minutes after the start counts as late. */
     public const LATE_AFTER_MINUTES = 15;
@@ -24,6 +24,12 @@ class PtaMeeting extends Model
     public function creator(): BelongsTo { return $this->belongsTo(User::class, 'created_by'); }
     public function attendances(): HasMany { return $this->hasMany(PtaMeetingAttendance::class, 'meeting_id'); }
     public function resolutions(): HasMany { return $this->hasMany(PtaResolution::class, 'meeting_id'); }
+
+    /** Whether its details can still change (not once it has been held or called off). */
+    public function isEditable(): bool
+    {
+        return ! in_array($this->status, ['completed', 'cancelled'], true);
+    }
 
     /** Whether this meeting invites everyone rather than chosen groups. */
     public function invitesEveryone(): bool

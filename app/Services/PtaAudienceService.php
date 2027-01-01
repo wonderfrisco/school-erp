@@ -46,7 +46,8 @@ class PtaAudienceService
         if (! $in || ($in['mode'] ?? 'groups') === 'all') {
             return null;
         }
-        $ints = fn ($v) => array_values(array_unique(array_filter(array_map('intval', (array) $v))));
+        // sorted, so the same groups picked in another order compare equal
+        $ints = function ($v) { $v = array_values(array_unique(array_filter(array_map('intval', (array) $v)))); sort($v); return $v; };
         $out = array_filter([
             'levels' => $ints($in['levels'] ?? []),
             'status' => array_values(array_intersect(array_keys(self::STATUSES), (array) ($in['status'] ?? []))),

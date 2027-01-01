@@ -1085,6 +1085,7 @@ Route::prefix('admin')
             Route::get('/meetings/{meeting}', [PtaController::class, 'showMeeting'])->name('meetings.show');
             Route::put('/meetings/{meeting}', [PtaController::class, 'updateMeeting'])->name('meetings.update');
             Route::put('/meetings/{meeting}/audience', [PtaController::class, 'updateAudience'])->name('meetings.audience');
+            Route::put('/meetings/{meeting}/details', [PtaController::class, 'updateDetails'])->name('meetings.details');
             // Attendance: smart list, gate check-in, projector, poster, live stats, exports
             Route::controller(\App\Http\Controllers\Admin\PtaAttendanceController::class)->prefix('/meetings/{meeting}')->name('meetings.')->group(function () {
                 Route::get('/attendance', 'data')->name('attendance.data');
