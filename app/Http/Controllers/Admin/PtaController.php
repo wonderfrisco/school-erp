@@ -641,8 +641,33 @@ class PtaController extends Controller
         $online = \App\Models\PtaDuePayment::where('school_id', $schoolId)->where('status', 'success')
             ->selectRaw('COUNT(*) as n, COALESCE(SUM(applied_amount), 0) as total')->first();
 
+        $duesPay = app(\App\Services\PtaDuesPaymentService::class);
+        $payOnline = $duesPay->onlineEnabled(current_school());
+        $payUrl = $payOnline ? route('pta.pay', $duesPay->payToken(current_school())) : null;
+        $payQr = $payUrl ? (string) \SimpleSoftwareIO\QrCode\Facades\QrCode::format('svg')->size(150)->margin(0)->errorCorrection('M')->generate($payUrl) : null;
+
         return view('admin.pta.finance', compact('dues', 'totalIncome', 'totalTarget', 'totalExpense', 'balance', 'expenses', 'budgets', 'term',
-            'status', 'q', 'byStatus', 'donationsTotal', 'byCategory', 'pendingExpenses', 'projects', 'trend', 'onlinePayments', 'online'));
+            'status', 'q', 'byStatus', 'donationsTotal', 'byCategory', 'pendingExpenses', 'projects', 'trend', 'onlinePayments', 'online', 'payUrl', 'payQr'));
+    }
+
+    /** A printable poster with the pay-by-QR code, for meetings and notice boards. */
+    public function payPoster(\App\Services\PtaDuesPaymentService $payments): View
+    {
+        $school = current_school();
+        abort_unless($payments->onlineEnabled($school), 404);
+        $url = route('pta.pay', $payments->payToken($school));
+
+        return view('admin.pta.pay-poster', ['school' => $school, 'url' => $url,
+            'qr' => (string) \SimpleSoftwareIO\QrCode\Facades\QrCode::format('svg')->size(520)->margin(1)->errorCorrection('M')->generate($url)]);
+    }
+
+    /** Replace the pay-by-QR link; printed posters with the old code stop working. */
+    public function newPayLink(\App\Services\PtaDuesPaymentService $payments)
+    {
+        abort_unless(auth()->user()->can('manage_pta'), 403);
+        $payments->newPayToken(current_school());
+
+        return back()->with('success', 'New pay link made. Old QR posters no longer work, so print the new one.');
     }
 
     /** Ask Paystack about an online dues payment still waiting for confirmation. */

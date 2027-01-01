@@ -201,4 +201,57 @@ class PtaDuesPortalTest extends TestCase
         Bus::assertDispatched(\App\Jobs\SendPtaSmsBatchJob::class, fn ($job) => str_contains($job->items[0][1], 'Please pay at the school office')
             && ! str_contains($job->items[0][1], 'online'));
     }
+
+    public function test_parents_scan_the_qr_code_confirm_their_phone_and_pay_without_signing_in(): void
+    {
+        [$school, $parent, $member, $t1] = $this->family();
+        $school->setSetting('paystack_secret_key', self::SECRET);
+        $due = PtaDue::create(['school_id' => $school->id, 'member_id' => $member->id, 'term_id' => $t1->id, 'amount' => 300, 'paid_amount' => 0, 'status' => 'unpaid']);
+        $parent->update(['phone' => '0240000001']);
+        $sms = new \ArrayObject;
+        $this->mock(\App\Services\SmsService::class, fn ($m) => $m->shouldReceive('send')->andReturnUsing(function ($phone, $message) use ($sms) {
+            $sms[] = [$phone, $message];
+
+            return true;
+        }));
+        $this->fakePaystack(30000);
+
+        // staff see the QR code and poster in Finance
+        $admin = User::factory()->create(['school_id' => $school->id, 'is_active' => true]);
+        $admin->assignRole('school_admin');
+        $this->actingAs($admin)->get(route('admin.pta.finance'))->assertOk()->assertSee('Pay by QR code');
+        $this->get(route('admin.pta.pay-poster'))->assertOk()->assertSee('Pay your PTA dues')->assertSee('<svg', false);
+        $token = $school->fresh()->getSetting('pta_pay_token');
+        $this->assertSame(20, strlen($token));
+        auth()->logout();
+        $this->app['auth']->shouldUse('web');
+
+        // an unknown number: same reply, no SMS, nothing revealed
+        $this->get(route('pta.pay', $token))->assertOk()->assertSee('Your phone number')->assertDontSee($parent->name);
+        $this->post(route('pta.pay.send', $token), ['phone' => '0209999999'])->assertSessionHas('success');
+        $this->assertCount(0, $sms);
+        $this->post(route('pta.pay.verify', $token), ['code' => '123456'])->assertSessionHasErrors('code');
+        $this->post(route('pta.pay.restart', $token));
+
+        // the parent's number: a code by SMS, then their dues
+        $this->post(route('pta.pay.send', $token), ['phone' => '024 000 0001'])->assertSessionHas('success');
+        $this->assertCount(1, $sms);
+        preg_match('/\b(\d{6})\b/', $sms[0][1], $code);
+        $this->get(route('pta.pay', $token))->assertSee('Enter your code')->assertDontSee($parent->name);
+        $this->post(route('pta.pay.verify', $token), ['code' => $code[1]]);
+        $this->get(route('pta.pay', $token))->assertOk()->assertSee($parent->name)->assertSee('Pay GHS 300.00');
+
+        // pay: Paystack comes back to the public receipt page
+        $this->post(route('pta.pay.start', $token))->assertRedirect('https://checkout.paystack.com/pta');
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'initialize') && $r['callback_url'] === route('pta.pay.done', $token));
+        $payment = PtaDuePayment::firstOrFail();
+        $this->get(route('pta.pay.done', [$token, 'reference' => $payment->reference]))->assertOk()
+            ->assertSee('Payment confirmed')->assertSee($payment->fresh()->receipt_number);
+        $this->assertSame('paid', $due->fresh()->status);
+
+        // a wrong token is a 404; a new link retires the old one
+        $this->get('/pta/pay/'.str_repeat('x', 20))->assertNotFound();
+        $this->actingAs($admin)->post(route('admin.pta.pay-link'))->assertSessionHas('success');
+        $this->get(route('pta.pay', $token))->assertNotFound();
+    }
 }

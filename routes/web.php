@@ -232,6 +232,16 @@ Route::prefix('pta')->name('pta.')->controller(\App\Http\Controllers\PtaInviteCo
     Route::post('/here/{checkinToken}/restart', 'venueRestart')->name('venue.restart');
 });
 
+// Pay PTA dues by scanning the school's QR code (no sign-in; phone confirmed by SMS code).
+Route::prefix('pta/pay/{token}')->name('pta.pay')->where(['token' => '[A-Za-z0-9]{20}'])->controller(\App\Http\Controllers\PtaPayController::class)->group(function () {
+    Route::get('/', 'show')->middleware('throttle:60,1');
+    Route::post('/phone', 'send')->name('.send')->middleware('throttle:10,1');
+    Route::post('/code', 'verify')->name('.verify')->middleware('throttle:20,1');
+    Route::post('/start', 'start')->name('.start')->middleware('throttle:10,1');
+    Route::get('/done', 'done')->name('.done')->middleware('throttle:30,1');
+    Route::post('/restart', 'restart')->name('.restart');
+});
+
 Route::match(['get', 'post'], '/webhooks/sms/arkesel/{token}', [\App\Http\Controllers\SmsDeliveryWebhookController::class, 'arkesel'])
     ->name('webhooks.sms.arkesel')->middleware('throttle:600,1');
 // Meta WhatsApp statuses: failed broadcast messages fall back to SMS.
@@ -1114,6 +1124,8 @@ Route::prefix('admin')
             Route::post('/dues', [PtaController::class, 'storeDue'])->name('dues.store');
             Route::post('/dues/{due}/pay', [PtaController::class, 'recordPayment'])->name('dues.pay');
             Route::post('/online-payments/{payment}/check', [PtaController::class, 'checkOnlinePayment'])->name('online-payments.check')->middleware('throttle:20,1');
+            Route::get('/pay-poster', [PtaController::class, 'payPoster'])->name('pay-poster');
+            Route::post('/pay-link', [PtaController::class, 'newPayLink'])->name('pay-link');
             Route::post('/expenses', [PtaController::class, 'storeExpense'])->name('expenses.store');
 
             Route::get('/projects', [PtaController::class, 'projects'])->name('projects');

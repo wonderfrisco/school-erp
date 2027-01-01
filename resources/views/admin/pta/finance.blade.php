@@ -164,6 +164,26 @@
 </section>
 
 <div class="pt-stack" style="gap:16px">
+    @if($payUrl)
+    <section class="ax-card" id="pay-qr" x-data="{ copied: false }">
+        <div class="ax-card-h"><div><div class="ax-card-t">Pay by QR code</div><div class="ax-card-s">Parents scan, confirm their phone by SMS code and pay. No portal sign-in</div></div></div>
+        <div class="ax-card-b" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding-top:0">
+            <div style="width:120px;height:120px;flex-shrink:0;background:#fff;padding:6px;border-radius:12px;border:1px solid var(--ax-border)">{!! str_replace('<svg ', '<svg style="width:100%;height:100%" ', $payQr) !!}</div>
+            <div class="min-w-0 flex-1" style="display:flex;flex-direction:column;gap:8px">
+                <a href="{{ route('admin.pta.pay-poster') }}" target="_blank" class="ax-tb ax-tb-primary" style="justify-content:center">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>Poster to print or project
+                </a>
+                <button type="button" class="ax-tb" style="justify-content:center" @click="navigator.clipboard.writeText(@js($payUrl)); copied = true; setTimeout(() => copied = false, 1800)" x-text="copied ? 'Link copied' : 'Copy link'">Copy link</button>
+                @can('manage_pta')
+                <form method="POST" action="{{ route('admin.pta.pay-link') }}" onsubmit="return confirm('Make a new link? QR posters already printed will stop working.')">@csrf
+                    <button type="submit" class="ax-link" style="font-size:12px;background:none;border:0;padding:0;cursor:pointer">Make a new link</button>
+                </form>
+                @endcan
+            </div>
+        </div>
+    </section>
+    @endif
+
     <section class="ax-card" id="online-payments">
         <div class="ax-card-h">
             <div><div class="ax-card-t">Online payments</div><div class="ax-card-s">

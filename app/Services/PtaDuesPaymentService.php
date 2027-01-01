@@ -30,6 +30,44 @@ class PtaDuesPaymentService
         return trim((string) $school->getSetting('pta_paystack_subaccount', ''));
     }
 
+    /** The random code in the school's pay-by-QR link; made on first use, replaced by newPayToken(). */
+    public function payToken(School $school): string
+    {
+        $token = (string) $school->getSetting('pta_pay_token', '');
+        if ($token === '') {
+            $token = $this->newPayToken($school);
+        }
+
+        return $token;
+    }
+
+    public function newPayToken(School $school): string
+    {
+        $token = \Illuminate\Support\Str::random(20);
+        $school->setSetting('pta_pay_token', $token);
+
+        return $token;
+    }
+
+    public function schoolForPayToken(string $token): ?School
+    {
+        $schoolId = \Illuminate\Support\Facades\DB::table('school_settings')->where('key', 'pta_pay_token')->where('value', $token)->value('school_id');
+
+        return $schoolId ? School::find($schoolId) : null;
+    }
+
+    /** The one active member of the school with this number on record (typed loosely or not). */
+    public function memberByPhone(School $school, string $phone): ?PtaMember
+    {
+        $matches = PtaMember::withoutGlobalScopes()->where('pta_members.school_id', $school->id)->where('pta_members.status', 'active')
+            ->join('users', 'users.id', '=', 'pta_members.user_id')
+            ->where('users.phone', 'like', '%'.substr($phone, -3).'%')
+            ->limit(300)->get(['pta_members.*', 'users.phone as user_phone'])
+            ->filter(fn ($m) => in_array($phone, \App\Support\PhoneNumber::ghanaAll($m->user_phone), true));
+
+        return $matches->count() === 1 ? PtaMember::withoutGlobalScopes()->find($matches->first()->id) : null;
+    }
+
     /** Online payment is switched on in PTA settings and the school has Paystack keys. */
     public function onlineEnabled(School $school): bool
     {

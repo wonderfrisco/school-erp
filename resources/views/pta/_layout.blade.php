@@ -41,20 +41,27 @@ input.in{width:100%;height:52px;border-radius:13px;border:1.5px solid #cbd5e1;pa
 input.in:focus{border-color:#047857;box-shadow:0 0 0 4px rgba(4,120,87,.12)}
 details summary{cursor:pointer;font-weight:700;font-size:14px}
 .foot{text-align:center;font-size:12px;color:#94a3b8}
+.owe{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid #e2e8f0;font-size:14px}
+.owe:first-of-type{border-top:0}
+.big{font-size:30px;font-weight:800;color:#b45309;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
 <header class="top">
     <div class="s">{{ $school?->name }} · PTA</div>
+    @hasSection('header')
+    @yield('header')
+    @else
     <h1>{{ $meeting->title }}</h1>
     <p>{{ $meeting->meeting_date->format('l j F Y') }} · {{ $meeting->timeRange() }}{{ $meeting->venue ? ' · '.$meeting->venue : '' }}</p>
+    @endif
 </header>
 <main>
     @if(session('success'))<div class="alert ok">{{ session('success') }}</div>@endif
     @if(session('error'))<div class="alert err">{{ session('error') }}</div>@endif
     @if($errors->any())<div class="alert err">{{ $errors->first() }}</div>@endif
     @yield('body')
-    <div class="foot">This page is just for you. Please don’t share its link.</div>
+    <div class="foot">@hasSection('foot')@yield('foot')@else This page is just for you. Please don’t share its link.@endif</div>
 </main>
 </body>
 </html>
