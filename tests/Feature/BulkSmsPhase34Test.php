@@ -90,7 +90,7 @@ class BulkSmsPhase34Test extends TestCase
         $this->parent('Kofi', '0244111111');
         $this->parent('Yaw', '0244222222');
         $this->parent('Esi', '0244333333');
-        $this->fakeArkesel(reports: ['msg-2222' => ['status' => 'NOT_DELIVERED'], 'msg-3333' => ['status' => 'SUBMITTED']]);
+        $this->fakeArkesel(reports: ['msg-2222' => ['senderID' => 'SCHOOL', 'message_status' => 'NOT_DELIVERED'], 'msg-3333' => ['status' => 'SUBMITTED']]);
 
         $this->send($this->admin)->assertOk();
         $campaign = SmsCampaign::firstOrFail();

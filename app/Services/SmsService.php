@@ -180,7 +180,8 @@ class SmsService
                 $response = Http::timeout(30)->withHeaders(['api-key' => $this->arkeselKey($school)])
                     ->post('https://sms.arkesel.com/api/v2/sms/message-reports', ['msg_ids' => $chunk]);
                 foreach ((array) $response->json('data', []) as $id => $report) {
-                    $status = strtoupper((string) (is_array($report) ? ($report['status'] ?? '') : $report));
+                    // Arkesel reports the status as message_status (older replies used status)
+                    $status = strtoupper((string) (is_array($report) ? ($report['message_status'] ?? $report['status'] ?? '') : $report));
                     if ($status !== '' && $status !== 'ERROR') {
                         $statuses[(string) $id] = $status;
                     }

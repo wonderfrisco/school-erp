@@ -54,8 +54,10 @@ class SendPtaSmsBatchJob implements ShouldQueue
         $marked = [];
 
         foreach ($this->items as [$phone, $message, $markId]) {
-            $text = $message ?? $this->message;
-            if (! $phone || ! $text) {
+            // "14:00 – 16:00", curly quotes and the like would make it a Unicode SMS:
+            // fewer letters per part, so more units per parent (and some routes drop it)
+            $text = \App\Support\SmsText::toGsm((string) ($message ?? $this->message));
+            if (! $phone || $text === '') {
                 continue;
             }
             if ($sms->send($phone, $text, $school)) {

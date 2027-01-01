@@ -220,6 +220,19 @@ class PtaSmartAttendanceTest extends TestCase
         $this->assertSame(['2d'], $m->fresh()->reminders_sent);
     }
 
+    public function test_pta_texts_go_out_in_plain_characters(): void
+    {
+        $this->parent('Mr A', '0244000001', 'KID A', $this->f1);
+        $m = $this->meeting(['meeting_date' => today()->addDays(3)->toDateString(), 'start_time' => '14:00', 'end_time' => '16:00']);
+        $this->assertSame('14:00 – 16:00', $m->timeRange());           // pages keep the nicer dash
+
+        $this->sms = [];
+        app(\App\Services\PtaService::class)->sendMeetingReminder($m, $this->school);
+        $text = $this->sms[0][1];
+        $this->assertStringContainsString('14:00 - 16:00', $text);     // the SMS gets a plain one
+        $this->assertSame('gsm', \App\Support\SmsText::analyse($text)['encoding']);
+    }
+
     public function test_absent_members_get_a_follow_up_with_their_minutes_link(): void
     {
         $came = $this->parent('Mr Came', '0244000001', 'KID A', $this->f1);
