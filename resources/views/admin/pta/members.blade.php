@@ -112,7 +112,7 @@ a.pt-co-n:hover{color:var(--ax-accent);text-decoration:underline}
 </div>
 @endif
 
-<div class="ax-views">
+<div class="ax-views" id="pta-views">
     <a href="{{ $viewUrl(null) }}" class="ax-view {{ ! $view ? 'on' : '' }}">All members <b>{{ number_format($totalActive + $totalInactive) }}</b></a>
     <a href="{{ $viewUrl('exec') }}" class="ax-view {{ $view === 'exec' ? 'on' : '' }}">Executive <b>{{ number_format($executives) }}</b></a>
     <a href="{{ $viewUrl('owing') }}" class="ax-view {{ $view === 'owing' ? 'on' : ($owingMembers ? 'warn' : '') }}">Owing dues <b>{{ number_format($owingMembers) }}</b></a>
@@ -120,24 +120,25 @@ a.pt-co-n:hover{color:var(--ax-accent);text-decoration:underline}
 </div>
 
 <section class="ax-card" style="overflow:hidden">
-    <form method="GET" action="{{ route('admin.pta.members') }}" class="ax-bar">
+    <form method="GET" action="{{ route('admin.pta.members') }}" class="ax-bar" id="pta-search">
         @if($view)<input type="hidden" name="view" value="{{ $view }}">@endif
         <label class="ax-in">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z"/></svg>
-            <input type="search" name="search" value="{{ request('search') }}" placeholder="Search by parent name, phone or child's name" aria-label="Search members">
+            <input type="search" name="search" value="{{ request('search') }}" placeholder="Search by parent name, phone or child's name" aria-label="Search members" autocomplete="off">
         </label>
-        <select name="role" class="ax-sel {{ request('role') ? 'on' : '' }}" onchange="this.form.submit()" aria-label="Role">
+        <select name="role" class="ax-sel {{ request('role') ? 'on' : '' }}" aria-label="Role">
             <option value="">Any role</option>
             @foreach($roles as $k => $v)<option value="{{ $k }}" @selected(request('role') === $k)>{{ $v }}</option>@endforeach
         </select>
-        <select name="status" class="ax-sel {{ request('status') ? 'on' : '' }}" onchange="this.form.submit()" aria-label="Status">
+        <select name="status" class="ax-sel {{ request('status') ? 'on' : '' }}" aria-label="Status">
             <option value="">Any status</option>
             @foreach(['active' => 'Active', 'inactive' => 'Inactive', 'suspended' => 'Suspended'] as $k => $v)<option value="{{ $k }}" @selected(request('status') === $k)>{{ $v }}</option>@endforeach
         </select>
         <button type="submit" class="ax-tb">Search</button>
-        @if($filtered)<a href="{{ route('admin.pta.members', array_filter(['view' => $view])) }}" class="ax-link" style="font-size:12.5px">Clear</a>@endif
+        <span id="pta-clear">@if($filtered)<a href="{{ route('admin.pta.members', array_filter(['view' => $view])) }}" class="ax-link" style="font-size:12.5px">Clear</a>@endif</span>
     </form>
 
+    <div id="pta-results" aria-live="polite">
     <div class="ax-res-h">
         <span>Showing <b>{{ number_format($members->firstItem() ?? 0) }}–{{ number_format($members->lastItem() ?? 0) }}</b> of <b>{{ number_format($members->total()) }}</b></span>
         <span>Attendance counts completed meetings only</span>
@@ -243,6 +244,7 @@ a.pt-co-n:hover{color:var(--ax-accent);text-decoration:underline}
     <div class="ax-pager"><span>Page {{ $members->currentPage() }} of {{ $members->lastPage() }}</span>{{ $members->links() }}</div>
     @endif
     @endif
+    </div>
 </section>
 
 {{-- Add member --}}
@@ -334,3 +336,50 @@ a.pt-co-n:hover{color:var(--ax-accent);text-decoration:underline}
 @include('admin.pta._confirm-modal')
 </div>
 @endsection
+
+@push('scripts')
+<script>
+// Live search: the list updates as you type or pick a role/status; the address bar keeps the filters.
+(() => {
+    const form = document.getElementById('pta-search');
+    if (!form) return;
+    const box = document.getElementById('pta-results');
+    let timer, ctrl;
+
+    const refresh = async (url) => {
+        ctrl?.abort();
+        ctrl = new AbortController();
+        box.style.opacity = '.55';
+        try {
+            const res = await fetch(url, { signal: ctrl.signal, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+            for (const id of ['pta-results', 'pta-views', 'pta-clear']) {
+                const fresh = doc.getElementById(id), old = document.getElementById(id);
+                if (fresh && old) old.innerHTML = fresh.innerHTML;
+            }
+            history.replaceState(null, '', url);
+        } catch (e) {
+            if (e.name !== 'AbortError') location.href = url;   // fall back to a normal page load
+        } finally {
+            box.style.opacity = '';
+        }
+    };
+    const run = () => {
+        const q = new URLSearchParams([...new FormData(form)].filter(([, v]) => v !== ''));
+        refresh(form.action + (q.toString() ? '?' + q : ''));
+    };
+
+    form.elements.search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 300); });
+    form.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') run(); });
+    form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); run(); });
+    // page links and "Clear" load in place too
+    document.addEventListener('click', (e) => {
+        const a = e.target.closest('#pta-results .ax-pager a, #pta-clear a');
+        if (!a || e.ctrlKey || e.metaKey) return;
+        e.preventDefault();
+        if (a.closest('#pta-clear')) ['search', 'role', 'status'].forEach((n) => { form.elements[n].value = ''; });
+        refresh(a.href);
+    });
+})();
+</script>
+@endpush
