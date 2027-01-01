@@ -252,7 +252,7 @@
 
         <div class="pa-cards">
             <template x-for="r in rows" :key="r.id">
-                <button type="button" class="pa-card" :class="r.attended && 'on'" @click="toggle(r)" :aria-pressed="r.attended" :disabled="busy[r.id]">
+                <button type="button" class="pa-card" :class="r.attended && 'on'" @click="toggle(r)" :aria-pressed="r.attended" :disabled="!!busy[r.id]">
                     <span class="tick"><svg x-show="r.attended" width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></span>
                     <span class="min-w-0" style="flex:1">
                         <span class="nm"><span x-text="r.name"></span><span x-show="r.role" class="pa-tag b" x-text="r.role"></span><span x-show="r.walk_in" class="pa-tag a">Walk-in</span></span>
@@ -276,7 +276,7 @@
             <template x-for="m in outsiders" :key="'o' + m.id">
                 <div class="pt-row" style="gap:10px">
                     <div class="min-w-0 flex-1"><div class="pt-row-t" x-text="m.name"></div><div class="pt-row-s" x-text="[kids(m), m.phone].filter(Boolean).join(' · ')"></div></div>
-                    <button type="button" class="ax-tb ax-tb-sm ax-tb-primary" @click="walkIn(m)" :disabled="busy['w' + m.id]">Add &amp; check in</button>
+                    <button type="button" class="ax-tb ax-tb-sm ax-tb-primary" @click="walkIn(m)" :disabled="!!busy['w' + m.id]">Add &amp; check in</button>
                 </div>
             </template>
         </div>

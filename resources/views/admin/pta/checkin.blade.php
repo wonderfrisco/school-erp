@@ -164,7 +164,7 @@ main{max-width:900px;margin:0 auto;padding:16px}
                         <span class="tag" x-show="r.role" x-text="r.role"></span>
                         <span class="tag a" x-show="r.walk_in">Walk-in</span>
                     </div>
-                    <button type="button" class="go" :class="r.attended && 'undo'" @click="tap(r)" :disabled="busy[r.id]" x-text="r.attended ? 'Undo' : 'Check in'"></button>
+                    <button type="button" class="go" :class="r.attended && 'undo'" @click="tap(r)" :disabled="!!busy[r.id]" x-text="r.attended ? 'Undo' : 'Check in'"></button>
                 </div>
             </template>
             <p class="tip" x-show="q.trim().length >= 2 && !loading && !rows.length && !outsiders.length" x-cloak>Nobody found. Try the child’s name or the last 4 digits of another phone number. A parent who isn’t a PTA member can be added from PTA → Members.</p>
@@ -179,7 +179,7 @@ main{max-width:900px;margin:0 auto;padding:16px}
                                 <div class="ph" x-text="m.phone || ''"></div>
                                 <span class="tag a">Not invited</span>
                             </div>
-                            <button type="button" class="go" @click="walkIn(m)" :disabled="busy['w' + m.id]">Add &amp; check in</button>
+                            <button type="button" class="go" @click="walkIn(m)" :disabled="!!busy['w' + m.id]">Add &amp; check in</button>
                         </div>
                     </template>
                 </div>

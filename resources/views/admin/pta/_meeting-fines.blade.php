@@ -86,8 +86,8 @@
                             </div>
                         </div>
                         @can('manage_pta')
-                        <button type="button" class="ax-tb ax-tb-sm" x-show="!r.excused" @click="excuse(r)" :disabled="busy[r.id]">Excuse</button>
-                        <button type="button" class="ax-tb ax-tb-sm" x-show="r.excused" @click="unexcuse(r)" :disabled="busy[r.id]">Undo</button>
+                        <button type="button" class="ax-tb ax-tb-sm" x-show="!r.excused" @click="excuse(r)" :disabled="!!busy[r.id]">Excuse</button>
+                        <button type="button" class="ax-tb ax-tb-sm" x-show="r.excused" @click="unexcuse(r)" :disabled="!!busy[r.id]">Undo</button>
                         @endcan
                     </div>
                 </template>
