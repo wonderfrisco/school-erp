@@ -471,6 +471,11 @@ Route::prefix('admin')
             Route::put('/classes/{class}', [AcademicController::class, 'updateClass'])->name('classes.update');
             Route::delete('/classes/{class}', [AcademicController::class, 'destroyClass'])->name('classes.destroy');
             Route::post('/classes/{class}/subjects', [AcademicController::class, 'updateClassSubjects'])->name('classes.subjects.update');
+            Route::get('/classes/{class}/student-subjects', [\App\Http\Controllers\Admin\StudentSubjectController::class, 'index'])->name('classes.student-subjects');
+            Route::post('/classes/{class}/student-subjects', [\App\Http\Controllers\Admin\StudentSubjectController::class, 'save'])->name('classes.student-subjects.save');
+            Route::post('/classes/{class}/student-subjects/fill-required', [\App\Http\Controllers\Admin\StudentSubjectController::class, 'fillRequired'])->name('classes.student-subjects.fill');
+            Route::get('/classes/{class}/student-subjects/template', [\App\Http\Controllers\Admin\StudentSubjectController::class, 'template'])->name('classes.student-subjects.template');
+            Route::post('/classes/{class}/student-subjects/import', [\App\Http\Controllers\Admin\StudentSubjectController::class, 'import'])->name('classes.student-subjects.import');
             Route::get('/subjects', [AcademicController::class, 'subjects'])->name('subjects');
             Route::post('/subjects', [AcademicController::class, 'storeSubject'])->name('subjects.store');
             Route::put('/subjects/{subject}', [AcademicController::class, 'updateSubject'])->name('subjects.update');

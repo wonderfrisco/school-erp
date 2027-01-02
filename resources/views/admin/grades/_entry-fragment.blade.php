@@ -88,7 +88,11 @@ input:disabled{background:#f9fafb!important;color:#9ca3af;cursor:not-allowed}
             <p class="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
                 No students in <strong>{{ $class->name }}</strong> have <strong>{{ $subject->name }}</strong> in their subject list —
                 showing all {{ $students->count() }} class students as a fallback.
-                Run <code class="font-mono bg-amber-100 dark:bg-amber-500/20 px-1 rounded">php artisan subjects:reconcile-all</code> to fix permanently.
+                @can('manage_classes')
+                <a href="{{ route('admin.academic.classes.student-subjects', ['class' => $class, 'subject' => $subject->id]) }}" class="font-semibold underline hover:no-underline">Set who takes {{ $subject->name }} →</a>
+                @else
+                Ask an administrator to set the students' subjects under Classes › {{ $class->name }} › Student subjects.
+                @endcan
             </p>
         </div>
     </div>
