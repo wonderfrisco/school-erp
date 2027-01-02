@@ -11,6 +11,21 @@ class StoreGradeRequest extends FormRequest {
         $caMax    = $school?->caWeight()   ?? config('school-erp.grading.ca_weight',   30);
         $examMax  = $school?->examWeight() ?? config('school-erp.grading.exam_weight', 70);
 
+        if ($school?->usesAssessmentComponents()) {
+            return [
+                'class_id'                => 'required|exists:classes,id',
+                'subject_id'              => 'required|exists:subjects,id',
+                'term_id'                 => 'required|exists:terms,id',
+                'academic_year_id'        => 'required|exists:academic_years,id',
+                'grades'                  => 'required|array',
+                'grades.*.components'     => 'nullable|array',
+                'grades.*.components.*'   => 'nullable|numeric|min:0',
+                'grades.*.class_score'    => 'nullable|numeric',
+                'grades.*.exam_score'     => 'nullable|numeric',
+                'grades.*.remark'         => 'nullable|string|max:255',
+            ];
+        }
+
         return [
             'class_id'             => 'required|exists:classes,id',
             'subject_id'           => 'required|exists:subjects,id',

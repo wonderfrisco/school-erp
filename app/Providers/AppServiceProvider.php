@@ -7,7 +7,11 @@ use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
-    public function register(): void {}
+    public function register(): void
+    {
+        // One calendar per request / queued job (reset between jobs).
+        $this->app->scoped(\App\Services\AcademicCalendarService::class);
+    }
 
     public function boot(): void
     {

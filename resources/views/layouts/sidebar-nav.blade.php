@@ -81,6 +81,18 @@ $f = function (string $title, array $links): string {
     <span class="nav-item-text">Dashboard</span>
 </a>
 
+@if($user->staffProfile)
+<a href="{{ route('admin.my-work') }}" class="nav-item {{ $is('admin.my-work') ? 'active' : '' }}"
+    data-flyout="{{ $f('My Work', ['Open My Work' => route('admin.my-work')]) }}">
+    <div class="nav-icon {{ $ic['indigo'] }}">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+        </svg>
+    </div>
+    <span class="nav-item-text">My Work</span>
+</a>
+@endif
+
 {{-- ── STUDENTS ── --}}
 @canany(['view_students', 'admit_students', 'view_houses'])
 <div class="nav-section">Students</div>
@@ -174,7 +186,7 @@ $f = function (string $title, array $links): string {
 
 {{-- ── ACADEMIC: Calendar & Structure ──────────────────────────────── --}}
 @canany(['manage_academic_years', 'manage_classes', 'promote_students', 'graduate_students'])
-    <div x-data="{ open: {{ $is('admin.academic.years') || $is('admin.academic.classes') || $is('admin.programs') || $is('admin.academic.promotion') || $is('admin.academic.graduation') ? 'true' : 'false' }} }">
+    <div x-data="{ open: {{ $is('admin.academic.years') || $is('admin.academic.classes') || $is('admin.programs') || $is('admin.academic.promotion') || $is('admin.academic.graduation') || $is('admin.academic.year-end') ? 'true' : 'false' }} }">
         @php
             $academicFlyout = [];
             if ($user->can('manage_academic_years')) $academicFlyout['Years & Terms']    = route('admin.academic.years');
@@ -184,7 +196,7 @@ $f = function (string $title, array $links): string {
             if ($user->can('graduate_students'))     $academicFlyout['Graduate Students'] = route('admin.academic.graduation');
         @endphp
         <button @click="open=!open"
-            class="nav-item {{ $is('admin.academic.years') || $is('admin.academic.classes') || $is('admin.programs') || $is('admin.academic.promotion') || $is('admin.academic.graduation') ? 'active' : '' }}"
+            class="nav-item {{ $is('admin.academic.years') || $is('admin.academic.classes') || $is('admin.programs') || $is('admin.academic.promotion') || $is('admin.academic.graduation') || $is('admin.academic.year-end') ? 'active' : '' }}"
             data-flyout="{{ $f('Academic', $academicFlyout) }}">
             <div class="nav-icon {{ $ic['emerald'] }}">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -217,6 +229,10 @@ $f = function (string $title, array $links): string {
             <a href="{{ route('admin.academic.graduation') }}"
                 class="nav-sub-item {{ $is('admin.academic.graduation') ? 'active' : '' }}">Graduate Students</a>
             @endcan
+            @canany(['manage_academic_years', 'promote_students'])
+            <a href="{{ route('admin.academic.year-end') }}"
+                class="nav-sub-item {{ $is('admin.academic.year-end') ? 'active' : '' }}">Year-end Checklist</a>
+            @endcanany
         </div>
     </div>
 @endcanany
@@ -510,7 +526,9 @@ $f = function (string $title, array $links): string {
         <div x-show="open" x-collapse class="nav-sub-group mt-0.5 space-y-0.5">
             @can('generate_reports')
             <a href="{{ route('admin.reports.index') }}"
-                class="nav-sub-item {{ $is('admin.reports') ? 'active' : '' }}">Report Cards</a>
+                class="nav-sub-item {{ $is('admin.reports') && !$is('admin.reports.at-risk') ? 'active' : '' }}">Report Cards</a>
+            <a href="{{ route('admin.reports.at-risk') }}"
+                class="nav-sub-item {{ $is('admin.reports.at-risk') ? 'active' : '' }}">Students at Risk</a>
             @endcan
             @can('generate_certificates')
             <a href="{{ route('admin.certificates.index') }}"

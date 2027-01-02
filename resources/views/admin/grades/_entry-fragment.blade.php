@@ -19,6 +19,9 @@
 .dark .row-credit td{background:rgba(245,158,11,.08)!important}
 .dark .row-fail  td{background:rgba(239,68,68,.09)!important}
 .score-input{text-align:center;font-variant-numeric:tabular-nums;font-size:.875rem;padding:.375rem .5rem;border-radius:.5rem;width:100%;transition:border-color .15s,box-shadow .15s}
+.comp-input,.parts-mode .class-score,.parts-mode .exam-score{min-width:4.25rem}
+.parts-mode .class-score,.parts-mode .exam-score{font-weight:600;cursor:default}
+.parts-mode .grade-row td{white-space:nowrap}
 .score-input:focus{outline:none;border-color:#059669!important;box-shadow:0 0 0 3px rgba(5,150,105,.15)}
 .score-input.over-limit{border-color:#ef4444!important;background:#fef2f2;box-shadow:0 0 0 2px rgba(239,68,68,.2)}
 .dark .score-input.over-limit{background:rgba(239,68,68,.12)}
@@ -179,10 +182,15 @@ input:disabled{background:#f9fafb!important;color:#9ca3af;cursor:not-allowed}
             <div class="px-5 py-2.5 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3 flex-wrap bg-blue-50/40 dark:bg-blue-950/20">
                 <div class="flex items-center gap-2">
                     <svg class="w-3.5 h-3.5 text-blue-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h7"/></svg>
-                    <span class="text-blue-700 dark:text-blue-300 text-xs font-semibold">Bulk fill CA score:</span>
+                    <span class="text-blue-700 dark:text-blue-300 text-xs font-semibold">Bulk fill {{ $components ? '' : 'CA score' }}:</span>
                 </div>
                 <div class="flex items-center gap-2">
-                    <input type="number" id="bulkClassScore" min="0" max="{{ $caWeight }}" step="0.5" placeholder="0 – {{ $caWeight }}" class="form-input h-7 w-24 text-center text-xs py-0 border-blue-200 dark:border-blue-700/50 focus:border-blue-400">
+                    @if($components)
+                    <select id="bulkComponent" class="form-input h-7 text-xs py-0 border-blue-200 dark:border-blue-700/50">
+                        @foreach($components as $c)<option value="{{ $c['key'] }}">{{ $c['short'] }} (/{{ rtrim(rtrim(number_format($c['out_of'], 2), '0'), '.') }})</option>@endforeach
+                    </select>
+                    @endif
+                    <input type="number" id="bulkClassScore" min="0" max="{{ $components ? '' : $caWeight }}" step="0.5" placeholder="{{ $components ? 'Mark' : '0 – '.$caWeight }}" class="form-input h-7 w-24 text-center text-xs py-0 border-blue-200 dark:border-blue-700/50 focus:border-blue-400">
                     <button type="button" id="bulkFillBtn" class="inline-flex items-center gap-1 h-7 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition-colors whitespace-nowrap">Apply to empty</button>
                 </div>
                 <span class="text-blue-400/70 dark:text-blue-400/50 text-xs hidden sm:block">Only fills blank cells</span>
@@ -196,7 +204,7 @@ input:disabled{background:#f9fafb!important;color:#9ca3af;cursor:not-allowed}
 
             {{-- Table --}}
             <div class="overflow-x-auto">
-                <table class="school-table">
+                <table class="school-table {{ $components ? 'parts-mode' : '' }}">
                     <thead>
                         <tr>
                             <th class="w-8 text-center">#</th>
@@ -210,6 +218,12 @@ input:disabled{background:#f9fafb!important;color:#9ca3af;cursor:not-allowed}
                                 </span>
                             </th>
                             @endif
+                            @foreach($components as $c)
+                            <th class="w-24 text-center" title="{{ $c['label'] }} — marked out of {{ rtrim(rtrim(number_format($c['out_of'], 2), '0'), '.') }}, worth {{ rtrim(rtrim(number_format($c['weight'], 2), '0'), '.') }} points of the {{ $c['part'] === 'exam' ? 'exam' : 'CA' }}">
+                                <span class="block leading-tight">{{ $c['short'] }}</span>
+                                <span class="text-[10px] font-normal text-gray-400 dark:text-gray-500">/{{ rtrim(rtrim(number_format($c['out_of'], 2), '0'), '.') }} → {{ rtrim(rtrim(number_format($c['weight'], 2), '0'), '.') }}</span>
+                            </th>
+                            @endforeach
                             <th class="w-28 text-center">CA <span class="ml-1 text-[10px] font-normal text-gray-400 dark:text-gray-500">/{{ $caWeight }}</span></th>
                             <th class="w-28 text-center">Exam <span class="ml-1 text-[10px] font-normal text-gray-400 dark:text-gray-500">/{{ $examWeight }}</span></th>
                             <th class="w-20 text-center">Total</th>
@@ -245,13 +259,30 @@ input:disabled{background:#f9fafb!important;color:#9ca3af;cursor:not-allowed}
                                        {{ $isAbsent ? 'checked' : '' }} title="Mark as absent">
                             </td>
                             @endif
+                            @foreach($components as $c)
+                            @php $cv = $existing?->component_scores[$c['key']] ?? null; @endphp
+                            <td class="py-1.5 px-2">
+                                @if(!$isLocked)
+                                <input type="number" name="grades[{{ $student->id }}][components][{{ $c['key'] }}]"
+                                       value="{{ $isAbsent || $cv === null ? '' : rtrim(rtrim(number_format((float) $cv, 2, '.', ''), '0'), '.') }}"
+                                       min="0" max="{{ $c['out_of'] }}" step="0.5"
+                                       class="score-input form-input comp-input"
+                                       data-student="{{ $student->id }}" data-key="{{ $c['key'] }}"
+                                       placeholder="—" aria-label="{{ $c['label'] }}"
+                                       {{ $isAbsent ? 'disabled' : '' }}>
+                                @else
+                                <span class="block text-center tabular-nums text-gray-600 dark:text-gray-300">{{ $isAbsent ? 'ABS' : ($cv !== null ? rtrim(rtrim(number_format((float) $cv, 1), '0'), '.') : '—') }}</span>
+                                @endif
+                            </td>
+                            @endforeach
                             <td class="py-1.5 px-2">
                                 @if(!$isLocked)
                                 <input type="number" name="grades[{{ $student->id }}][class_score]"
-                                       value="{{ $isAbsent ? '' : $existing?->class_score }}"
+                                       value="{{ $isAbsent || $existing?->class_score === null ? '' : (float) $existing->class_score }}"
                                        min="0" max="{{ $caWeight }}" step="0.5"
-                                       class="score-input form-input class-score"
+                                       class="score-input form-input class-score {{ $components ? 'bg-gray-50 dark:bg-white/5' : '' }}"
                                        data-student="{{ $student->id }}" placeholder="—"
+                                       @if($components) readonly tabindex="-1" title="Worked out from the parts" @endif
                                        {{ $isAbsent ? 'disabled' : '' }}>
                                 @else
                                 <span class="block text-center font-semibold tabular-nums {{ $isAbsent ? 'text-gray-400' : 'text-gray-700 dark:text-gray-200' }}">{{ $isAbsent ? 'ABS' : ($existing?->class_score !== null ? number_format($existing->class_score, 1) : '—') }}</span>
@@ -260,10 +291,11 @@ input:disabled{background:#f9fafb!important;color:#9ca3af;cursor:not-allowed}
                             <td class="py-1.5 px-2">
                                 @if(!$isLocked)
                                 <input type="number" name="grades[{{ $student->id }}][exam_score]"
-                                       value="{{ $isAbsent ? '' : $existing?->exam_score }}"
+                                       value="{{ $isAbsent || $existing?->exam_score === null ? '' : (float) $existing->exam_score }}"
                                        min="0" max="{{ $examWeight }}" step="0.5"
-                                       class="score-input form-input exam-score"
+                                       class="score-input form-input exam-score {{ $components ? 'bg-gray-50 dark:bg-white/5' : '' }}"
                                        data-student="{{ $student->id }}" placeholder="—"
+                                       @if($components) readonly tabindex="-1" title="Worked out from the parts" @endif
                                        {{ $isAbsent ? 'disabled' : '' }}>
                                 @else
                                 <span class="block text-center font-semibold tabular-nums {{ $isAbsent ? 'text-gray-400' : 'text-gray-700 dark:text-gray-200' }}">{{ $isAbsent ? 'ABS' : ($existing?->exam_score !== null ? number_format($existing->exam_score, 1) : '—') }}</span>
@@ -442,10 +474,39 @@ const CSRF         = "{{ csrf_token() }}";
 const META         = { class_id:{{ $class->id }}, subject_id:{{ $subject->id }}, term_id:{{ $term->id }}, academic_year_id:{{ $academicYear->id }} };
 const NEXT_SUBJECT = {!! $nextSubjectJson !!};
 const STUDENT_COUNT = {{ $students->count() }};
+const COMPONENTS   = {!! json_encode(array_map(fn ($c) => ['key' => $c['key'], 'part' => $c['part'], 'out_of' => $c['out_of'], 'weight' => $c['weight']], $components)) !!};
+
+// Component mode: the CA and exam boxes are worked out from the parts.
+function recomputeFromComponents(studentId) {
+    if (!COMPONENTS.length) return;
+    const row = document.querySelector(`tr[data-student="${studentId}"]`);
+    if (!row) return;
+    let ca = 0, ex = 0, any = false;
+    COMPONENTS.forEach(c => {
+        const inp = row.querySelector(`.comp-input[data-key="${c.key}"]`);
+        if (!inp) return;
+        const raw = parseFloat(inp.value);
+        inp.classList.toggle('over-limit', raw > c.out_of);
+        if (inp.value === '' || isNaN(raw)) return;
+        any = true;
+        const v = Math.min(c.out_of, Math.max(0, raw)) / c.out_of * c.weight;
+        if (c.part === 'exam') ex += v; else ca += v;
+    });
+    const fmt = n => String(Math.round(n * 100) / 100);
+    const ci = row.querySelector('.class-score'), ei = row.querySelector('.exam-score');
+    if (ci) ci.value = any ? fmt(ca) : '';
+    if (ei) ei.value = any ? fmt(ex) : '';
+}
+function componentValues(row) {
+    const out = {};
+    row?.querySelectorAll('.comp-input').forEach(i => { out[i.dataset.key] = i.value; });
+    return out;
+}
 
 const gradeScale = {!! $gradeScaleJs !!};
 function computeGrade(total) {
-    return gradeScale.find(s => total >= s.min && total <= s.max) || {grade:'F9',remark:'Fail',color:'badge-red'};
+    // Highest band whose minimum is reached (handles decimals like 79.5).
+    return [...gradeScale].sort((a,b) => b.min - a.min).find(s => total >= s.min) || {grade:'F9',remark:'Fail',color:'badge-red'};
 }
 
 // Unsaved guard
@@ -602,7 +663,7 @@ async function autoSaveRow(id) {
         setRowStatus(id, 'saving');
         const row = document.querySelector(`tr[data-student="${id}"]`);
         try {
-            const res  = await fetch(AUTOSAVE_URL, { method:'POST', headers:{'Content-Type':'application/json','X-CSRF-TOKEN':CSRF,'Accept':'application/json'}, body: JSON.stringify({...META, student_id:id, class_score:row?.querySelector('.class-score')?.value??'', exam_score:row?.querySelector('.exam-score')?.value??'', is_absent:row?.querySelector('.absent-check')?.checked?1:0, notes:row?.querySelector('.notes-input')?.value??''}) });
+            const res  = await fetch(AUTOSAVE_URL, { method:'POST', headers:{'Content-Type':'application/json','X-CSRF-TOKEN':CSRF,'Accept':'application/json'}, body: JSON.stringify({...META, student_id:id, class_score:row?.querySelector('.class-score')?.value??'', exam_score:row?.querySelector('.exam-score')?.value??'', ...(COMPONENTS.length ? {components: componentValues(row)} : {}), is_absent:row?.querySelector('.absent-check')?.checked?1:0, notes:row?.querySelector('.notes-input')?.value??''}) });
             const json = await res.json();
             setRowStatus(id, json.status==='success' ? 'saved' : 'error');
             if (json.status === 'success') markClean(id);
@@ -611,12 +672,12 @@ async function autoSaveRow(id) {
 }
 
 document.querySelectorAll('.score-input').forEach(inp => {
-    inp.addEventListener('input',  () => { updateRow(inp.dataset.student); markDirty(inp.dataset.student); });
+    inp.addEventListener('input',  () => { recomputeFromComponents(inp.dataset.student); updateRow(inp.dataset.student); markDirty(inp.dataset.student); });
     inp.addEventListener('change', () => { markDirty(inp.dataset.student); autoSaveRow(inp.dataset.student); });
     inp.addEventListener('keydown', function(e) {
         if (e.key==='Enter'||e.key==='Tab') {
             e.preventDefault();
-            const all=[...document.querySelectorAll('.score-input:not(:disabled)')];
+            const all=[...document.querySelectorAll('.score-input:not(:disabled):not([readonly])')];
             const next=all[all.indexOf(this)+1];
             if(next) next.focus();
         }
@@ -628,6 +689,8 @@ document.querySelectorAll('.absent-check').forEach(cb => {
     cb.addEventListener('change', function() {
         const id=this.dataset.student, row=this.closest('tr');
         const ci=row.querySelector('.class-score'), ei=row.querySelector('.exam-score'), ni=row.querySelector('.notes-input');
+        const parts=row.querySelectorAll('.comp-input');
+        parts.forEach(p => { p.disabled = this.checked; if (this.checked) p.value = ''; });
         if (this.checked) {
             ci.disabled=ei.disabled=true; if(ni) ni.disabled=true; ci.value=ei.value='';
             document.getElementById(`total-${id}`).textContent='ABS'; document.getElementById(`total-${id}`).dataset.val=0;
@@ -643,6 +706,14 @@ document.getElementById('bulkFillBtn')?.addEventListener('click', () => {
     const val=document.getElementById('bulkClassScore').value;
     if(val===''||isNaN(parseFloat(val))) return;
     let n=0;
+    if (COMPONENTS.length) {
+        const key = document.getElementById('bulkComponent')?.value;
+        const c = COMPONENTS.find(x => x.key === key);
+        if (!c) return;
+        document.querySelectorAll(`.comp-input[data-key="${key}"]:not(:disabled)`).forEach(inp => {
+            if(inp.value===''){inp.value=Math.min(c.out_of,Math.max(0,parseFloat(val)));recomputeFromComponents(inp.dataset.student);updateRow(inp.dataset.student);markDirty(inp.dataset.student);autoSaveRow(inp.dataset.student);n++;}
+        });
+    } else
     document.querySelectorAll('.class-score:not(:disabled)').forEach(inp => {
         if(inp.value===''){inp.value=Math.min(CA_MAX,Math.max(0,parseFloat(val)));updateRow(inp.dataset.student);markDirty(inp.dataset.student);n++;}
     });

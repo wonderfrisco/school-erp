@@ -80,6 +80,26 @@ return [
         'ca_weight'   => 30,
         'exam_weight' => 70,
 
+        /*
+         | Assessment components. When 'components_enabled' is true, teachers
+         | enter each part (raw mark out of 'out_of') and the system scales it
+         | to 'weight' points. CA parts add up to the class score, exam parts
+         | to the exam score. Schools can change these under Settings → Grading.
+         */
+        'components_enabled' => true,
+        'components' => [
+            ['key' => 'class_assessment', 'label' => 'Individual Class Assessments', 'short' => 'Class Ass.',  'part' => 'ca',   'out_of' => 100, 'weight' => 7.5],
+            ['key' => 'mid_sem',          'label' => 'Mid-Sem',                      'short' => 'Mid-Sem',     'part' => 'ca',   'out_of' => 100, 'weight' => 7.5],
+            ['key' => 'practical',        'label' => 'Practical / Portfolio / Performance (Individual)', 'short' => 'Practical', 'part' => 'ca', 'out_of' => 100, 'weight' => 7.5],
+            ['key' => 'group_project',    'label' => 'Group Projects, Research, Case Studies, Lab work, Presentations (Out of Class)', 'short' => 'Group Proj.', 'part' => 'ca', 'out_of' => 100, 'weight' => 7.5],
+            ['key' => 'termly_exam',      'label' => 'Supervised Individual Termly', 'short' => 'Termly Exam', 'part' => 'exam', 'out_of' => 100, 'weight' => 70],
+        ],
+
+        // Students failing this many subjects (or more) are flagged "at risk".
+        'at_risk_fail_count' => 3,
+        // ...or whose average fell by at least this many points since last term.
+        'at_risk_drop_points' => 10,
+
         'performance_tiers' => [
             ['min' => 75, 'label' => 'DISTINCTION', 'bg' => '#14532d', 'color' => '#fff'],
             ['min' => 65, 'label' => 'MERIT',       'bg' => '#1e40af', 'color' => '#fff'],

@@ -115,7 +115,7 @@ class OverdueBooksExport
 
         foreach ($this->overdue as $i => $b) {
             $row = self::DATA_START + $i;
-            $daysOverdue = (int) $b->due_date->diffInDays(today(), true);
+            $daysOverdue = (int) $b->days_overdue;
             $fine = $daysOverdue * $this->fineRate;
             $totalFine += $fine;
 

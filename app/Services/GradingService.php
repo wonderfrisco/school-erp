@@ -48,6 +48,71 @@ class GradingService
         return self::$gradeScale;
     }
 
+    /**
+     * Turn raw component marks into the class score and exam score.
+     *
+     * $raw is keyed by component key; blanks / missing keys stay null (not
+     * entered) and count as 0 in the total. Marks are clamped to 0..out_of.
+     *
+     * @return array{class_score: float, exam_score: float, component_scores: array, entered: bool}
+     */
+    public static function scoresFromComponents(array $components, array $raw): array
+    {
+        $ca = 0.0; $exam = 0.0; $stored = []; $entered = false;
+        foreach ($components as $c) {
+            $v = $raw[$c['key']] ?? null;
+            if ($v === '' || $v === null || !is_numeric($v)) {
+                $stored[$c['key']] = null;
+                continue;
+            }
+            $v = min($c['out_of'], max(0, (float) $v));
+            $stored[$c['key']] = $v;
+            $entered = true;
+            $scaled = $v / $c['out_of'] * $c['weight'];
+            if ($c['part'] === 'exam') $exam += $scaled; else $ca += $scaled;
+        }
+
+        return [
+            'class_score'      => round($ca, 2),
+            'exam_score'       => round($exam, 2),
+            'component_scores' => $stored,
+            'entered'          => $entered,
+        ];
+    }
+
+    /**
+     * Recompute class/exam scores from stored component marks for one class
+     * and term (unlocked grades only). Returns how many grades changed.
+     */
+    public function rebuildFromComponents(int $classId, int $termId, int $yearId): int
+    {
+        $parts = current_school()?->assessmentComponents() ?? [];
+        if (!$parts) return 0;
+
+        $changed = 0;
+        Grade::where('class_id', $classId)->where('term_id', $termId)
+            ->where('academic_year_id', $yearId)->where('is_locked', false)
+            ->whereNotNull('component_scores')
+            ->get()
+            ->each(function (Grade $g) use ($parts, &$changed) {
+                if ($g->subject_remark === 'Absent') return;
+                $calc = self::scoresFromComponents($parts, (array) $g->component_scores);
+                if (!$calc['entered']) return;
+                if (abs((float) $g->class_score - $calc['class_score']) < 0.005
+                    && abs((float) $g->exam_score - $calc['exam_score']) < 0.005) return;
+                $info = $this->computeGrade($calc['class_score'] + $calc['exam_score']);
+                $g->update([
+                    'class_score' => $calc['class_score'],
+                    'exam_score'  => $calc['exam_score'],
+                    'grade'       => $info['grade'],
+                    'remark'      => $g->subject_remark ?: $info['remark'],
+                ]);
+                $changed++;
+            });
+
+        return $changed;
+    }
+
     // ── SAVE GRADE ────────────────────────────────────────────────────────
     public function saveGrade(array $data): Grade
     {
@@ -55,6 +120,16 @@ class GradingService
         $school   = current_school();
         $caMax    = $school?->caWeight()   ?? config('school-erp.grading.ca_weight',   30);
         $examMax  = $school?->examWeight() ?? config('school-erp.grading.exam_weight', 70);
+
+        // Component mode: the parts decide the class and exam scores.
+        $componentScores = null;
+        $parts = $school?->assessmentComponents() ?? [];
+        if ($parts && array_key_exists('components', $data)) {
+            $calc = self::scoresFromComponents($parts, (array) ($data['components'] ?? []));
+            $data['class_score'] = $calc['class_score'];
+            $data['exam_score']  = $calc['exam_score'];
+            $componentScores     = $calc['component_scores'];
+        }
 
         $classScore = min($caMax,   max(0, (float)($data['class_score'] ?? 0)));
         $examScore  = min($examMax, max(0, (float)($data['exam_score']  ?? 0)));
@@ -78,7 +153,7 @@ class GradingService
                 'subject_remark' => $data['subject_remark'] ?? null,
                 'entered_by'     => auth()->id(),
                 'is_locked'      => false,
-            ]
+            ] + ($componentScores !== null ? ['component_scores' => $componentScores] : [])
         );
 
         // Recalculate subject analytics after each save
@@ -201,6 +276,7 @@ class GradingService
     public function importGrades(array $rows, int $classId, int $subjectId, int $termId, int $yearId): array
     {
         $saved = 0; $errors = [];
+        $parts = current_school()?->assessmentComponents() ?? [];
 
         foreach ($rows as $i => $row) {
             try {
@@ -209,15 +285,27 @@ class GradingService
                 $student = Student::where('index_number', trim($row[1]))->first();
                 if (!$student) { $errors[] = "Row ".($i+6).": Index '{$row[1]}' not found"; continue; }
 
-                $this->saveGrade([
+                $base = [
                     'student_id'       => $student->id,
                     'subject_id'       => $subjectId,
                     'class_id'         => $classId,
                     'term_id'          => $termId,
                     'academic_year_id' => $yearId,
-                    'class_score'      => $row[3] ?? 0,  // col D
-                    'exam_score'       => $row[4] ?? 0,  // col E
-                ]);
+                ];
+                if ($parts) {
+                    // Component template: one column per component from col D.
+                    $raw = [];
+                    foreach ($parts as $k => $c) {
+                        $raw[$c['key']] = $row[3 + $k] ?? null;
+                    }
+                    if (!array_filter($raw, fn ($v) => $v !== null && $v !== '')) continue;
+                    $this->saveGrade($base + ['components' => $raw]);
+                } else {
+                    $this->saveGrade($base + [
+                        'class_score'      => $row[3] ?? 0,  // col D
+                        'exam_score'       => $row[4] ?? 0,  // col E
+                    ]);
+                }
                 $saved++;
             } catch (\Throwable $e) {
                 $errors[] = "Row ".($i+6).": ".$e->getMessage();
@@ -301,10 +389,14 @@ class GradingService
     // ── HELPERS ───────────────────────────────────────────────────────────
     public function computeGrade(float $total): array
     {
-        foreach (self::getGradeScale() as $scale) {
-            if ($total >= $scale['min'] && $total <= $scale['max']) return $scale;
+        // Highest band whose minimum the total reaches — so decimals such as
+        // 79.5 land in 70–79 instead of slipping between 79 and 80.
+        $scale = self::getGradeScale();
+        usort($scale, fn ($a, $b) => $b['min'] <=> $a['min']);
+        foreach ($scale as $band) {
+            if ($total >= $band['min']) return $band;
         }
-        return ['grade' => 'F9', 'remark' => 'Fail'];
+        return end($scale) ?: ['grade' => 'F9', 'remark' => 'Fail'];
     }
 
     public function getGradeColor(string $grade): string

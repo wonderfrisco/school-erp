@@ -100,6 +100,10 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 
+// Report card check — the QR printed on each report card (public — no auth)
+Route::get('/verify/report/{code}', [\App\Http\Controllers\ReportCardVerifyController::class, 'show'])
+    ->middleware('throttle:30,1')->name('verify.report-card');
+
 // Document verification (public — no auth)
 Route::get('/verify/{type}/{token}', function (string $type, string $token) {
     // withTrashed() so revoked documents still resolve (we show a revoked page, not 404)
@@ -390,6 +394,7 @@ Route::prefix('admin')
 
         // Dashboard
         Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+        Route::get('/my-work', [\App\Http\Controllers\Admin\MyWorkController::class, 'index'])->name('my-work');
 
         /* --- ADMISSION --- */
         Route::prefix('admission')->name('admission.')->group(function () {
@@ -471,6 +476,7 @@ Route::prefix('admin')
             Route::put('/subjects/{subject}', [AcademicController::class, 'updateSubject'])->name('subjects.update');
             Route::delete('/subjects/{subject}', [AcademicController::class, 'destroySubject'])->name('subjects.destroy');
             Route::patch('/subjects/{subject}/toggle', [AcademicController::class, 'toggleSubject'])->name('subjects.toggle');
+            Route::get('/year-end', [\App\Http\Controllers\Admin\YearEndChecklistController::class, 'index'])->name('year-end');
             Route::get('/promotion', [AcademicController::class, 'promotionPreview'])->name('promotion');
             Route::post('/promotion', [AcademicController::class, 'executePromotion'])->name('promotion.execute');
             Route::post('/promotion/preview', [AcademicController::class, 'previewPromotion'])->name('promotion.preview');
@@ -558,6 +564,10 @@ Route::prefix('admin')
             Route::get('/download/{reportCard}', [ReportCardController::class, 'download'])->name('download');
             Route::get('/bulk-download', [ReportCardController::class, 'bulkDownload'])->name('bulk-download');
             Route::patch('/{reportCard}/remarks', [ReportCardController::class, 'updateRemarks'])->name('remarks');
+            Route::get('/{reportCard}/suggest-remarks', [ReportCardController::class, 'suggestRemarks'])->name('suggest-remarks');
+            Route::post('/bulk-suggest-remarks', [ReportCardController::class, 'bulkSuggestRemarks'])->name('bulk-suggest-remarks');
+            Route::get('/at-risk', [\App\Http\Controllers\Admin\AtRiskController::class, 'index'])->name('at-risk');
+            Route::match(['get', 'post'], '/at-risk/letters', [\App\Http\Controllers\Admin\AtRiskController::class, 'letters'])->name('at-risk.letters');
         });
 
         /* --- ATTENDANCE --- */

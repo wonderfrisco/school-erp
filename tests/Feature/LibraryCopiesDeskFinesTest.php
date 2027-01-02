@@ -106,7 +106,8 @@ class LibraryCopiesDeskFinesTest extends TestCase
             ->assertOk()->assertJsonPath('action', 'lent')->assertJsonPath('borrower.loans.0.copy', $c1->accession_number);
         $this->assertSame(BookCopy::ON_LOAN, $c1->fresh()->status);
         $loan = BookBorrowing::where('book_copy_id', $c1->id)->firstOrFail();
-        $this->assertSame(today()->addDays(7)->toDateString(), $loan->due_date->toDateString());
+        // due in 7 days, moved off a weekend / holiday onto the next school day
+        $this->assertSame(app(\App\Services\AcademicCalendarService::class)->nextSchoolDay(today()->addDays(7))->toDateString(), $loan->due_date->toDateString());
 
         // the same copy can't go to someone else; scanning it with Kofi chosen returns it (it came back)
         $this->postJson(route('admin.library.desk.scan'), ['code' => $c1->barcode, 'borrower_type' => 'student', 'borrower_id' => $kofi->id])

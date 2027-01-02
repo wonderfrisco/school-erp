@@ -759,8 +759,7 @@ class LibraryController extends Controller {
             ->paginate(20)->withQueryString();
 
         $overdue->getCollection()->transform(function ($b) use ($fineRate) {
-            $b->days_overdue = $b->due_date->diffInDays(today(), true);
-            $b->current_fine = $b->days_overdue * $fineRate;
+            $b->current_fine = $b->days_overdue * $fineRate; // days_overdue follows the academic calendar
             return $b;
         });
 

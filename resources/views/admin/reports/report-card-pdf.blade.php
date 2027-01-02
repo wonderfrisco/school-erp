@@ -86,7 +86,7 @@
     /* ── Signatures — fixed to page bottom, inset 12mm to match .page padding ── */
     .sig-wrap {
         position: fixed;
-        bottom: 26mm;   /* 12mm padding + ~14mm for footer block */
+        bottom: 36mm;   /* 12mm padding + ~24mm for footer block (with QR) */
         left: 12mm;
         width: 186mm;   /* 210mm page - 2×12mm padding = 186mm */
     }
@@ -109,6 +109,19 @@
     .fm  { font-size: 8px; color: #374151; font-weight: 600; }
     .fg  { font-size: 7px; color: #9ca3af; margin-top: 2px; }
     .fs  { font-size: 6px; color: #b0b8c4; margin-top: 2px; }
+    .ftr-t { width: 100%; border-collapse: collapse; }
+    .ftr-qr { width: 19mm; text-align: center; vertical-align: middle; padding-left: 2mm; }
+    .ftr-qr img { width: 16mm; height: 16mm; }
+    .ftr-qr div { font-size: 5.5px; color: #6b7280; }
+
+    /* ── Progress across terms ── */
+    .pg { width: 100%; border-collapse: collapse; border: 1px solid #d1d5db; }
+    .pg th { background: #f3f4f6; font-size: 6.5px; color: #4b5563; padding: 2px 3px; border: 1px solid #d1d5db; text-align: center; }
+    .pg td { font-size: 7.5px; padding: 2px 3px; border: 1px solid #e5e7eb; text-align: center; }
+    .pg td.l { text-align: left; }
+    .pg .cur td { font-weight: bold; background: #f0fdf4; }
+    .pg-bar { height: 4px; background: #e5e7eb; }
+    .pg-fill { height: 4px; }
 </style>
 </head>
 <body>
@@ -168,6 +181,12 @@
     $conductData = $student->conductRecord ?? null;
     $hasConduct  = $conductData && collect(['conduct','neatness','punctuality','sports','cultural_activities','responsibility'])
         ->some(fn($f) => !empty($conductData->$f));
+
+    /* ── Progress (shown once there are at least two terms) ── */
+    $progress    = $progress ?? [];
+    $hasProgress = count($progress) > 1;
+    $leftCol     = $hasAttendance || $hasConduct || $hasProgress;
+    $reopen      = $reopeningDate ?? $term->reopening_date;
 @endphp
 
 {{-- ── WATERMARK — centred on A4 landscape (page centre 148.5mm, 105mm) ── --}}
@@ -313,7 +332,7 @@
 {{-- ══ ATTENDANCE + REMARKS — remarks expand full width when no attendance ══ --}}
 <table style="width:100%;border-collapse:collapse;margin-top:5px;table-layout:fixed;">
     <tr>
-        <td style="width:{{ $hasAttendance || $hasConduct ? '46%' : '0%' }};vertical-align:top;padding-right:{{ $hasAttendance || $hasConduct ? '4px' : '0' }};{{ !$hasAttendance && !$hasConduct ? 'display:none;' : '' }}">
+        <td style="width:{{ $leftCol ? '46%' : '0%' }};vertical-align:top;padding-right:{{ $leftCol ? '4px' : '0' }};{{ !$leftCol ? 'display:none;' : '' }}">
             @if($hasAttendance)
             <div class="sh">Attendance Record &mdash; {{ $term->name }}</div>
             <table class="att">
@@ -361,9 +380,37 @@
                 </tr>
             </table>
             @endif
+
+            @if($hasProgress)
+            <div class="sh" style="margin-top:5px;">Progress Across Terms</div>
+            <table class="pg">
+                <tr><th style="text-align:left;">Term</th><th>Average</th><th style="width:34%;"></th><th>Position</th><th>Failed</th></tr>
+                @foreach($progress as $p)
+                @php $fill = $p['average'] >= $passMark ? '#16a34a' : '#dc2626'; $w = max(0, min(100, (int) round($p['average']))); @endphp
+                <tr class="{{ $p['current'] ? 'cur' : '' }}">
+                    <td class="l">{{ $p['label'] }}</td>
+                    <td>{{ number_format($p['average'], 1) }}</td>
+                    <td>
+                        <table style="width:100%;border-collapse:collapse;"><tr>
+                            @if($w > 0)<td class="pg-fill" style="width:{{ $w }}%;background:{{ $fill }};padding:0;border:0;"></td>@endif
+                            @if($w < 100)<td class="pg-bar" style="padding:0;border:0;"></td>@endif
+                        </tr></table>
+                    </td>
+                    <td>{{ $p['position'] ? $p['position'].' / '.$p['class_size'] : '—' }}</td>
+                    <td>{{ $p['failed'] }}</td>
+                </tr>
+                @endforeach
+            </table>
+            @php $trend = \App\Services\StudentProgressService::trend($progress); @endphp
+            @if($trend !== null)
+            <div style="font-size:6.5px;color:#6b7280;margin-top:2px;">
+                Since last term: <strong style="color:{{ $trend >= 0 ? '#16a34a' : '#dc2626' }}">{{ $trend >= 0 ? '+' : '' }}{{ number_format($trend, 1) }}</strong> points on average.
+            </div>
+            @endif
+            @endif
         </td>
 
-        <td style="width:{{ $hasAttendance || $hasConduct ? '54%' : '100%' }};vertical-align:top;padding-left:{{ $hasAttendance || $hasConduct ? '4px' : '0' }};">
+        <td style="width:{{ $leftCol ? '54%' : '100%' }};vertical-align:top;padding-left:{{ $leftCol ? '4px' : '0' }};">
             @php
                 $showTeacherRemarks = $school->getSetting('report_card_teacher_remarks', 'true') !== 'false';
                 $showHeadRemarks    = $school->getSetting('report_card_head_remarks', 'true') !== 'false';
@@ -425,8 +472,9 @@
 {{-- ══ FOOTER — fixed to very bottom ══ --}}
 <div class="ftr-wrap">
     <div class="ftr">
+        <table class="ftr-t"><tr><td style="vertical-align:middle;text-align:center;">
         <div class="fm">
-            Next Term Begins: <strong>{{ $term->reopening_date ? $term->reopening_date->format('d F Y') : '—' }}</strong>
+            Next Term Begins: <strong>{{ $reopen ? $reopen->format('d F Y') : '—' }}</strong>
         </div>
         <div class="fg">Generated by {{ $school->pdfSystemName() }} &bull; {{ now()->format('d/m/Y H:i') }} &bull; {{ $student->index_number }}</div>
         <div class="fs">
@@ -435,6 +483,17 @@
                 {{ $band['grade'] }} ({{ $band['min'] }}–{{ $band['max'] }}) {{ $band['label'] ?? $band['remark'] ?? '' }}@if(!$loop->last) &nbsp;|&nbsp; @endif
             @endforeach
         </div>
+        @if(!empty($verifyUrl))
+        <div class="fs">Check this report card is genuine: {{ $verifyUrl }}</div>
+        @endif
+        </td>
+        @if(!empty($verifyQr))
+        <td class="ftr-qr">
+            <img src="{{ $verifyQr }}" alt="">
+            <div>Scan to verify</div>
+        </td>
+        @endif
+        </tr></table>
     </div>
 </div>
 

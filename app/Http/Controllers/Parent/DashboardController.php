@@ -232,6 +232,10 @@ class DashboardController extends Controller
             ->whereNotNull('published_at')
             ->exists();
 
+        // Held back until library items are cleared (school setting, off by default).
+        $withheld = $published ? app(\App\Services\LibraryClearanceService::class)->reportCardHold($student) : null;
+        if ($withheld) $published = false;
+
         $grades = $published
             ? Grade::where('student_id', $student->id)
                 ->where('term_id', $selectedTerm->id)
@@ -242,7 +246,11 @@ class DashboardController extends Controller
         $highest = $grades->count() ? $grades->max('total_score') : null;
         $lowest = $grades->count() ? $grades->min('total_score') : null;
 
-        return view('parent.results', compact('allGuardians', 'guardian', 'student', 'school', 'terms', 'selectedTerm', 'grades', 'avgScore', 'highest', 'lowest', 'published'));
+        $progress = $published
+            ? app(\App\Services\StudentProgressService::class)->history($student, $selectedTerm->id, 6)
+            : [];
+
+        return view('parent.results', compact('allGuardians', 'guardian', 'student', 'school', 'terms', 'selectedTerm', 'grades', 'avgScore', 'highest', 'lowest', 'published', 'withheld', 'progress'));
     }
 
     // ── ATTENDANCE ────────────────────────────────────────────────────────

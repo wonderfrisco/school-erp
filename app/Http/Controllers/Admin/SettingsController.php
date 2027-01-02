@@ -503,9 +503,75 @@ class SettingsController extends Controller
                     ->withErrors(['ca_weight' => 'CA weight and Exam weight must add up to 100.'])
                     ->withInput();
             }
-            foreach (['pass_mark', 'ca_weight', 'exam_weight'] as $k) {
+            // With parts switched on, the parts decide the CA / exam split.
+            $keys = $school->usesAssessmentComponents() ? ['pass_mark'] : ['pass_mark', 'ca_weight', 'exam_weight'];
+            foreach ($keys as $k) {
                 $school->setSetting($k, $d[$k]);
             }
+        }
+
+        if ($section === 'components') {
+            $request->validate([
+                'components_json'    => 'required|string|max:20000',
+                'components_enabled' => 'required|boolean',
+            ]);
+            $enabled = $request->boolean('components_enabled');
+            $rows    = json_decode($request->input('components_json'), true);
+            $error   = null;
+            $clean   = [];
+            $used    = [];
+
+            if (!is_array($rows) || !$rows || count($rows) > 12) {
+                $error = 'Add between 1 and 12 parts.';
+            } else {
+                foreach ($rows as $r) {
+                    $label = trim((string) ($r['label'] ?? ''));
+                    $outOf = (float) ($r['out_of'] ?? 0);
+                    $wt    = (float) ($r['weight'] ?? -1);
+                    if ($label === '' || mb_strlen($label) > 120) { $error = 'Every part needs a name (up to 120 characters).'; break; }
+                    if ($outOf <= 0 || $outOf > 1000) { $error = "\"{$label}\": 'Marked out of' must be between 1 and 1000."; break; }
+                    if ($wt < 0 || $wt > 100) { $error = "\"{$label}\": points must be between 0 and 100."; break; }
+                    // Keep existing keys so marks already saved stay attached.
+                    $key = preg_replace('/[^a-z0-9_]/', '', strtolower((string) ($r['key'] ?? '')));
+                    if ($key === '') $key = trim(preg_replace('/[^a-z0-9]+/', '_', strtolower($label)), '_') ?: 'part';
+                    $base = substr($key, 0, 30); $key = $base; $n = 2;
+                    while (isset($used[$key])) $key = $base . '_' . $n++;
+                    $used[$key] = true;
+                    $clean[] = [
+                        'key'    => $key,
+                        'label'  => $label,
+                        'short'  => mb_substr(trim((string) ($r['short'] ?? '')) ?: $label, 0, 20),
+                        'part'   => ($r['part'] ?? 'ca') === 'exam' ? 'exam' : 'ca',
+                        'out_of' => round($outOf, 2),
+                        'weight' => round($wt, 2),
+                    ];
+                }
+            }
+
+            if (!$error) {
+                $ca   = array_sum(array_map(fn ($c) => $c['part'] === 'ca' ? $c['weight'] : 0, $clean));
+                $exam = array_sum(array_map(fn ($c) => $c['part'] === 'exam' ? $c['weight'] : 0, $clean));
+                if (abs($ca + $exam - 100) > 0.001) {
+                    $error = 'The points of all parts must add up to 100 (now ' . round($ca + $exam, 2) . ').';
+                } elseif (abs($ca - round($ca)) > 0.001 || abs($exam - round($exam)) > 0.001) {
+                    $error = 'CA points and exam points must each add up to a whole number.';
+                }
+            }
+
+            if ($error) {
+                return redirect()->route('admin.settings.grading', ['tab' => 'scoring'])
+                    ->withErrors(['components' => $error]);
+            }
+
+            $school->setSetting('assessment_components', json_encode($clean));
+            $school->setSetting('assessment_components_enabled', $enabled ? '1' : '0');
+            if ($enabled) {
+                $school->setSetting('ca_weight', (int) round($ca));
+                $school->setSetting('exam_weight', (int) round($exam));
+            }
+
+            return redirect()->route('admin.settings.grading', ['tab' => 'scoring'])
+                ->with('success', $enabled ? 'Assessment parts saved. Teachers now enter each part.' : 'Assessment parts switched off. Teachers enter one CA mark and one exam mark.');
         }
 
         if (in_array($section, ['all', 'documents'])) {
@@ -645,6 +711,10 @@ class SettingsController extends Controller
             'report_card_teacher_remarks' => $school->getSetting('report_card_teacher_remarks', 'true') === 'true',
             'report_card_head_remarks' => $school->getSetting('report_card_head_remarks', 'true') === 'true',
             'report_card_character_traits' => $school->getSetting('report_card_character_traits', 'false') === 'true',
+            'report_card_verify_qr' => $school->getSetting('report_card_verify_qr', 'true') === 'true',
+            'report_card_progress' => $school->getSetting('report_card_progress', 'true') === 'true',
+            'report_card_withhold_library' => $school->getSetting('report_card_withhold_library', 'false') === 'true',
+            'library_fines_school_days_only' => \App\Services\AcademicCalendarService::libraryUsesSchoolDays(),
 
             // Finance
             'receipt_prefix' => $school->getSetting('receipt_prefix', 'RCP'),
@@ -727,6 +797,10 @@ class SettingsController extends Controller
             'report_card_teacher_remarks' => 'nullable',
             'report_card_head_remarks' => 'nullable',
             'report_card_character_traits' => 'nullable',
+            'report_card_verify_qr' => 'nullable',
+            'report_card_progress' => 'nullable',
+            'report_card_withhold_library' => 'nullable',
+            'library_fines_school_days_only' => 'nullable',
             // Finance
             'receipt_prefix' => 'required|string|max:10',
             'fee_payment_deadline_days' => 'required|integer|min:0|max:365',
@@ -787,6 +861,7 @@ class SettingsController extends Controller
         $toggleKeys = [
             'pdf_watermark_enabled', 'student_self_registration', 'password_require_uppercase', 'password_require_numbers',
             'report_card_teacher_remarks', 'report_card_head_remarks', 'report_card_character_traits',
+            'report_card_verify_qr', 'report_card_progress', 'report_card_withhold_library', 'library_fines_school_days_only',
             'sms_quiet_hours_enabled', 'maintenance_mode',
         ];
         foreach ($toggleKeys as $key) {

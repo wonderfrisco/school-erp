@@ -279,10 +279,11 @@ class GradeController extends Controller
             },
         ], $rawScale));
 
+        $components = $school?->assessmentComponents() ?? [];
         $viewData = compact(
             'class','subject','term','academicYear',
             'students','existingGrades','isLocked','analytics','gradeColors','nextSubject',
-            'passMark','caWeight','examWeight','topTierMin','gradeScaleJs',
+            'passMark','caWeight','examWeight','topTierMin','gradeScaleJs','components',
             'subjectEnrollmentMissing'
         );
 
@@ -301,6 +302,7 @@ class GradeController extends Controller
         $this->authorize('enter_grades');
 
         $data = $request->validated();
+        $parts = current_school()?->assessmentComponents() ?? [];
 
         // Security: only save grades for students who actually belong to this
         // class in this academic year. For historical years the subject-enrollment
@@ -320,16 +322,23 @@ class GradeController extends Controller
                 ->where('is_locked', true)->exists();
             if ($isLocked) continue;
 
-            $this->gradingService->saveGrade([
+            $payload = [
                 'student_id'       => $studentId,
                 'subject_id'       => $data['subject_id'],
                 'class_id'         => $data['class_id'],
                 'term_id'          => $data['term_id'],
                 'academic_year_id' => $data['academic_year_id'],
-                'class_score'      => $scores['class_score'],
-                'exam_score'       => $scores['exam_score'],
+                'class_score'      => $scores['class_score'] ?? 0,
+                'exam_score'       => $scores['exam_score'] ?? 0,
                 'subject_remark'   => $scores['remark'] ?? null,
-            ]);
+            ];
+            if ($parts) {
+                $raw = (array) ($scores['components'] ?? []);
+                // Nothing typed for this student yet — don't create an empty grade.
+                if (!array_filter($raw, fn ($v) => $v !== null && $v !== '')) continue;
+                $payload['components'] = $raw;
+            }
+            $this->gradingService->saveGrade($payload);
             $saved++;
         }
 
@@ -383,7 +392,10 @@ class GradeController extends Controller
             'academic_year_id' => 'required|exists:academic_years,id',
             'class_score'      => "nullable|numeric|min:0|max:{$caMax}",
             'exam_score'       => "nullable|numeric|min:0|max:{$examMax}",
+            'components'       => 'nullable|array',
+            'components.*'     => 'nullable|numeric|min:0',
         ]);
+        $parts = $school?->assessmentComponents() ?? [];
 
         // Subject-teacher scope: must be assigned to this subject+class combo
         ['subject_class_pairs' => $subjectClassPairs] = $this->getUserScope();
@@ -422,7 +434,7 @@ class GradeController extends Controller
         $isAbsent = $request->boolean('is_absent');
         $remark   = $isAbsent ? 'Absent' : ($request->input('notes') ?? null);
 
-        $grade = $this->gradingService->saveGrade([
+        $payload = [
             'student_id'       => $request->student_id,
             'subject_id'       => $request->subject_id,
             'class_id'         => $request->class_id,
@@ -431,7 +443,11 @@ class GradeController extends Controller
             'class_score'      => $isAbsent ? 0 : ($request->class_score ?? 0),
             'exam_score'       => $isAbsent ? 0 : ($request->exam_score ?? 0),
             'subject_remark'   => $remark,
-        ]);
+        ];
+        if ($parts && ($isAbsent || $request->has('components'))) {
+            $payload['components'] = $isAbsent ? [] : (array) $request->input('components', []);
+        }
+        $grade = $this->gradingService->saveGrade($payload);
 
         return response()->json([
             'status'      => 'success',
@@ -439,6 +455,8 @@ class GradeController extends Controller
             'grade'       => $grade->grade,
             'remark'      => $grade->remark,
             'is_absent'   => $isAbsent,
+            'class_score' => (float) $grade->class_score,
+            'exam_score'  => (float) $grade->exam_score,
         ]);
     }
 
@@ -750,6 +768,12 @@ class GradeController extends Controller
             'academic_year_id' => 'required|exists:academic_years,id',
         ]);
 
+        // Component mode: rebuild CA / exam from the stored parts first, so a
+        // change to the weights in settings reaches marks already entered.
+        $rebuilt = $this->gradingService->rebuildFromComponents(
+            (int) $request->class_id, (int) $request->term_id, (int) $request->academic_year_id
+        );
+
         $this->gradingService->recalculatePositions(
             $request->class_id, $request->term_id, $request->academic_year_id
         );
@@ -766,7 +790,8 @@ class GradeController extends Controller
             );
         }
 
-        return back()->with('success', 'Positions and analytics recalculated successfully.');
+        return back()->with('success', 'Positions and analytics recalculated successfully.'
+            . ($rebuilt ? " {$rebuilt} score(s) were worked out again from their parts." : ''));
     }
 
     // ── TRANSCRIPT SEARCH ────────────────────────────────────────────────
@@ -888,6 +913,9 @@ class GradeController extends Controller
                 $term->name,
                 $class->name,
                 $subject->name,
+                $school?->caWeight() ?? 30,
+                $school?->examWeight() ?? 70,
+                $school?->assessmentComponents() ?? [],
             ),
             $filename
         );

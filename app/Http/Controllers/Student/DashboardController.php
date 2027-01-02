@@ -44,7 +44,8 @@ class DashboardController extends BaseStudentPortalController
         $resultsPublished = $activeTerm && ReportCard::where('student_id', $student->id)
             ->where('term_id', $activeTerm->id)
             ->whereNotNull('published_at')
-            ->exists();
+            ->exists()
+            && app(\App\Services\LibraryClearanceService::class)->reportCardHold($student) === null;
 
         $recentGrades = $resultsPublished
             ? Grade::where('student_id', $student->id)
@@ -118,6 +119,10 @@ class DashboardController extends BaseStudentPortalController
             ->whereNotNull('published_at')
             ->exists();
 
+        // Held back until library items are cleared (school setting, off by default).
+        $withheld = $published ? app(\App\Services\LibraryClearanceService::class)->reportCardHold($student) : null;
+        if ($withheld) $published = false;
+
         $grades = collect();
         $studentSubjects = collect();
         $classPosition = null;
@@ -145,7 +150,11 @@ class DashboardController extends BaseStudentPortalController
             }
         }
 
-        return view('student.grades', compact('student', 'terms', 'selectedTerm', 'grades', 'classPosition', 'published'));
+        $progress = $published
+            ? app(\App\Services\StudentProgressService::class)->history($student, $selectedTerm->id, 6)
+            : [];
+
+        return view('student.grades', compact('student', 'terms', 'selectedTerm', 'grades', 'classPosition', 'published', 'withheld', 'progress'));
     }
 
     public function attendance(Request $request)

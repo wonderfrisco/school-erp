@@ -9,6 +9,7 @@ use App\Models\ReportCard;
 use App\Models\SchoolClass;
 use App\Models\Student;
 use App\Models\Term;
+use App\Services\RemarkSuggestionService;
 use App\Services\ReportCardService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -164,6 +165,56 @@ class ReportCardController extends Controller
         ]);
         $reportCard->update($data);
         return back()->with('success', 'Remarks saved.');
+    }
+
+    /** Suggested remarks for one card (JSON) — the teacher edits before saving. */
+    public function suggestRemarks(ReportCard $reportCard, RemarkSuggestionService $suggest)
+    {
+        $this->authorize('generate_reports');
+        $student = $reportCard->student;
+        abort_unless($student, 404);
+
+        return response()->json($suggest->suggest($student, (int) $reportCard->term_id, (int) $reportCard->academic_year_id));
+    }
+
+    /** Fill EMPTY remarks in a class with suggestions (never overwrites typed remarks). */
+    public function bulkSuggestRemarks(Request $request, RemarkSuggestionService $suggest)
+    {
+        $this->authorize('generate_reports');
+        $request->validate([
+            'class_id'         => 'required|exists:classes,id',
+            'term_id'          => 'required|exists:terms,id',
+            'academic_year_id' => 'required|exists:academic_years,id',
+            'fill'             => 'required|in:class_teacher,headmaster,both',
+        ]);
+
+        $cards = ReportCard::with('student.school')
+            ->where('class_id', $request->class_id)
+            ->where('term_id', $request->term_id)
+            ->where('academic_year_id', $request->academic_year_id)
+            ->where(function ($q) use ($request) {
+                if ($request->fill !== 'headmaster') $q->orWhereNull('class_teacher_remark')->orWhere('class_teacher_remark', '');
+                if ($request->fill !== 'class_teacher') $q->orWhereNull('headmaster_remark')->orWhere('headmaster_remark', '');
+            })
+            ->get();
+
+        $filled = 0;
+        foreach ($cards as $card) {
+            if (!$card->student) continue;
+            $s = $suggest->suggest($card->student, (int) $card->term_id, (int) $card->academic_year_id);
+            $data = [];
+            if ($request->fill !== 'headmaster' && blank($card->class_teacher_remark) && $s['class_teacher_remark'] !== '') {
+                $data['class_teacher_remark'] = $s['class_teacher_remark'];
+            }
+            if ($request->fill !== 'class_teacher' && blank($card->headmaster_remark) && $s['headmaster_remark'] !== '') {
+                $data['headmaster_remark'] = $s['headmaster_remark'];
+            }
+            if ($data) { $card->update($data); $filled++; }
+        }
+
+        return back()->with('success', $filled
+            ? "Suggested remarks added to {$filled} report card(s). Read them through and edit any that don't fit."
+            : 'No empty remarks to fill (or no scores entered yet).');
     }
 
     public function generate(Request $request, Student $student)

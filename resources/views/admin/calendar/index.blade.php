@@ -96,7 +96,7 @@
     <div class="card" style="padding:16px">
         <h3 style="font-size:12px;font-weight:700;color:#111827;margin-bottom:10px">Event Types</h3>
         <div style="display:flex;flex-direction:column;gap:6px">
-            @foreach(['academic' => ['Academic','#3b82f6'], 'sports' => ['Sports','#22c55e'], 'cultural' => ['Cultural','#8b5cf6'], 'exam' => ['Exams','#f97316'], 'meeting' => ['Meeting','#14b8a6'], 'public_holiday' => ['Holiday','#ef4444']] as $type => [$label, $color])
+            @foreach(['academic' => ['Academic','#3b82f6'], 'sports' => ['Sports','#22c55e'], 'cultural' => ['Cultural','#8b5cf6'], 'exam' => ['Exams','#f97316'], 'meeting' => ['Meeting','#14b8a6'], 'public_holiday' => ['Holiday (school closed)','#ef4444'], 'break' => ['Break / vacation (school closed)','#ef4444']] as $type => [$label, $color])
             <div style="display:flex;align-items:center;gap:6px">
                 <span style="width:10px;height:10px;border-radius:3px;background:{{ $color }};flex-shrink:0"></span>
                 <span style="font-size:11px;color:#6b7280">{{ $label }}</span>
@@ -130,13 +130,22 @@
     {{-- Term dates --}}
     @if($terms->isNotEmpty())
     <div class="card" style="padding:16px">
-        <h3 style="font-size:12px;font-weight:700;color:#111827;margin-bottom:10px">Term Dates</h3>
+        <h3 style="font-size:12px;font-weight:700;color:#111827;margin-bottom:4px">Term Dates</h3>
+        <p style="font-size:10px;color:#9ca3af;margin-bottom:10px">School days leave out weekends, holidays and breaks. Report cards, attendance and library fines use these dates.</p>
         <div style="display:flex;flex-direction:column;gap:6px">
             @foreach($terms->take(4) as $t)
             <div style="padding:8px 10px;background:#f9fafb;border-radius:8px;font-size:10px">
                 <span style="font-weight:600;color:#374151">{{ $t->name }}</span>
                 <span style="color:#9ca3af"> · {{ $t->academicYear?->name }}</span>
                 <br><span style="color:#9ca3af">{{ $t->start_date?->format('d M') }} — {{ $t->end_date?->format('d M Y') }}</span>
+                @php $tf = $termFacts[$t->id] ?? null; @endphp
+                @if($tf)
+                <br><span style="color:#374151">{{ $tf['school_days'] }} school days</span>
+                @if($tf['reopening'])<span style="color:#9ca3af"> · reopens {{ $tf['reopening']->format('d M Y') }}</span>@endif
+                @foreach($tf['closures'] as $c)
+                <br><span style="color:#b91c1c">Closed {{ $c['from']->format('d M') }}{{ $c['days'] > 1 ? ' – '.$c['to']->format('d M') : '' }}: {{ $c['name'] }}</span>
+                @endforeach
+                @endif
             </div>
             @endforeach
         </div>
@@ -186,7 +195,8 @@
                         <option value="sports">Sports</option>
                         <option value="cultural">Cultural</option>
                         <option value="meeting">Meeting</option>
-                        <option value="public_holiday">Public Holiday</option>
+                        <option value="public_holiday">Public Holiday (school closed)</option>
+                        <option value="break">Mid-term break / vacation (school closed)</option>
                         <option value="other">Other</option>
                     </select>
                 </div>

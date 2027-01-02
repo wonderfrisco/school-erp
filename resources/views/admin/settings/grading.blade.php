@@ -113,6 +113,7 @@
                         <label class="form-label">Continuous Assessment (%)</label>
                         <input type="number" name="ca_weight" min="0" max="100"
                                x-model.number="caWeight" @input="isDirty=true"
+                               @if($school->usesAssessmentComponents()) readonly title="Set by the assessment parts below" @endif
                                class="form-input w-full" required>
                         <p class="text-xs text-gray-400 mt-1">e.g. 30 for a 30/70 split</p>
                     </div>
@@ -120,6 +121,7 @@
                         <label class="form-label">Exam (%)</label>
                         <input type="number" name="exam_weight" min="0" max="100"
                                x-model.number="examWeight" @input="isDirty=true"
+                               @if($school->usesAssessmentComponents()) readonly title="Set by the assessment parts below" @endif
                                class="form-input w-full" required>
                         {{-- Same-height spacer so input aligns with CA input ── --}}
                         <p class="text-xs text-gray-400 mt-1">Must sum to 100% with CA</p>
@@ -211,6 +213,72 @@
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                         Save Scoring
                     </button>
+                </div>
+            </div>
+        </form>
+
+        {{-- ── Assessment parts ─────────────────────────────────────── --}}
+        @php
+            $partsOn  = $school->usesAssessmentComponents();
+            $partsNow = $school->getSetting('assessment_components') ? $school->assessmentComponentsRaw() : config('school-erp.grading.components');
+        @endphp
+        <form method="POST" action="{{ route('admin.settings.grading.update') }}" class="mt-6"
+              x-data="assessmentParts(@js(array_values($partsNow)), {{ $partsOn ? 'true' : 'false' }})"
+              @submit="if (!valid) { $event.preventDefault(); } else { isDirty = false; }">
+            @csrf
+            <input type="hidden" name="section" value="components">
+            <input type="hidden" name="components_json" :value="JSON.stringify(parts)">
+            <input type="hidden" name="components_enabled" :value="enabled ? 1 : 0">
+
+            <div class="card space-y-5">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <h2 class="text-base font-bold text-gray-900 dark:text-white">Assessment Parts</h2>
+                        <p class="text-xs text-gray-400 mt-0.5 max-w-xl">Break the score into parts. Teachers type each part as a raw mark (e.g. 64 out of 100); the system scales it to the points it is worth. CA parts make up the class score, exam parts the exam score. All points must add up to 100.</p>
+                    </div>
+                    <label class="inline-flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-200 cursor-pointer">
+                        <input type="checkbox" x-model="enabled" @change="isDirty=true" class="w-4 h-4 rounded accent-emerald-600">
+                        Use parts when entering scores
+                    </label>
+                </div>
+
+                <div x-show="enabled" x-cloak class="space-y-3">
+                    <div class="overflow-x-auto">
+                        <table class="school-table text-sm">
+                            <thead><tr>
+                                <th>Part</th><th style="width:9.5rem">Short name</th><th style="width:7.5rem">Counts in</th>
+                                <th class="text-center" style="width:7rem">Marked out of</th><th class="text-center" style="width:7rem">Worth (points)</th><th class="w-10"></th>
+                            </tr></thead>
+                            <tbody>
+                                <template x-for="(p, i) in parts" :key="i">
+                                    <tr>
+                                        <td><input type="text" x-model="p.label" @input="isDirty=true" maxlength="120" class="form-input w-full text-sm" required></td>
+                                        <td><input type="text" x-model="p.short" @input="isDirty=true" maxlength="20" class="form-input w-full text-sm" style="min-width:8.5rem"></td>
+                                        <td><select x-model="p.part" @change="isDirty=true" class="form-input w-full text-sm" style="min-width:6.5rem"><option value="ca">CA</option><option value="exam">Exam</option></select></td>
+                                        <td><input type="number" x-model.number="p.out_of" @input="isDirty=true" min="1" max="1000" step="any" class="form-input w-full text-center text-sm" style="min-width:6rem"></td>
+                                        <td><input type="number" x-model.number="p.weight" @input="isDirty=true" min="0" max="100" step="any" class="form-input w-full text-center text-sm" style="min-width:6rem"></td>
+                                        <td class="text-center">
+                                            <button type="button" @click="parts.splice(i,1); isDirty=true" :disabled="!!(parts.length <= 1)" class="text-gray-400 hover:text-red-500 disabled:opacity-30" title="Remove part">
+                                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3 text-sm">
+                        <button type="button" @click="parts.push({key:'', label:'New part', short:'New', part:'ca', out_of:100, weight:0}); isDirty=true" class="btn-secondary text-xs">+ Add part</button>
+                        <span class="text-gray-500">CA: <strong x-text="fmt(caSum)"></strong></span>
+                        <span class="text-gray-500">Exam: <strong x-text="fmt(examSum)"></strong></span>
+                        <span :class="valid ? 'text-emerald-600' : 'text-red-600'" class="font-semibold" x-text="'Total ' + fmt(caSum + examSum) + ' / 100'"></span>
+                        <span x-show="!wholeParts" x-cloak class="text-red-600 text-xs">CA points and exam points must each be a whole number.</span>
+                    </div>
+                    <p class="text-xs text-amber-600 dark:text-amber-400">Changing the points later does not change marks already saved until you click <em>Recalculate</em> on the class results page.</p>
+                </div>
+
+                <div class="flex justify-end">
+                    <button type="submit" :disabled="!!(!valid)" class="btn-primary disabled:opacity-50 disabled:cursor-not-allowed">Save Parts</button>
                 </div>
             </div>
         </form>
@@ -538,6 +606,22 @@
 
 @push('scripts')
 <script>
+function assessmentParts(initial, enabled) {
+    return {
+        parts: initial.map(p => ({...p})),
+        enabled: !!enabled,
+        sum(part) { return this.parts.filter(p => p.part === part).reduce((a, p) => a + (parseFloat(p.weight) || 0), 0); },
+        get caSum()   { return this.sum('ca'); },
+        get examSum() { return this.sum('exam'); },
+        get wholeParts() { return Math.abs(this.caSum - Math.round(this.caSum)) < 0.001 && Math.abs(this.examSum - Math.round(this.examSum)) < 0.001; },
+        get valid() {
+            if (!this.enabled) return true;
+            return this.parts.length > 0 && Math.abs(this.caSum + this.examSum - 100) < 0.001 && this.wholeParts
+                && this.parts.every(p => (p.label || '').trim() !== '' && parseFloat(p.out_of) > 0);
+        },
+        fmt(n) { return String(Math.round(n * 100) / 100); },
+    };
+}
 function gradingSettings() {
     return {
         tab:            '{{ request('tab', 'scoring') }}',

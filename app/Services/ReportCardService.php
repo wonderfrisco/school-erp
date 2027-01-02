@@ -202,8 +202,43 @@ class ReportCardService
         $present   = (int) ($attRows['present'] ?? 0);
         $absent    = (int) ($attRows['absent']  ?? 0);
         $late      = (int) ($attRows['late']    ?? 0);
-        $totalDays = $term->total_school_days ?? ($present + $absent + $late);
+        // School days from the academic calendar (weekdays in term, less
+        // holidays and breaks), counted up to today for a term in progress.
+        $calendar  = app(AcademicCalendarService::class)->forSchool($school);
+        $totalDays = $calendar->termSchoolDays($term, today());
+        if ($totalDays < ($present + $absent + $late)) {
+            $totalDays = $present + $absent + $late;
+        }
         $attendanceData = compact('present', 'absent', 'late', 'totalDays');
+        $reopeningDate  = $calendar->reopeningDate($term);
+
+        // ── Verification QR (checks the card is genuine) ──────────────────────
+        if (!$existing) {
+            $existing = ReportCard::create([
+                'student_id'       => $student->id,
+                'term_id'          => $termId,
+                'academic_year_id' => $academicYearId,
+                'school_id'        => $student->school_id,
+                'class_id'         => $student->class_id,
+            ]);
+        }
+        if (!$existing->verify_code) {
+            $existing->forceFill(['verify_code' => ReportCard::newVerifyCode()])->save();
+        }
+        $verifyUrl = route('verify.report-card', $existing->verify_code);
+        $verifyQr  = null;
+        if ($school->getSetting('report_card_verify_qr', 'true') !== 'false') {
+            try {
+                $verifyQr = app(IdCardService::class)->makeQr($verifyUrl);
+            } catch (\Throwable) {
+                $verifyQr = null;
+            }
+        }
+
+        // ── Progress across terms ─────────────────────────────────────────────
+        $progress = $school->getSetting('report_card_progress', 'true') !== 'false'
+            ? app(StudentProgressService::class)->history($student, $termId, 6)
+            : [];
 
         // â"€â"€ Compressed images â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
         $logoData  = $this->getLogoData($school);
@@ -215,6 +250,7 @@ class ReportCardService
             'classPosition', 'classSize',
             'attendanceData', 'logoData', 'logoMime', 'photoData',
             'passMark', 'caWeight', 'examWeight',
+            'reopeningDate', 'verifyUrl', 'verifyQr', 'progress',
         ) + [
             'classTeacherRemark' => $existing?->class_teacher_remark,
             'headmasterRemark'   => $existing?->headmaster_remark,

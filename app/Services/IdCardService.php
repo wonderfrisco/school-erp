@@ -202,11 +202,21 @@ class IdCardService
     // PRIVATE HELPERS
     // ─────────────────────────────────────────────────────────────────────────
 
-    private function makeQr(string $data): string
+    public function makeQr(string $data): string
     {
         // Generate as SVG first (no extension needed), then render to PNG via GD
         // so DomPDF receives a format with real pixel dimensions (avoids the
         // SVG viewBox-only dimension = 0 → division-by-zero in Image.php).
+        // Paint the PNG from the QR grid (the SVG route below left it blank
+        // once the QR library switched from <rect> cells to one <path>).
+        try {
+            if ($png = \App\Support\QrPng::dataUri($data, 200)) {
+                return $png;
+            }
+        } catch (\Throwable) {
+            // fall through
+        }
+
         if (function_exists('imagecreatetruecolor')) {
             try {
                 $svg = (string) QrCode::format('svg')->size(200)->margin(2)->generate($data);

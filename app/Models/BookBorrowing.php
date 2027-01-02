@@ -43,9 +43,17 @@ class BookBorrowing extends Model
         return is_null($this->returned_date) && $this->due_date?->isPast();
     }
 
+    /**
+     * Days late. With the library school-days setting on (default), only
+     * school days count — weekends, holidays, breaks and vacations are free.
+     */
     public function getDaysOverdueAttribute(): int
     {
         if (!$this->is_overdue) return 0;
+        if (\App\Services\AcademicCalendarService::libraryUsesSchoolDays()) {
+            return app(\App\Services\AcademicCalendarService::class)
+                ->schoolDaysBetween($this->due_date->copy()->addDay(), today());
+        }
         return (int) $this->due_date->diffInDays(today(), true);
     }
 }

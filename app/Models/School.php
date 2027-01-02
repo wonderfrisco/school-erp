@@ -119,12 +119,69 @@ class School extends Model
 
     public function caWeight(): int
     {
+        if ($parts = $this->assessmentComponents()) {
+            return (int) round(array_sum(array_map(fn ($c) => $c['part'] === 'ca' ? $c['weight'] : 0, $parts)));
+        }
         return (int) $this->getSetting('ca_weight', config('school-erp.grading.ca_weight'));
     }
 
     public function examWeight(): int
     {
+        if ($parts = $this->assessmentComponents()) {
+            return (int) round(array_sum(array_map(fn ($c) => $c['part'] === 'exam' ? $c['weight'] : 0, $parts)));
+        }
         return (int) $this->getSetting('exam_weight', config('school-erp.grading.exam_weight'));
+    }
+
+    /**
+     * Assessment components teachers enter marks for, or [] when the school
+     * enters one CA mark and one exam mark. Each item:
+     *   key, label, short, part ('ca'|'exam'), out_of (raw max), weight (points).
+     */
+    public function assessmentComponents(): array
+    {
+        $enabled = $this->getSetting('assessment_components_enabled', null);
+        $enabled = $enabled === null
+            ? (bool) config('school-erp.grading.components_enabled', false)
+            : filter_var($enabled, FILTER_VALIDATE_BOOLEAN);
+        if (!$enabled) {
+            return [];
+        }
+
+        $list = $this->getSetting('assessment_components', null);
+        if (is_string($list)) {
+            $list = json_decode($list, true);
+        }
+        if (!is_array($list) || !$list) {
+            $list = config('school-erp.grading.components', []);
+        }
+
+        return array_values(array_filter(array_map(function ($c) {
+            $key = preg_replace('/[^a-z0-9_]/', '', strtolower((string) ($c['key'] ?? '')));
+            if ($key === '') return null;
+            return [
+                'key'    => $key,
+                'label'  => (string) ($c['label'] ?? $key),
+                'short'  => (string) (($c['short'] ?? '') ?: ($c['label'] ?? $key)),
+                'part'   => ($c['part'] ?? 'ca') === 'exam' ? 'exam' : 'ca',
+                'out_of' => max(1, (float) ($c['out_of'] ?? 100)),
+                'weight' => max(0, (float) ($c['weight'] ?? 0)),
+            ];
+        }, $list)));
+    }
+
+    /** The saved parts list whether or not parts are switched on (for the settings form). */
+    public function assessmentComponentsRaw(): array
+    {
+        $list = $this->getSetting('assessment_components', null);
+        if (is_string($list)) $list = json_decode($list, true);
+        return is_array($list) && $list ? $list : config('school-erp.grading.components', []);
+    }
+
+    /** Whether the component breakdown is switched on (and has parts). */
+    public function usesAssessmentComponents(): bool
+    {
+        return $this->assessmentComponents() !== [];
     }
 
     /** Share of members (%) a PTA meeting needs present for quorum. */

@@ -29,7 +29,15 @@ class CalendarController extends Controller
         $upcomingEvents = Event::where('event_date', '>=', now())
             ->orderBy('event_date')->limit(8)->get();
 
-        return view('admin.calendar.index', compact('events', 'holidays', 'upcomingEvents', 'terms', 'month', 'year'));
+        // One academic calendar: school days, closures and reopening per term.
+        $calendar  = app(\App\Services\AcademicCalendarService::class);
+        $termFacts = $terms->take(4)->mapWithKeys(fn ($t) => [$t->id => [
+            'school_days' => $calendar->termSchoolDays($t),
+            'reopening'   => $calendar->reopeningDate($t),
+            'closures'    => $calendar->closuresInTerm($t),
+        ]]);
+
+        return view('admin.calendar.index', compact('events', 'holidays', 'upcomingEvents', 'terms', 'month', 'year', 'termFacts'));
     }
 
     public function storeEvent(Request $request)
@@ -42,7 +50,7 @@ class CalendarController extends Controller
             'end_date' => 'nullable|date|after_or_equal:event_date',
             'event_time' => 'nullable|date_format:H:i',
             'venue' => 'nullable|string|max:200',
-            'event_type' => 'required|in:academic,sports,cultural,public_holiday,exam,meeting,other',
+            'event_type' => 'required|in:academic,sports,cultural,public_holiday,exam,meeting,break,other',
             'audience' => 'required|in:all,students,staff,parents,alumni',
             'color' => 'nullable|string|max:20',
         ]);
@@ -65,7 +73,7 @@ class CalendarController extends Controller
             'end_date' => 'nullable|date|after_or_equal:event_date',
             'event_time' => 'nullable|date_format:H:i',
             'venue' => 'nullable|string|max:200',
-            'event_type' => 'required|in:academic,sports,cultural,public_holiday,exam,meeting,other',
+            'event_type' => 'required|in:academic,sports,cultural,public_holiday,exam,meeting,break,other',
             'audience' => 'required|in:all,students,staff,parents,alumni',
             'color' => 'nullable|string|max:20',
         ]);
@@ -107,6 +115,7 @@ class CalendarController extends Controller
         return match ($type) {
             'academic' => 'blue', 'sports' => 'green', 'cultural' => 'purple',
             'public_holiday' => 'red', 'exam' => 'orange', 'meeting' => 'teal',
+            'break' => 'red',
             default => 'gray',
         };
     }

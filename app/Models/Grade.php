@@ -17,6 +17,7 @@ class Grade extends Model
         'total_score' => 'decimal:2',
         'is_locked'   => 'boolean',
         'locked_at'   => 'datetime',
+        'component_scores' => 'array',
     ];
 
     public function student(): BelongsTo      { return $this->belongsTo(Student::class); }
@@ -32,12 +33,7 @@ class Grade extends Model
      */
     public static function computeGrade(float $total): string
     {
-        foreach (GradingService::getGradeScale() as $scale) {
-            if ($total >= $scale['min'] && $total <= $scale['max']) {
-                return $scale['grade'];
-            }
-        }
-        return 'F9';
+        return app(GradingService::class)->computeGrade($total)['grade'] ?? 'F9';
     }
 
     public static function gradeRemark(string $grade): string

@@ -15,7 +15,7 @@ class LibraryService
         // Overdue fine
         $overdueFine = 0.0;
         if (!$borrowing->returned_date && $borrowing->due_date?->isPast()) {
-            $daysOverdue = $borrowing->due_date->diffInDays(today(), true);
+            $daysOverdue = $borrowing->days_overdue; // school days only when the calendar setting is on
             $overdueFine = round($daysOverdue * $rate, 2);
         }
 
@@ -115,6 +115,10 @@ class LibraryService
             if ($dueDate > $maxDue) {
                 return ['success' => false, 'message' => 'Maximum borrow period is '.$this->loanDays($book).' days.'];
             }
+        }
+        // Don't make a book due on a weekend, holiday or break.
+        if (\App\Services\AcademicCalendarService::libraryUsesSchoolDays()) {
+            $dueDate = app(AcademicCalendarService::class)->nextSchoolDay(\Carbon\Carbon::parse($dueDate))->toDateString();
         }
 
         try {

@@ -21,7 +21,6 @@ class GradesImportTemplate implements FromArray, WithEvents
     //   Row 5+ — Data (S/N auto | index | name | score | score | remark formula)
 
     private const DATA_START = 5;
-    private const COLS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
     public function __construct(
         private array  $rows       = [],
@@ -34,7 +33,36 @@ class GradesImportTemplate implements FromArray, WithEvents
         private string $termName    = '',
         private string $className   = '',
         private string $subjectName = '',
+        private int    $caWeight    = 30,
+        private int    $examWeight  = 70,
+        /** Assessment components (School::assessmentComponents()); [] = CA + exam columns. */
+        private array  $components  = [],
     ) {}
+
+    /** Score columns: [label, formula-term builder] in sheet order, from column D. */
+    private function scoreColumns(): array
+    {
+        if ($this->components) {
+            return array_map(function ($c) {
+                $out = rtrim(rtrim(number_format($c['out_of'], 2, '.', ''), '0'), '.');
+                return ['label' => "{$c['short']} (/{$out})", 'out_of' => $c['out_of'], 'weight' => $c['weight']];
+            }, $this->components);
+        }
+        return [
+            ['label' => "Class Score (/{$this->caWeight})", 'out_of' => null, 'weight' => null],
+            ['label' => "Exam Score (/{$this->examWeight})", 'out_of' => null, 'weight' => null],
+        ];
+    }
+
+    private static function col(int $i): string
+    {
+        return \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($i + 1);
+    }
+
+    private function lastCol(): string
+    {
+        return self::col(3 + count($this->scoreColumns())); // S/N, index, name, scores…, remark
+    }
 
     // Return empty — sheet is fully built in AfterSheet
     public function array(): array { return []; }
@@ -60,7 +88,8 @@ class GradesImportTemplate implements FromArray, WithEvents
         $sheet->setShowGridlines(false);
 
         // Row 1 — School name banner
-        $sheet->mergeCells('A1:F1');
+        $last = $this->lastCol();
+        $sheet->mergeCells("A1:{$last}1");
         $sheet->setCellValue('A1', strtoupper($this->schoolName ?: 'SCHOOL NAME'));
         $sheet->getStyle('A1')->applyFromArray([
             'font'      => ['bold' => true, 'size' => 14, 'color' => ['rgb' => 'FFFFFF']],
@@ -71,7 +100,7 @@ class GradesImportTemplate implements FromArray, WithEvents
         $sheet->getRowDimension(1)->setRowHeight(34);
 
         // Row 2 — Info strip
-        $sheet->mergeCells('A2:F2');
+        $sheet->mergeCells("A2:{$last}2");
         $info = implode('     |     ', array_filter([
             $this->yearName    ? "Academic Year: {$this->yearName}"    : '',
             $this->termName    ? "Term: {$this->termName}"             : '',
@@ -91,11 +120,15 @@ class GradesImportTemplate implements FromArray, WithEvents
         $sheet->getRowDimension(3)->setRowHeight(8);
 
         // Row 4 — Column headers
-        $headers = ['S/N', 'Index Number', 'Student Name', 'Class Score (/30)', 'Exam Score (/70)', 'Remark'];
+        $headers = array_merge(
+            ['S/N', 'Index Number', 'Student Name'],
+            array_column($this->scoreColumns(), 'label'),
+            ['Remark']
+        );
         foreach ($headers as $i => $label) {
-            $sheet->setCellValue(self::COLS[$i] . '4', $label);
+            $sheet->setCellValue(self::col($i) . '4', $label);
         }
-        $sheet->getStyle('A4:F4')->applyFromArray([
+        $sheet->getStyle("A4:{$last}4")->applyFromArray([
             'font'      => ['bold' => true, 'size' => 10, 'color' => ['rgb' => 'FFFFFF']],
             'fill'      => ['fillType' => 'solid', 'startColor' => ['rgb' => '1F2937']],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER,
@@ -107,9 +140,11 @@ class GradesImportTemplate implements FromArray, WithEvents
         $sheet->getColumnDimension('A')->setWidth(7);
         $sheet->getColumnDimension('B')->setWidth(20);
         $sheet->getColumnDimension('C')->setWidth(30);
-        $sheet->getColumnDimension('D')->setWidth(18);
-        $sheet->getColumnDimension('E')->setWidth(18);
-        $sheet->getColumnDimension('F')->setWidth(20);
+        foreach ($this->scoreColumns() as $k => $_) {
+            $sheet->getColumnDimension(self::col(3 + $k))->setWidth(18);
+        }
+        $sheet->getColumnDimension($last)->setWidth(20);
+        $sheet->getStyle("A4:{$last}4")->getAlignment()->setWrapText(true);
     }
 
     // ── Data rows (row 5 onward) ──────────────────────────────────────────
@@ -121,10 +156,21 @@ class GradesImportTemplate implements FromArray, WithEvents
         }
 
         $gradeScale    = GradingService::getGradeScale();
-        $remarkFormula = function ($r) use ($gradeScale) {
-            $formula = "=IF(D{$r}+E{$r}=0,\"\",";
+        $cols          = $this->scoreColumns();
+        $last          = $this->lastCol();
+        $firstScore    = self::col(3);
+        $lastScore     = self::col(2 + count($cols));
+        $remarkFormula = function ($r) use ($gradeScale, $cols) {
+            // Total = plain sum (CA + exam) or each part scaled to its weight.
+            $terms = [];
+            foreach ($cols as $k => $c) {
+                $cell = self::col(3 + $k) . $r;
+                $terms[] = $c['out_of'] ? "{$cell}/{$c['out_of']}*{$c['weight']}" : $cell;
+            }
+            $t = '(' . implode('+', $terms) . ')';
+            $formula = "=IF({$t}=0,\"\",";
             foreach ($gradeScale as $scale) {
-                $formula .= "IF(D{$r}+E{$r}>={$scale['min']},\"{$scale['remark']}\",";
+                $formula .= "IF({$t}>={$scale['min']},\"{$scale['remark']}\",";
             }
             $formula .= "\"Fail\"" . str_repeat(')', count($gradeScale) + 1);
             return $formula;
@@ -136,22 +182,22 @@ class GradesImportTemplate implements FromArray, WithEvents
             $sheet->setCellValue("A{$r}", $i + 1);          // S/N
             $sheet->setCellValue("B{$r}", $row[0] ?? '');   // index_number
             $sheet->setCellValue("C{$r}", $row[1] ?? '');   // student_name
-            // D & E left empty — user fills scores
-            $sheet->setCellValue("F{$r}", $remarkFormula($r)); // auto remark
+            // Score columns left empty — user fills scores
+            $sheet->setCellValue("{$last}{$r}", $remarkFormula($r)); // auto remark
 
             // Alternating row background
             if ($i % 2 === 1) {
-                $sheet->getStyle("A{$r}:F{$r}")->applyFromArray([
+                $sheet->getStyle("A{$r}:{$last}{$r}")->applyFromArray([
                     'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => 'F9FAFB']],
                 ]);
             }
 
             // Center S/N, scores, remark
             $sheet->getStyle("A{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-            $sheet->getStyle("D{$r}:F{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle("{$firstScore}{$r}:{$last}{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
             // Remark: italic + gray
-            $sheet->getStyle("F{$r}")->applyFromArray([
+            $sheet->getStyle("{$last}{$r}")->applyFromArray([
                 'font' => ['italic' => true, 'color' => ['rgb' => '6B7280']],
             ]);
         }
@@ -159,7 +205,7 @@ class GradesImportTemplate implements FromArray, WithEvents
         $lastRow = self::DATA_START + count($this->rows) - 1;
 
         // Borders on data block only (header row + data rows)
-        $sheet->getStyle("A4:F{$lastRow}")->applyFromArray([
+        $sheet->getStyle("A4:{$last}{$lastRow}")->applyFromArray([
             'borders' => [
                 'allBorders' => [
                     'borderStyle' => Border::BORDER_THIN,
@@ -183,8 +229,8 @@ class GradesImportTemplate implements FromArray, WithEvents
 
         $sheet->getProtection()->setSheet(true)->setPassword('');
 
-        // Only D and E (score columns) are editable
-        $sheet->getStyle("D" . self::DATA_START . ":E{$lastRow}")
+        // Only the score columns are editable
+        $sheet->getStyle(self::col(3) . self::DATA_START . ':' . self::col(2 + count($this->scoreColumns())) . $lastRow)
             ->getProtection()
             ->setLocked(Protection::PROTECTION_UNPROTECTED);
     }

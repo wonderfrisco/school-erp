@@ -276,13 +276,8 @@ class AttendanceController extends Controller
             ->get()
             ->groupBy('student_id');
 
-        $holidayCount = DB::table('school_holidays')
-            ->where('school_id', current_school()->id)
-            ->whereBetween('date', [$term->start_date ?? '1970-01-01', $term->end_date ?? now()])
-            ->whereRaw('DAYOFWEEK(date) NOT IN (1, 7)')
-            ->count();
-
-        $termDays  = $term->total_school_days > 0 ? max(0, $term->total_school_days - $holidayCount) : 0;
+        // School days from the academic calendar (weekdays in term, less holidays and breaks).
+        $termDays  = $term->total_school_days;
         $totalDays = $termDays > 0
             ? $termDays
             : (int) (DB::table('attendances')
@@ -489,13 +484,8 @@ class AttendanceController extends Controller
         $term   = Term::with('academicYear')->findOrFail($request->term_id);
         $school = current_school();
 
-        $holidayCount = DB::table('school_holidays')
-            ->where('school_id', $school->id)
-            ->whereBetween('date', [$term->start_date ?? '1970-01-01', $term->end_date ?? now()])
-            ->whereRaw('DAYOFWEEK(date) NOT IN (1, 7)')
-            ->count();
-
-        $termDays  = $term->total_school_days > 0 ? max(0, $term->total_school_days - $holidayCount) : 0;
+        // School days from the academic calendar (weekdays in term, less holidays and breaks).
+        $termDays  = $term->total_school_days;
         $totalDays = $termDays > 0
             ? $termDays
             : (int) (DB::table('attendances')->where('class_id', $class->id)

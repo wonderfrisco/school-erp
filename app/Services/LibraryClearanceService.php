@@ -46,6 +46,30 @@ class LibraryClearanceService
     }
 
     /** One line a person can read, e.g. "2 books not returned and GHS 15.00 in fines". */
+    /** Whether report cards are held back in the portals until library items are cleared (off by default). */
+    public function withholdsReportCards($school = null): bool
+    {
+        $school ??= current_school();
+        return $school?->getSetting('report_card_withhold_library', 'false') === 'true';
+    }
+
+    /**
+     * Why this student's results are held back in the student / parent portal,
+     * or null when they may see them. Staff access is never affected.
+     */
+    public function reportCardHold(\App\Models\Student $student): ?string
+    {
+        if (! $this->withholdsReportCards($student->school)) {
+            return null;
+        }
+        $owed = $this->outstanding([$student->id])->get($student->id);
+        if (! $owed) {
+            return null;
+        }
+
+        return 'Results are held back until library items are cleared: '.$this->summary($owed).'. Please see the school library.';
+    }
+
     public function summary(array $owed): string
     {
         $parts = [];
