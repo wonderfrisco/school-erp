@@ -13,7 +13,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
-use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 class VotingController extends Controller {
     public function __construct(private AuditService $audit) {}
@@ -33,8 +32,8 @@ class VotingController extends Controller {
      */
     private function makeQr(string $url): string
     {
-        $svg = (string) QrCode::format('svg')->size(80)->margin(0)->generate($url);
-        return 'data:image/svg+xml;base64,' . base64_encode($svg);
+        // PNG painted from the QR grid: DomPDF draws SVG QR codes blank.
+        return app(\App\Services\IdCardService::class)->makeQr($url);
     }
 
     private function eligibleVoterCount(Vote $vote): int

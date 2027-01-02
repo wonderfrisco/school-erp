@@ -7,7 +7,6 @@ use App\Models\Transcript;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 class CertificateService
 {
@@ -240,8 +239,8 @@ class CertificateService
      */
     private function makeQr(string $url): string
     {
-        $svg = (string) QrCode::format('svg')->size(80)->generate($url);
-        return 'data:image/svg+xml;base64,' . base64_encode($svg);
+        // PNG painted from the QR grid: DomPDF draws SVG QR codes blank.
+        return app(IdCardService::class)->makeQr($url);
     }
 
     private function deleteFile(?string $path): void
